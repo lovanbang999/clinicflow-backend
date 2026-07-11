@@ -2489,14 +2489,11 @@ export class PrismaBookingRepository implements IBookingRepository {
         this.prisma.booking.count({
           where: {
             doctorId,
-            status: {
-              in: [
-                'CONFIRMED',
-                'CHECKED_IN',
-                'IN_PROGRESS',
-                'AWAITING_RESULTS',
-              ],
+            bookingDate: {
+              gte: startOfToday,
+              lt: endOfToday,
             },
+            status: 'CHECKED_IN',
           },
         }),
       ]);
