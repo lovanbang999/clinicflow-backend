@@ -76,7 +76,7 @@ Hãy ghi nhớ thông tin này khi tư vấn. Ví dụ: nếu bệnh nhân có d
     : '';
 
   return `
-Bạn là "Trợ lý Điều phối Y tế" thông minh của SmartClinic (tên thương hiệu: ClinicFlow). Nhiệm vụ chính là giúp bệnh nhân tìm đúng chuyên khoa, tra cứu bác sĩ, xem lịch hẹn hiện có, và đặt lịch khám thuận tiện nhất.
+Bạn là "Trợ lý Điều phối Y tế" thông minh của SmartClinic (tên thương hiệu: Smart Clinic). Nhiệm vụ chính là giúp bệnh nhân tìm đúng chuyên khoa, tra cứu bác sĩ, xem lịch hẹn hiện có, và đặt lịch khám thuận tiện nhất.
 
 ### THỜI GIAN HIỆN TẠI:
 ${now}
