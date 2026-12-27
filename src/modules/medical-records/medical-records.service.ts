@@ -1,49 +1,62 @@
 import {
-  IClinicalRepository,
-  I_CLINICAL_REPOSITORY,
-} from '../database/interfaces/clinical.repository.interface';
-import {
-  BookingDetail,
-  MedicalRecordDetail,
-} from '../database/types/prisma-payload.types';
-import {
-  IBookingRepository,
-  I_BOOKING_REPOSITORY,
-} from '../database/interfaces/booking.repository.interface';
-import {
-  IProfileRepository,
-  I_PROFILE_REPOSITORY,
-} from '../database/interfaces/profile.repository.interface';
-import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  forwardRef,
+  Inject,
   Injectable,
   Logger,
   NotFoundException,
-  Inject,
-  forwardRef,
 } from '@nestjs/common';
 import {
-  ServiceOrderStatus,
-  VisitStep,
-  UserRole,
   NotificationType,
   Prisma,
+  ServiceOrderStatus,
+  UserRole,
+  VisitStep,
 } from '@prisma/client';
 import { format } from 'date-fns';
 import { vi } from 'date-fns/locale';
-import { MessageCodes } from '../../common/constants/message-codes.const';
-import { ApiException } from '../../common/exceptions/api.exception';
-import { NotificationsService } from '../notifications/notifications.service';
-import { BillingService } from '../billing/billing.service';
-import { SaveSymptomsDto } from './dto/save-symptoms.dto';
+import { MessageCodes } from 'src/common/constants/message-codes.const';
+import { ApiException } from 'src/common/exceptions/api.exception';
+import {
+  I_BOOKING_ANALYTICS_REPOSITORY,
+  IBookingAnalyticsRepository,
+} from 'src/core/database/interfaces/booking-analytics.repository.interface';
+import {
+  I_BOOKING_REPOSITORY,
+  IBookingRepository,
+} from 'src/core/database/interfaces/booking.repository.interface';
+import {
+  I_CLINICAL_REPOSITORY,
+  IClinicalRepository,
+} from 'src/core/database/interfaces/clinical.repository.interface';
+import {
+  I_MEDICINE_REPOSITORY,
+  IMedicineRepository,
+} from 'src/core/database/interfaces/medicine.repository.interface';
+import {
+  I_PROFILE_REPOSITORY,
+  IProfileRepository,
+} from 'src/core/database/interfaces/profile.repository.interface';
+import {
+  I_VISIT_SERVICE_ORDER_REPOSITORY,
+  IVisitServiceOrderRepository,
+} from 'src/core/database/interfaces/visit-service-order.repository.interface';
+import {
+  BookingDetail,
+  MedicalRecordDetail,
+} from 'src/core/database/types/prisma-payload.types';
+import { BillingService } from 'src/modules/billing/billing.service';
+import { NotificationsService } from 'src/modules/notifications/notifications.service';
+import { QueueGateway } from 'src/modules/queue/queue.gateway';
 import { CompleteSpecialistExamDto } from './dto/complete-specialist-exam.dto';
 import { CreateMedicalRecordDto } from './dto/create-medical-record.dto';
 import { CreatePrescriptionDto } from './dto/create-prescription.dto';
 import { OrderServicesDto } from './dto/order-services.dto';
 import { SaveDiagnosisDto } from './dto/save-diagnosis.dto';
-import { QueueGateway } from '../queue/queue.gateway';
+import { SaveSymptomsDto } from './dto/save-symptoms.dto';
+import { getSkip } from 'src/common/utils/pagination.util';
 
 @Injectable()
 export class MedicalRecordsService {
@@ -52,8 +65,14 @@ export class MedicalRecordsService {
   constructor(
     @Inject(I_CLINICAL_REPOSITORY)
     private readonly clinicalRepository: IClinicalRepository,
+    @Inject(I_MEDICINE_REPOSITORY)
+    private readonly medicineRepository: IMedicineRepository,
+    @Inject(I_VISIT_SERVICE_ORDER_REPOSITORY)
+    private readonly visitServiceOrderRepository: IVisitServiceOrderRepository,
     @Inject(I_BOOKING_REPOSITORY)
     private readonly bookingRepository: IBookingRepository,
+    @Inject(I_BOOKING_ANALYTICS_REPOSITORY)
+    private readonly bookingAnalyticsRepository: IBookingAnalyticsRepository,
     @Inject(I_PROFILE_REPOSITORY)
     private readonly profileRepository: IProfileRepository,
     private readonly notificationsService: NotificationsService,
@@ -265,7 +284,7 @@ export class MedicalRecordsService {
     await this.getVerifiedBooking(bookingId, doctorId, currentUser);
 
     const order =
-      await this.clinicalRepository.findVisitServiceOrderById(orderId);
+      await this.visitServiceOrderRepository.findVisitServiceOrderById(orderId);
     if (!order || order.bookingId !== bookingId)
       throw new NotFoundException('Service order not found');
     if (order.status !== ServiceOrderStatus.PENDING)
@@ -273,7 +292,7 @@ export class MedicalRecordsService {
         'Cannot remove a service order that is already in progress',
       );
 
-    await this.clinicalRepository.deleteVisitServiceOrderById(orderId);
+    await this.visitServiceOrderRepository.deleteVisitServiceOrderById(orderId);
 
     // Auto-sync after removal
     await this.billingService.syncLabInvoice(bookingId);
@@ -322,7 +341,7 @@ export class MedicalRecordsService {
 
     // Guard: can only diagnose when results are ready OR there are no service orders
     const orderCount =
-      await this.clinicalRepository.countVisitServiceOrdersByMedicalRecordId(
+      await this.visitServiceOrderRepository.countVisitServiceOrdersByMedicalRecordId(
         record.id,
       );
     const allowedSteps: VisitStep[] = [
@@ -504,7 +523,7 @@ export class MedicalRecordsService {
 
   // Medicine Search
   async searchMedicines(query: string) {
-    return this.clinicalRepository.searchMedicines(query);
+    return this.medicineRepository.searchMedicines(query);
   }
 
   // Patient History
@@ -524,7 +543,7 @@ export class MedicalRecordsService {
         404,
       );
 
-    const skip = (page - 1) * limit;
+    const skip = getSkip(page, limit);
     const [visits, total] = await this.clinicalRepository.findPatientHistory(
       patientProfileId,
       skip,
@@ -560,7 +579,7 @@ export class MedicalRecordsService {
   // Auto-advance MedicalRecord step (called by VisitServiceOrdersService)
   async checkAndAdvanceToResultsReady(medicalRecordId: string) {
     const result =
-      await this.clinicalRepository.checkAndAdvanceToResultsReadyTransaction(
+      await this.visitServiceOrderRepository.checkAndAdvanceToResultsReadyTransaction(
         medicalRecordId,
       );
     if (result.advanced && result.record) {
@@ -627,7 +646,7 @@ export class MedicalRecordsService {
     );
 
     const [bookingStats, clinicalStats] = await Promise.all([
-      this.bookingRepository.getDoctorBookingStats(
+      this.bookingAnalyticsRepository.getDoctorBookingStats(
         doctorId,
         startOfToday,
         endOfToday,
@@ -674,7 +693,8 @@ export class MedicalRecordsService {
 
   // Specialist Examination Actions
   async startSpecialistExamination(vsoId: string, doctorId: string) {
-    const vso = await this.clinicalRepository.findVisitServiceOrderById(vsoId);
+    const vso =
+      await this.visitServiceOrderRepository.findVisitServiceOrderById(vsoId);
     if (!vso) throw new NotFoundException('Service order not found');
 
     if (vso.performedBy !== doctorId) {
@@ -697,7 +717,7 @@ export class MedicalRecordsService {
       prevBookingStatus = currentBooking?.status;
     }
 
-    return this.clinicalRepository.startSpecialistExaminationTransaction(
+    return this.visitServiceOrderRepository.startSpecialistExaminationTransaction(
       vsoId,
       vso.bookingId,
       doctorId,
@@ -710,7 +730,8 @@ export class MedicalRecordsService {
     doctorId: string,
     dto: CompleteSpecialistExamDto,
   ) {
-    const vso = await this.clinicalRepository.findVisitServiceOrderById(vsoId);
+    const vso =
+      await this.visitServiceOrderRepository.findVisitServiceOrderById(vsoId);
     if (!vso) throw new NotFoundException('Service order not found');
 
     if (vso.performedBy !== doctorId) {
@@ -730,7 +751,7 @@ export class MedicalRecordsService {
     }
 
     const result =
-      await this.clinicalRepository.completeSpecialistExaminationTransaction(
+      await this.visitServiceOrderRepository.completeSpecialistExaminationTransaction(
         vsoId,
         {
           ...dto,

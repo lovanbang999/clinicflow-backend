@@ -1,55 +1,42 @@
 import {
-  Injectable,
   Inject,
+  Injectable,
   UnauthorizedException,
-  Logger,
+  forwardRef,
 } from '@nestjs/common';
-import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
-import * as bcrypt from 'bcrypt';
-import { randomInt, randomUUID } from 'crypto';
-import { MailService } from '../notifications/mail.service';
-import { NotificationsService } from '../notifications/notifications.service';
-import { RegisterDto } from './dto/register.dto';
-import { LoginDto } from './dto/login.dto';
-import { VerifyEmailDto } from './dto/verify-email.dto';
-import { ResendOtpDto } from './dto/resend-otp.dto';
-import { RefreshTokenDto } from './dto/refresh-token.dto';
-import { ForgotPasswordDto } from './dto/forgot-password.dto';
-import { VerifyOtpDto } from './dto/verify-otp.dto';
-import { ResetPasswordDto } from './dto/reset-password.dto';
+import { JwtService } from '@nestjs/jwt';
 import { VerificationType } from '@prisma/client';
-import { MessageCodes } from '../../common/constants/message-codes.const';
-import { ApiException } from '../../common/exceptions/api.exception';
-import type { StringValue } from 'ms';
+import * as bcrypt from 'bcrypt';
+import { randomInt } from 'crypto';
+import { MessageCodes } from 'src/common/constants/message-codes.const';
+import { ApiException } from 'src/common/exceptions/api.exception';
+import {
+  ITokenRepository,
+  I_TOKEN_REPOSITORY,
+} from 'src/core/database/interfaces/token.repository.interface';
 import {
   IUserRepository,
   I_USER_REPOSITORY,
   UserWithProfile,
-} from '../database/interfaces/user.repository.interface';
-import {
-  ITokenRepository,
-  I_TOKEN_REPOSITORY,
-} from '../database/interfaces/token.repository.interface';
-import {
-  IVerificationRepository,
-  I_VERIFICATION_REPOSITORY,
-} from '../database/interfaces/verification.repository.interface';
-import { RedisService } from '../database/services/redis.service';
-
-export interface TokenPair {
-  accessToken: string;
-  refreshToken: string;
-}
+} from 'src/core/database/interfaces/user.repository.interface';
+import { MailService } from 'src/modules/notifications/mail.service';
+import { NotificationsService } from 'src/modules/notifications/notifications.service';
+import { ForgotPasswordDto } from './dto/forgot-password.dto';
+import { LoginDto } from './dto/login.dto';
+import { RefreshTokenDto } from './dto/refresh-token.dto';
+import { RegisterDto } from './dto/register.dto';
+import { ResendOtpDto } from './dto/resend-otp.dto';
+import { ResetPasswordDto } from './dto/reset-password.dto';
+import { VerifyEmailDto } from './dto/verify-email.dto';
+import { VerifyOtpDto } from './dto/verify-otp.dto';
+import { OtpService } from './services/otp.service';
+import { TokenService } from './services/token.service';
 
 interface JwtPayload {
   sub: string;
   email: string;
 }
-
-type DecodedJwtWithExp = {
-  exp?: number;
-};
 
 @Injectable()
 export class AuthService {
@@ -57,261 +44,15 @@ export class AuthService {
     @Inject(I_USER_REPOSITORY) private readonly userRepository: IUserRepository,
     @Inject(I_TOKEN_REPOSITORY)
     private readonly tokenRepository: ITokenRepository,
-    @Inject(I_VERIFICATION_REPOSITORY)
-    private readonly verificationRepository: IVerificationRepository,
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService,
     private readonly mailService: MailService,
+    // Notifications depends on AuthService for socket sign-in
+    @Inject(forwardRef(() => NotificationsService))
     private readonly notificationsService: NotificationsService,
-    private readonly redisService: RedisService,
+    private readonly otpService: OtpService,
+    private readonly tokenService: TokenService,
   ) {}
-
-  private readonly logger = new Logger(AuthService.name);
-
-  /**
-   * Generate 6-digit OTP code using cryptographically secure random number generator
-   */
-  private generateOtpCode(): string {
-    return randomInt(100000, 1000000).toString();
-  }
-
-  /**
-   * Create verification code record
-   */
-  private async createVerificationCode(
-    userId: string,
-    type: VerificationType,
-  ): Promise<string> {
-    const todayStr = new Date().toISOString().split('T')[0];
-    const cooldownKey = `auth:otp:cooldown:${userId}:${type}`;
-    const dailyKey = `auth:otp:daily:${userId}:${type}:${todayStr}`;
-    const otpKey = `auth:otp:${userId}:${type}`;
-
-    // 1. Check Cooldown & Daily Limit via Redis if ready
-    if (this.redisService.isReady()) {
-      const hasCooldown = await this.redisService.get(cooldownKey);
-      if (hasCooldown) {
-        throw new ApiException(
-          'AUTH.OTP.COOLDOWN',
-          'Vui lòng đợi 60 giây trước khi yêu cầu mã OTP mới.',
-          429,
-          'Rate limit exceeded',
-        );
-      }
-
-      const dailyCountStr = await this.redisService.get(dailyKey);
-      const dailyCount = dailyCountStr ? parseInt(dailyCountStr, 10) : 0;
-      if (dailyCount >= 5) {
-        throw new ApiException(
-          'AUTH.OTP.DAILY_LIMIT',
-          'Bạn đã vượt quá số lần yêu cầu OTP trong ngày (tối đa 5 lần).',
-          429,
-          'Daily limit exceeded',
-        );
-      }
-    } else {
-      // Postgres Fallback if Redis is down
-      const latestCode = await this.verificationRepository.findLatestCode(
-        userId,
-        type,
-      );
-      if (latestCode) {
-        const timeSinceLastCode = Date.now() - latestCode.createdAt.getTime();
-        if (timeSinceLastCode < 60000) {
-          throw new ApiException(
-            'AUTH.OTP.COOLDOWN',
-            'Vui lòng đợi 60 giây trước khi yêu cầu mã OTP mới.',
-            429,
-            'Rate limit exceeded',
-          );
-        }
-      }
-
-      const startOfDay = new Date();
-      startOfDay.setHours(0, 0, 0, 0);
-      const countToday = await this.verificationRepository.countCodesSince(
-        userId,
-        type,
-        startOfDay,
-      );
-      if (countToday >= 5) {
-        throw new ApiException(
-          'AUTH.OTP.DAILY_LIMIT',
-          'Bạn đã vượt quá số lần yêu cầu OTP trong ngày (tối đa 5 lần).',
-          429,
-          'Daily limit exceeded',
-        );
-      }
-    }
-
-    // 2. Generate and store OTP in DB
-    const code = this.generateOtpCode();
-    const expiresAt = new Date();
-    expiresAt.setMinutes(expiresAt.getMinutes() + 15); // Expires in 15 minutes
-
-    const dbRecord = await this.verificationRepository.create({
-      userId,
-      code,
-      type,
-      expiresAt,
-    });
-
-    // 3. Cache OTP and update rate limits in Redis if ready
-    if (this.redisService.isReady()) {
-      // Cache the OTP structure
-      await this.redisService.setJson(
-        otpKey,
-        {
-          id: dbRecord.id,
-          code,
-          attempts: 0,
-          expiresAt: expiresAt.getTime(),
-          isUsed: false,
-        },
-        900,
-      ); // 15 mins TTL
-
-      // Set cooldown (60s)
-      await this.redisService.set(cooldownKey, '1', 60);
-
-      // Increment daily counter (24h TTL)
-      const currentDaily = await this.redisService.incr(dailyKey);
-      if (currentDaily === 1) {
-        await this.redisService.expire(dailyKey, 86400); // Set 24h TTL on new counter
-      }
-    }
-
-    return code;
-  }
-
-  /**
-   * Get or Fetch OTP Code from Redis or Postgres
-   */
-  private async getOrFetchOtpCode(
-    userId: string,
-    type: VerificationType,
-  ): Promise<{
-    id: string;
-    code: string;
-    attempts: number;
-    expiresAt: Date;
-    isUsed: boolean;
-    isFromCache: boolean;
-  } | null> {
-    const otpKey = `auth:otp:${userId}:${type}`;
-
-    if (this.redisService.isReady()) {
-      interface OtpCacheEntry {
-        id: string;
-        code: string;
-        attempts: number;
-        expiresAt: number;
-        isUsed: boolean;
-      }
-      const cached = await this.redisService.getJson<OtpCacheEntry>(otpKey);
-      if (cached) {
-        return {
-          id: cached.id,
-          code: cached.code,
-          attempts: cached.attempts,
-          expiresAt: new Date(cached.expiresAt),
-          isUsed: cached.isUsed,
-          isFromCache: true,
-        };
-      }
-    }
-
-    const latestCode = await this.verificationRepository.findLatestCode(
-      userId,
-      type,
-    );
-    if (!latestCode) {
-      return null;
-    }
-
-    return {
-      id: latestCode.id,
-      code: latestCode.code,
-      attempts: latestCode.attempts,
-      expiresAt: latestCode.expiresAt,
-      isUsed: latestCode.isUsed,
-      isFromCache: false,
-    };
-  }
-
-  /**
-   * Handle invalid OTP attempts with auto-blocking in both Redis and DB
-   */
-  private async handleInvalidAttempt(
-    userId: string,
-    type: VerificationType,
-    otp: { id: string; attempts: number; isFromCache: boolean },
-  ): Promise<number> {
-    const newAttempts = otp.attempts + 1;
-    const otpKey = `auth:otp:${userId}:${type}`;
-
-    // Always update attempts in DB first
-    await this.verificationRepository.updateAttempts(otp.id, newAttempts);
-
-    if (newAttempts >= 5) {
-      // Invalidate in DB
-      await this.verificationRepository.invalidateCode(otp.id);
-      // Invalidate in Redis
-      if (this.redisService.isReady()) {
-        await this.redisService.del(otpKey);
-      }
-      throw new ApiException(
-        'AUTH.OTP.BLOCKED',
-        'Mã OTP đã bị khóa do nhập sai quá 5 lần. Vui lòng yêu cầu gửi lại mã mới.',
-        400,
-        'Verification failed',
-      );
-    }
-
-    // Update attempts in Redis if it was from cache
-    if (otp.isFromCache && this.redisService.isReady()) {
-      interface OtpCacheEntry {
-        id: string;
-        code: string;
-        attempts: number;
-        expiresAt: number;
-        isUsed: boolean;
-      }
-      const cached = await this.redisService.getJson<OtpCacheEntry>(otpKey);
-      if (cached) {
-        const updated: OtpCacheEntry = { ...cached, attempts: newAttempts };
-        await this.redisService.setJson(otpKey, updated, 900);
-      }
-    }
-
-    return newAttempts;
-  }
-
-  /**
-   * Clean Redis cache when an OTP is consumed
-   */
-  private async markOtpAsUsed(
-    userId: string,
-    type: VerificationType,
-  ): Promise<void> {
-    const otpKey = `auth:otp:${userId}:${type}`;
-    if (this.redisService.isReady()) {
-      await this.redisService.del(otpKey);
-    }
-  }
-
-  /**
-   * Generate access and refresh tokens
-   */
-  private getTokenExpiresAt(token: string): Date {
-    const decoded = this.jwtService.decode<DecodedJwtWithExp | null>(token);
-
-    if (!decoded?.exp) {
-      throw new Error('JWT payload does not contain an expiration claim');
-    }
-
-    return new Date(decoded.exp * 1000);
-  }
 
   private createRefreshTokenExpiredException(): ApiException {
     return new ApiException(
@@ -329,43 +70,6 @@ export class AuthService {
       401,
       'Token refresh failed',
     );
-  }
-
-  private async generateTokenPair(
-    userId: string,
-    email: string,
-  ): Promise<TokenPair> {
-    const payload: JwtPayload = { sub: userId, email };
-
-    // Generate access token
-    const accessToken = this.jwtService.sign(payload, {
-      secret: this.configService.getOrThrow<string>('JWT_SECRET'),
-      expiresIn: this.configService.get<string>(
-        'JWT_EXPIRES_IN',
-        '7d',
-      ) as StringValue,
-    });
-
-    // Generate refresh token with a unique JTI to prevent duplicate tokens on parallel logins
-    const refreshPayload = { ...payload, jti: randomUUID() };
-    const refreshToken = this.jwtService.sign(refreshPayload, {
-      secret: this.configService.getOrThrow<string>('JWT_REFRESH_SECRET'),
-      expiresIn: this.configService.get<string>(
-        'JWT_REFRESH_EXPIRES_IN',
-        '30d',
-      ) as StringValue,
-    });
-
-    const expiresAt = this.getTokenExpiresAt(refreshToken);
-
-    // Store refresh token in database
-    await this.tokenRepository.create({
-      userId,
-      token: refreshToken,
-      expiresAt,
-    });
-
-    return { accessToken, refreshToken };
   }
 
   /**
@@ -404,7 +108,7 @@ export class AuthService {
     );
 
     // Generate OTP code
-    const otpCode = await this.createVerificationCode(
+    const otpCode = await this.otpService.createVerificationCode(
       user.id,
       VerificationType.EMAIL_VERIFICATION,
     );
@@ -441,7 +145,7 @@ export class AuthService {
     }
 
     // Find latest verification code from Redis or Postgres fallback
-    const latestCode = await this.getOrFetchOtpCode(
+    const latestCode = await this.otpService.getOrFetchOtpCode(
       user.id,
       VerificationType.EMAIL_VERIFICATION,
     );
@@ -475,7 +179,7 @@ export class AuthService {
     }
 
     if (latestCode.code !== code) {
-      const newAttempts = await this.handleInvalidAttempt(
+      const newAttempts = await this.otpService.handleInvalidAttempt(
         user.id,
         VerificationType.EMAIL_VERIFICATION,
         latestCode,
@@ -490,7 +194,10 @@ export class AuthService {
     }
 
     // Clear from Redis Cache
-    await this.markOtpAsUsed(user.id, VerificationType.EMAIL_VERIFICATION);
+    await this.otpService.markOtpAsUsed(
+      user.id,
+      VerificationType.EMAIL_VERIFICATION,
+    );
 
     // Mark code as used and activate user inside a transaction hidden in the repository
     await this.userRepository.verifyEmailTransaction(user.id, latestCode.id);
@@ -499,7 +206,10 @@ export class AuthService {
     await this.mailService.sendWelcomeEmail(email, user.fullName);
 
     // Generate tokens
-    const tokens = await this.generateTokenPair(user.id, user.email);
+    const tokens = await this.tokenService.generateTokenPair(
+      user.id,
+      user.email,
+    );
 
     // Remove password from response
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
@@ -538,7 +248,7 @@ export class AuthService {
     }
 
     // Generate new OTP code
-    const otpCode = await this.createVerificationCode(
+    const otpCode = await this.otpService.createVerificationCode(
       user.id,
       VerificationType.EMAIL_VERIFICATION,
     );
@@ -563,7 +273,7 @@ export class AuthService {
     }
 
     // Generate password reset OTP code using the correct VerificationType
-    const otpCode = await this.createVerificationCode(
+    const otpCode = await this.otpService.createVerificationCode(
       user.id,
       VerificationType.PASSWORD_RESET,
     );
@@ -595,7 +305,7 @@ export class AuthService {
       );
     }
 
-    const latestCode = await this.getOrFetchOtpCode(
+    const latestCode = await this.otpService.getOrFetchOtpCode(
       user.id,
       VerificationType.PASSWORD_RESET,
     );
@@ -629,7 +339,7 @@ export class AuthService {
     }
 
     if (latestCode.code !== code) {
-      const newAttempts = await this.handleInvalidAttempt(
+      const newAttempts = await this.otpService.handleInvalidAttempt(
         user.id,
         VerificationType.PASSWORD_RESET,
         latestCode,
@@ -664,7 +374,7 @@ export class AuthService {
       );
     }
 
-    const latestCode = await this.getOrFetchOtpCode(
+    const latestCode = await this.otpService.getOrFetchOtpCode(
       user.id,
       VerificationType.PASSWORD_RESET,
     );
@@ -697,7 +407,7 @@ export class AuthService {
     }
 
     if (latestCode.code !== code) {
-      const newAttempts = await this.handleInvalidAttempt(
+      const newAttempts = await this.otpService.handleInvalidAttempt(
         user.id,
         VerificationType.PASSWORD_RESET,
         latestCode,
@@ -714,7 +424,10 @@ export class AuthService {
     const hashedPassword = await this.hashPassword(newPassword);
 
     // Clear from Redis Cache
-    await this.markOtpAsUsed(user.id, VerificationType.PASSWORD_RESET);
+    await this.otpService.markOtpAsUsed(
+      user.id,
+      VerificationType.PASSWORD_RESET,
+    );
 
     // Mark code as used and update the password in one atomic transaction
     await this.userRepository.resetPasswordTransaction(
@@ -779,7 +492,10 @@ export class AuthService {
     }
 
     // Generate tokens
-    const tokens = await this.generateTokenPair(user.id, user.email);
+    const tokens = await this.tokenService.generateTokenPair(
+      user.id,
+      user.email,
+    );
 
     // Remove password from response
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
@@ -823,11 +539,29 @@ export class AuthService {
       throw this.createRefreshTokenExpiredException();
     }
 
-    // Generate new token pair
-    const tokens = await this.generateTokenPair(payload.sub, payload.email);
+    // Check if user account is still active and not soft-deleted
+    if (
+      !storedToken.user ||
+      !storedToken.user.isActive ||
+      storedToken.user.deletedAt
+    ) {
+      await this.tokenRepository.revokeToken(refreshToken);
+      throw new ApiException(
+        MessageCodes.ACCOUNT_INACTIVE,
+        'Account is deactivated',
+        401,
+        'Token refresh failed',
+      );
+    }
 
-    // Revoke old refresh token
+    // Revoke old refresh token before issuing a new pair
     await this.tokenRepository.revokeToken(refreshToken);
+
+    // Generate new token pair
+    const tokens = await this.tokenService.generateTokenPair(
+      payload.sub,
+      payload.email,
+    );
 
     return tokens;
   }

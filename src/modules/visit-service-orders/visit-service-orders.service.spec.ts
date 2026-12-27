@@ -1,22 +1,25 @@
-import { Test, TestingModule } from '@nestjs/testing';
-import { VisitServiceOrdersService } from './visit-service-orders.service';
-import {
-  I_CLINICAL_REPOSITORY,
-  IClinicalRepository,
-} from '../database/interfaces/clinical.repository.interface';
-import { NotificationsService } from '../notifications/notifications.service';
-import {
-  NotificationType,
-  ServiceOrderStatus,
-  VisitServiceOrder,
-} from '@prisma/client';
 import {
   BadRequestException,
   ConflictException,
   NotFoundException,
 } from '@nestjs/common';
+import { Test, TestingModule } from '@nestjs/testing';
+import {
+  NotificationType,
+  ServiceOrderStatus,
+  VisitServiceOrder,
+} from '@prisma/client';
+import { IClinicalRepository } from 'src/core/database/interfaces/clinical.repository.interface';
+import {
+  I_VISIT_SERVICE_ORDER_REPOSITORY,
+  IVisitServiceOrderRepository,
+} from 'src/core/database/interfaces/visit-service-order.repository.interface';
+import { NotificationsService } from 'src/modules/notifications/notifications.service';
+import { VisitServiceOrdersService } from './visit-service-orders.service';
 
-type MockClinicalRepo = Partial<Record<keyof IClinicalRepository, jest.Mock>>;
+type MockClinicalRepo = Partial<
+  Record<keyof (IClinicalRepository & IVisitServiceOrderRepository), jest.Mock>
+>;
 
 const buildOrder = (
   overrides: Partial<VisitServiceOrder> = {},
@@ -63,7 +66,10 @@ describe('VisitServiceOrdersService', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         VisitServiceOrdersService,
-        { provide: I_CLINICAL_REPOSITORY, useValue: clinicalRepository },
+        {
+          provide: I_VISIT_SERVICE_ORDER_REPOSITORY,
+          useValue: clinicalRepository,
+        },
         { provide: NotificationsService, useValue: notificationsService },
       ],
     }).compile();

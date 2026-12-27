@@ -1,37 +1,47 @@
 import {
-  IClinicalRepository,
-  I_CLINICAL_REPOSITORY,
-} from '../database/interfaces/clinical.repository.interface';
+  forwardRef,
+  HttpStatus,
+  Inject,
+  Injectable,
+  Logger,
+} from '@nestjs/common';
 import {
-  IUserRepository,
-  I_USER_REPOSITORY,
-} from '../database/interfaces/user.repository.interface';
-import {
-  IBookingRepository,
-  I_BOOKING_REPOSITORY,
-} from '../database/interfaces/booking.repository.interface';
-import {
-  IProfileRepository,
-  I_PROFILE_REPOSITORY,
-} from '../database/interfaces/profile.repository.interface';
-import { Injectable, HttpStatus, Inject, Logger } from '@nestjs/common';
-import { ApiException } from '../../common/exceptions/api.exception';
-import { MessageCodes } from '../../common/constants/message-codes.const';
-import { CreateLabOrderDto } from './dto/create-lab-order.dto';
-import { UploadLabResultDto } from './dto/upload-lab-result.dto';
-import {
-  LabOrderStatus,
+  Gender,
   InvoiceStatus,
-  User,
-  LabResult,
   LabOrder,
+  LabOrderStatus,
+  LabResult,
+  User,
   UserRole,
 } from '@prisma/client';
+import { MessageCodes } from 'src/common/constants/message-codes.const';
+import { ApiException } from 'src/common/exceptions/api.exception';
+import {
+  I_BOOKING_REPOSITORY,
+  IBookingRepository,
+} from 'src/core/database/interfaces/booking.repository.interface';
+import {
+  I_CLINICAL_REPOSITORY,
+  IClinicalRepository,
+} from 'src/core/database/interfaces/clinical.repository.interface';
+import {
+  I_LAB_ORDER_REPOSITORY,
+  ILabOrderRepository,
+} from 'src/core/database/interfaces/lab-order.repository.interface';
+import {
+  I_PROFILE_REPOSITORY,
+  IProfileRepository,
+} from 'src/core/database/interfaces/profile.repository.interface';
+import {
+  I_STAFF_REPOSITORY,
+  IStaffRepository,
+} from 'src/core/database/interfaces/staff.repository.interface';
+import { BillingService } from 'src/modules/billing/billing.service';
+import { MedicalRecordsService } from 'src/modules/medical-records/medical-records.service';
+import { CreateLabOrderDto } from './dto/create-lab-order.dto';
+import { UploadLabResultDto } from './dto/upload-lab-result.dto';
 import { LabOrdersGateway } from './lab-orders.gateway';
-import { BillingService } from '../billing/billing.service';
-import { forwardRef } from '@nestjs/common';
-import { Gender } from '@prisma/client';
-import { MedicalRecordsService } from '../medical-records/medical-records.service';
+import { getSkip } from 'src/common/utils/pagination.util';
 
 export interface InternalService {
   id: string;
@@ -137,12 +147,14 @@ export class LabOrdersService {
   constructor(
     @Inject(I_CLINICAL_REPOSITORY)
     private readonly clinicalRepository: IClinicalRepository,
+    @Inject(I_LAB_ORDER_REPOSITORY)
+    private readonly labOrderRepository: ILabOrderRepository,
     @Inject(I_BOOKING_REPOSITORY)
     private readonly bookingRepository: IBookingRepository,
     @Inject(I_PROFILE_REPOSITORY)
     private readonly profileRepository: IProfileRepository,
-    @Inject(I_USER_REPOSITORY)
-    private readonly userRepository: IUserRepository,
+    @Inject(I_STAFF_REPOSITORY)
+    private readonly staffRepository: IStaffRepository,
     private readonly labOrdersGateway: LabOrdersGateway,
     @Inject(forwardRef(() => BillingService))
     private readonly billingService: BillingService,
@@ -253,7 +265,7 @@ export class LabOrdersService {
         );
     }
 
-    const labOrder = await this.clinicalRepository.createLabOrderTransaction(
+    const labOrder = await this.labOrderRepository.createLabOrderTransaction(
       dto.bookingId,
       booking.patientProfileId,
       booking.doctorId,
@@ -297,7 +309,7 @@ export class LabOrdersService {
       booking.doctorId,
       currentUser,
     );
-    const orders = (await this.clinicalRepository.findLabOrdersByBookingId(
+    const orders = (await this.labOrderRepository.findLabOrdersByBookingId(
       bookingId,
     )) as unknown as InternalLabOrder[];
 
@@ -321,13 +333,13 @@ export class LabOrdersService {
       );
     }
     const orders =
-      await this.clinicalRepository.findPendingLabOrdersForBilling(bookingId);
+      await this.labOrderRepository.findPendingLabOrdersForBilling(bookingId);
     return orders;
   }
 
   async getPendingOrders() {
     const rawOrders =
-      (await this.clinicalRepository.findPendingLabOrders()) as unknown as InternalLabOrder[];
+      (await this.labOrderRepository.findPendingLabOrders()) as unknown as InternalLabOrder[];
 
     const orders = rawOrders.map((order) => {
       const { booking, ...rest } = order;
@@ -346,7 +358,7 @@ export class LabOrdersService {
   }
 
   async getOrderById(id: string, currentUser?: Express.User) {
-    const rawOrder = (await this.clinicalRepository.findLabOrderWithRelations(
+    const rawOrder = (await this.labOrderRepository.findLabOrderWithRelations(
       id,
     )) as unknown as RawOrderWithRelations;
 
@@ -369,7 +381,7 @@ export class LabOrdersService {
 
     // Query recent 3 completed lab orders of same patient and test/service type
     const recentResults =
-      await this.clinicalRepository.findRecentCompletedLabOrders(
+      await this.labOrderRepository.findRecentCompletedLabOrders(
         rawOrder.patientProfileId,
         rawOrder.id,
         rawOrder.testName,
@@ -410,7 +422,9 @@ export class LabOrdersService {
 
     if (currentUser?.role === 'TECHNICIAN') {
       const specializations =
-        await this.userRepository.findTechnicianSpecializations(currentUser.id);
+        await this.staffRepository.findTechnicianSpecializations(
+          currentUser.id,
+        );
       technicianCategoryIds = specializations.map((s) => s.categoryId);
       hasSpecializations = technicianCategoryIds.length > 0;
     }
@@ -421,7 +435,7 @@ export class LabOrdersService {
       currentUser.role === 'RECEPTIONIST';
 
     const rawOrders =
-      (await this.clinicalRepository.findReadyToPerformLabOrders(
+      (await this.labOrderRepository.findReadyToPerformLabOrders(
         currentUser?.id,
         technicianCategoryIds,
         hasSpecializations,
@@ -448,7 +462,7 @@ export class LabOrdersService {
     const endOfDay = new Date();
     endOfDay.setHours(23, 59, 59, 999);
 
-    return this.clinicalRepository.getTechnicianStats(startOfDay, endOfDay);
+    return this.labOrderRepository.getTechnicianStats(startOfDay, endOfDay);
   }
 
   async getTechnicianHistory(
@@ -465,7 +479,7 @@ export class LabOrdersService {
   ) {
     const page = query.page || 1;
     const limit = query.limit || 20;
-    const skip = (page - 1) * limit;
+    const skip = getSkip(page, limit);
 
     let startDate: Date | undefined;
     if (query.startDate) {
@@ -478,7 +492,7 @@ export class LabOrdersService {
     }
 
     const [rawOrders, total] =
-      await this.clinicalRepository.findTechnicianHistoryPaginated({
+      await this.labOrderRepository.findTechnicianHistoryPaginated({
         userId: user.id,
         isTechnician: user.role === UserRole.TECHNICIAN,
         startDate,
@@ -529,7 +543,7 @@ export class LabOrdersService {
       );
     }
     const order =
-      await this.clinicalRepository.findLabOrderWithRelations(labOrderId);
+      await this.labOrderRepository.findLabOrderWithRelations(labOrderId);
 
     if (!order) {
       throw new ApiException(
@@ -540,7 +554,7 @@ export class LabOrdersService {
     }
 
     const updatedOrder =
-      await this.clinicalRepository.uploadLabResultTransaction(
+      await this.labOrderRepository.uploadLabResultTransaction(
         labOrderId,
         resultAuthorId,
         dto,
@@ -594,7 +608,7 @@ export class LabOrdersService {
       );
     }
     const order =
-      await this.clinicalRepository.findLabOrderWithRelations(labOrderId);
+      await this.labOrderRepository.findLabOrderWithRelations(labOrderId);
 
     if (!order) {
       throw new ApiException(
@@ -616,7 +630,7 @@ export class LabOrdersService {
       );
     }
 
-    const updatedOrder = await this.clinicalRepository.updateLabOrderStatus(
+    const updatedOrder = await this.labOrderRepository.updateLabOrderStatus(
       labOrderId,
       status,
     );
@@ -647,7 +661,7 @@ export class LabOrdersService {
     currentUser?: Express.User,
   ) {
     const order =
-      await this.clinicalRepository.findLabOrderForDeletion(labOrderId);
+      await this.labOrderRepository.findLabOrderForDeletion(labOrderId);
 
     if (!order) {
       throw new ApiException(
@@ -705,7 +719,7 @@ export class LabOrdersService {
       }
     }
 
-    await this.clinicalRepository.deleteLabOrderById(labOrderId);
+    await this.labOrderRepository.deleteLabOrderById(labOrderId);
 
     this.logger.log(
       `Lab order deleted successfully: ${labOrderId} associated with booking: ${order.bookingId}`,

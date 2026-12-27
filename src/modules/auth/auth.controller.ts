@@ -23,11 +23,11 @@ import { ForgotPasswordDto } from './dto/forgot-password.dto';
 import { VerifyOtpDto } from './dto/verify-otp.dto';
 import { ResetPasswordDto } from './dto/reset-password.dto';
 import { Throttle } from '@nestjs/throttler';
-import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
-import { CurrentUser } from '../../common/decorators/current-user.decorator';
-import { Public } from '../../common/decorators/public.decorator';
-import { ResponseMessage } from '../../common/decorators/response-message.decorator';
-import { MessageCodes } from '../../common/constants/message-codes.const';
+import { JwtAuthGuard } from 'src/core/guards/jwt-auth.guard';
+import { CurrentUser } from 'src/common/decorators/current-user.decorator';
+import { Public } from 'src/common/decorators/public.decorator';
+import { ResponseMessage } from 'src/common/decorators/response-message.decorator';
+import { MessageCodes } from 'src/common/constants/message-codes.const';
 
 @ApiTags('auth')
 @Controller('auth')
@@ -61,6 +61,10 @@ export class AuthController {
   }
 
   @Public()
+  @Throttle({
+    short: { ttl: 60000, limit: 5 },
+    medium: { ttl: 3600000, limit: 15 },
+  })
   @Post('verify-email')
   @HttpCode(HttpStatus.OK)
   @ResponseMessage(MessageCodes.VERIFY_SUCCESS, 'Email verified successfully!')
@@ -152,6 +156,10 @@ export class AuthController {
   }
 
   @Public()
+  @Throttle({
+    short: { ttl: 60000, limit: 5 },
+    medium: { ttl: 3600000, limit: 15 },
+  })
   @Post('reset-password')
   @HttpCode(HttpStatus.OK)
   @ResponseMessage(

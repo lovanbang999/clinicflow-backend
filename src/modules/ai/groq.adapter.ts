@@ -1,14 +1,16 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Subscriber } from 'rxjs';
-import { GEMINI_SYSTEM_PROMPT } from './ai.provider';
 import {
   ToolExecutorFn,
   OpenAiMessage,
   OpenAiTool,
   OpenAiToolCall,
   convertToOpenAiTools,
-  handleToolCalls,
+  FallbackHistoryMessage,
+  buildFallbackMessages,
+  runFallbackConversation,
 } from './ai-fallback.utils';
+import { ConfigService } from '@nestjs/config';
 
 type GroqResponse = {
   choices?: Array<{
@@ -23,15 +25,15 @@ type GroqResponse = {
 @Injectable()
 export class GroqAdapter {
   private readonly logger = new Logger(GroqAdapter.name);
-  private readonly apiKey = process.env.GROQ_API_KEY;
+  private readonly apiKey?: string;
   private readonly model = 'llama-3.3-70b-versatile';
 
+  constructor(configService: ConfigService) {
+    this.apiKey = configService.get<string>('GROQ_API_KEY');
+  }
+
   async processFallbackChat(
-    historyMessages: Array<{
-      role?: string;
-      parts?: Array<{ text?: string }>;
-      content?: string;
-    }>,
+    historyMessages: FallbackHistoryMessage[],
     userMessage: string,
     subscriber: Subscriber<unknown>,
     executeTool?: ToolExecutorFn,
@@ -44,60 +46,21 @@ export class GroqAdapter {
 
     this.logger.log('Fallback to Groq AI...');
 
-    const messages: OpenAiMessage[] = [
-      { role: 'system', content: GEMINI_SYSTEM_PROMPT },
-    ];
-
-    for (const msg of historyMessages) {
-      messages.push({
-        role: msg.role === 'model' ? 'assistant' : 'user',
-        content: msg.parts?.[0]?.text ?? msg.content ?? '',
-      });
-    }
-    messages.push({ role: 'user', content: userMessage });
-
+    const messages = buildFallbackMessages(historyMessages, userMessage);
     const tools = executeTool ? convertToOpenAiTools() : undefined;
-    const MAX_TOOL_TURNS = 6;
 
-    for (let turn = 0; turn < MAX_TOOL_TURNS; turn++) {
-      const data = await this.callGroq(messages, tools);
-      const assistantMsg = data.choices?.[0]?.message;
-      const toolCalls = assistantMsg?.tool_calls;
-      const text = assistantMsg?.content ?? '';
-
-      if (toolCalls && toolCalls.length > 0 && executeTool) {
-        messages.push({
-          role: 'assistant',
-          content: null,
-          tool_calls: toolCalls,
-        });
-
-        await handleToolCalls(
-          toolCalls,
-          executeTool,
-          patientId ?? '',
-          userId,
-          messages,
-        );
-      } else {
-        subscriber.next({
-          data: {
-            text:
-              text ||
-              'Xin lỗi, hiện tại tôi không thể xử lý yêu cầu, vui lòng liên hệ lễ tân.',
-          },
-        });
-        subscriber.complete();
-        return;
-      }
-    }
-
-    subscriber.next({
-      data: {
-        text: 'Xin lỗi, tôi không thể xử lý yêu cầu này. Vui lòng liên hệ lễ tân hoặc thử lại.',
+    await runFallbackConversation({
+      messages,
+      subscriber,
+      executeTool,
+      patientId,
+      userId,
+      ask: async () => {
+        const data = await this.callGroq(messages, tools);
+        const reply = data.choices?.[0]?.message;
+        return { text: reply?.content ?? '', toolCalls: reply?.tool_calls };
       },
     });
-    subscriber.complete();
   }
 
   private async callGroq(

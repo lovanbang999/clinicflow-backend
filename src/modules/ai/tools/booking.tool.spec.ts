@@ -1,5 +1,5 @@
 import { BookingTool } from './booking.tool';
-import { BookingsService } from '../../bookings/bookings.service';
+import { BookingCreationService } from 'src/modules/bookings/services/booking-creation.service';
 import { BookingSource, BookingPriority } from '@prisma/client';
 
 const VALID_UUID = 'a1b2c3d4-e5f6-7890-abcd-ef1234567890';
@@ -7,13 +7,15 @@ const ANOTHER_UUID = 'b2c3d4e5-f6a7-8901-bcde-f12345678901';
 
 describe('BookingTool', () => {
   let tool: BookingTool;
-  let mockBookingsService: Partial<BookingsService>;
+  let mockBookingCreationService: Partial<BookingCreationService>;
 
   beforeEach(() => {
-    mockBookingsService = {
+    mockBookingCreationService = {
       create: jest.fn(),
     };
-    tool = new BookingTool(mockBookingsService as BookingsService);
+    tool = new BookingTool(
+      mockBookingCreationService as BookingCreationService,
+    );
   });
 
   const validArgs = {
@@ -71,7 +73,9 @@ describe('BookingTool', () => {
         source: BookingSource.ONLINE,
         priority: BookingPriority.NORMAL,
       };
-      (mockBookingsService.create as jest.Mock).mockResolvedValue(mockBooking);
+      (mockBookingCreationService.create as jest.Mock).mockResolvedValue(
+        mockBooking,
+      );
 
       const result = await tool.execute(validArgs);
 
@@ -83,7 +87,7 @@ describe('BookingTool', () => {
     });
 
     it('should return error if service returns a result without id', async () => {
-      (mockBookingsService.create as jest.Mock).mockResolvedValue({});
+      (mockBookingCreationService.create as jest.Mock).mockResolvedValue({});
 
       const result = await tool.execute(validArgs);
 
@@ -93,7 +97,7 @@ describe('BookingTool', () => {
 
   describe('error handling from bookingsService', () => {
     it('should return isDuplicate=true when error code contains DUPLICATE', async () => {
-      (mockBookingsService.create as jest.Mock).mockRejectedValue({
+      (mockBookingCreationService.create as jest.Mock).mockRejectedValue({
         response: {
           messageCode: 'BOOKING_DUPLICATE',
           message: 'Already exists',
@@ -106,7 +110,7 @@ describe('BookingTool', () => {
     });
 
     it('should return isDuplicate=true when error message contains "already has an active booking"', async () => {
-      (mockBookingsService.create as jest.Mock).mockRejectedValue({
+      (mockBookingCreationService.create as jest.Mock).mockRejectedValue({
         message: 'Patient already has an active booking with this doctor',
       });
 
@@ -116,7 +120,7 @@ describe('BookingTool', () => {
     });
 
     it('should return slotUnavailable=true when error message contains "conflict"', async () => {
-      (mockBookingsService.create as jest.Mock).mockRejectedValue({
+      (mockBookingCreationService.create as jest.Mock).mockRejectedValue({
         message: 'Slot conflict with another booking',
       });
 
@@ -126,7 +130,7 @@ describe('BookingTool', () => {
     });
 
     it('should return a generic error for unknown failures', async () => {
-      (mockBookingsService.create as jest.Mock).mockRejectedValue(
+      (mockBookingCreationService.create as jest.Mock).mockRejectedValue(
         new Error('Database unavailable'),
       );
 

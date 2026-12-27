@@ -1,6 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { UploadService } from './upload.service';
-import { CLOUDINARY } from '../../providers/cloudinary.provider';
+import { CLOUDINARY } from 'src/core/storage/cloudinary.provider';
 import { BadRequestException } from '@nestjs/common';
 import { Writable } from 'stream';
 
@@ -112,8 +112,15 @@ describe('UploadService', () => {
       const badExtFile = createMockFile('test.exe', 'image/png', 100);
       await expect(service.uploadIcon(badExtFile)).rejects.toThrow(
         new BadRequestException(
-          'Invalid file type. Allowed types: .png, .jpg, .jpeg, .svg, .webp, .pdf, .docx',
+          'Invalid file type. Allowed types: .png, .jpg, .jpeg, .webp',
         ),
+      );
+    });
+
+    it('should reject SVG uploads on image endpoints to prevent XSS', async () => {
+      const svgFile = createMockFile('evil.svg', 'image/svg+xml', 100);
+      await expect(service.uploadAvatar(svgFile)).rejects.toThrow(
+        BadRequestException,
       );
     });
 

@@ -103,27 +103,37 @@ backend/
 ├── src/
 │   ├── main.ts                # File khởi chạy ứng dụng (Entry point)
 │   ├── app.module.ts          # Module gốc của ứng dụng
-│   ├── common/                # Các thành phần dùng chung toàn hệ thống
-│   │   ├── constants/         # Định nghĩa hằng số (Role, Status, Messages)
-│   │   ├── decorators/        # Custom Decorators (@CurrentUser, @Roles,...)
-│   │   ├── exceptions/        # Lớp bắt lỗi tùy chỉnh
-│   │   ├── filters/           # Lớp lọc ngoại lệ (Exception Filters)
-│   │   ├── guards/            # Bảo vệ endpoint (JWT AuthGuard, RolesGuard)
-│   │   ├── interceptors/      # Transform dữ liệu request/response
-│   │   └── pipes/             # Validation Pipes kiểm tra kiểu dữ liệu DTO
-│   ├── config/                # Cấu hình hệ thống (App, Database, JWT, Mail)
-│   ├── modules/               # Các module chức năng nghiệp vụ độc lập
-│   │   ├── auth/              # Xác thực, cấp phát token, OTP
-│   │   ├── users/             # Quản lý người dùng & Profile bác sĩ/bệnh nhân
-│   │   ├── services/          # Quản lý danh mục dịch vụ khám bệnh
-│   │   ├── schedules/         # Thiết lập & tính toán lịch trình bác sĩ
-│   │   ├── bookings/          # Xử lý luồng đặt lịch khám
-│   │   ├── queue/             # Quản lý hàng đợi và thời gian thực
-│   │   ├── suggestions/       # Thuật toán đề xuất khung giờ thông minh
-│   │   ├── notifications/     # Module gửi mail thông báo
-│   │   ├── upload/            # Tải tệp tin lên Cloudinary
-│   │   └── prisma/            # Kết nối Prisma ORM Client
-│   └── providers/             # Các Provider tích hợp bên thứ ba (Cloudinary)
+│   ├── config/                # Cấu hình: kiểm tra biến môi trường, CORS, Swagger, giới hạn request
+│   ├── common/                # Mã dùng chung, không phụ thuộc module nào
+│   │   ├── constants/         # Mã thông báo (MessageCodes)
+│   │   ├── decorators/        # @CurrentUser, @Roles, @Public,...
+│   │   ├── dto/ interfaces/ types/
+│   │   ├── exceptions/        # ApiException
+│   │   └── utils/             # Hàm thuần: ngày giờ, phân trang, sinh mã, tính tổng
+│   ├── core/                  # Hạ tầng kỹ thuật
+│   │   ├── database/          # Prisma, repository (interface + implementation), sinh số thứ tự
+│   │   ├── redis/             # Redis client và RedisService
+│   │   ├── storage/           # Cloudinary
+│   │   └── guards/ filters/ interceptors/ pipes/
+│   └── modules/               # Các module nghiệp vụ
+│       ├── admin/             # Quản trị: người dùng, bác sĩ, phòng, thuốc, thống kê
+│       ├── ai/                # Trợ lý AI và các công cụ tra cứu
+│       ├── analytics/         # Thống kê cho bệnh nhân và bác sĩ
+│       ├── auth/              # Đăng nhập, token, OTP
+│       ├── billing/           # Hóa đơn, thanh toán, xuất CSV
+│       ├── bookings/          # Đặt lịch khám
+│       ├── categories/        # Danh mục dịch vụ
+│       ├── lab-orders/        # Xét nghiệm
+│       ├── medical-records/   # Bệnh án
+│       ├── notifications/     # Email và thông báo thời gian thực
+│       ├── queue/             # Hàng đợi
+│       ├── receptionist/      # Thống kê cho lễ tân
+│       ├── schedules/         # Lịch làm việc, ngày nghỉ, khung giờ trống
+│       ├── services/          # Dịch vụ khám
+│       ├── suggestions/       # Đề xuất khung giờ
+│       ├── upload/            # Tải tệp lên
+│       ├── users/             # Người dùng, bệnh nhân, kỹ thuật viên
+│       └── visit-service-orders/ # Chỉ định dịch vụ trong lượt khám
 ├── test/                      # Thư mục kiểm thử E2E
 ├── .env                       # File cấu hình môi trường (Cần tạo)
 ├── .env.example               # File cấu hình môi trường mẫu
@@ -131,6 +141,14 @@ backend/
 ├── package.json               # Quản lý thư viện phụ thuộc & scripts
 └── tsconfig.json              # Cấu hình biên dịch TypeScript
 ```
+
+### Quy ước
+
+- Chiều phụ thuộc là một chiều và được ESLint kiểm tra: `modules → core → config, common`.
+- Import trong cùng module dùng đường dẫn tương đối, import sang khu vực khác dùng `src/...`.
+- Service không gọi Prisma trực tiếp mà thông qua repository, inject bằng token (ví dụ `I_BOOKING_REPOSITORY`).
+- Khi một service làm nhiều việc, tách thành các service nhỏ trong `modules/<tên>/services/`.
+- Hàm thuần dùng ở nhiều module đặt trong `common/utils/`; chỉ dùng trong một module thì đặt ở `modules/<tên>/utils/`.
 
 ---
 

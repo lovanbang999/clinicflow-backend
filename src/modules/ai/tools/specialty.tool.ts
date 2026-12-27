@@ -3,7 +3,7 @@ import { Prisma } from '@prisma/client';
 import {
   I_CATALOG_REPOSITORY,
   ICatalogRepository,
-} from '../../database/interfaces/catalog.repository.interface';
+} from 'src/core/database/interfaces/catalog.repository.interface';
 
 @Injectable()
 export class SpecialtyTool {

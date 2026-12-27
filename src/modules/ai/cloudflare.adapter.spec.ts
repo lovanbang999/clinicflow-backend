@@ -1,5 +1,6 @@
 import { CloudflareAdapter } from './cloudflare.adapter';
 import { Subscriber } from 'rxjs';
+import { ConfigService } from '@nestjs/config';
 
 describe('CloudflareAdapter', () => {
   let adapter: CloudflareAdapter;
@@ -17,7 +18,7 @@ describe('CloudflareAdapter', () => {
   beforeEach(() => {
     process.env.CLOUDFLARE_ACCOUNT_ID = 'test-account-id';
     process.env.CLOUDFLARE_API_TOKEN = 'test-api-token';
-    adapter = new CloudflareAdapter();
+    adapter = new CloudflareAdapter(new ConfigService());
     mockSubscriber = {
       next: jest.fn(),
       complete: jest.fn(),
@@ -30,7 +31,7 @@ describe('CloudflareAdapter', () => {
       delete process.env.CLOUDFLARE_ACCOUNT_ID;
       delete process.env.CLOUDFLARE_API_TOKEN;
       // Re-instantiate to pickup env change
-      const badAdapter = new CloudflareAdapter();
+      const badAdapter = new CloudflareAdapter(new ConfigService());
 
       await badAdapter.processFallbackChat(
         [],

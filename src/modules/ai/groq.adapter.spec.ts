@@ -1,5 +1,6 @@
 import { GroqAdapter } from './groq.adapter';
 import { Subscriber } from 'rxjs';
+import { ConfigService } from '@nestjs/config';
 
 describe('GroqAdapter', () => {
   let adapter: GroqAdapter;
@@ -16,7 +17,7 @@ describe('GroqAdapter', () => {
 
   beforeEach(() => {
     process.env.GROQ_API_KEY = 'test-groq-api-key';
-    adapter = new GroqAdapter();
+    adapter = new GroqAdapter(new ConfigService());
     mockSubscriber = {
       next: jest.fn(),
       complete: jest.fn(),
@@ -27,7 +28,7 @@ describe('GroqAdapter', () => {
   describe('processFallbackChat', () => {
     it('should throw error if GROQ_API_KEY is not configured', async () => {
       delete process.env.GROQ_API_KEY;
-      const badAdapter = new GroqAdapter();
+      const badAdapter = new GroqAdapter(new ConfigService());
 
       await expect(
         badAdapter.processFallbackChat(

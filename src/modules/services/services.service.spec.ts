@@ -1,12 +1,12 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { ServicesService } from './services.service';
-import { I_CATALOG_REPOSITORY } from '../database/interfaces/catalog.repository.interface';
-import { I_BOOKING_REPOSITORY } from '../database/interfaces/booking.repository.interface';
-import { UploadService } from '../upload/upload.service';
-import { RedisService } from '../database/services/redis.service';
-import { ApiException } from '../../common/exceptions/api.exception';
+import { I_CATALOG_REPOSITORY } from 'src/core/database/interfaces/catalog.repository.interface';
+import { I_BOOKING_REPOSITORY } from 'src/core/database/interfaces/booking.repository.interface';
+import { UploadService } from 'src/modules/upload/upload.service';
+import { RedisService } from 'src/core/redis/redis.service';
+import { ApiException } from 'src/common/exceptions/api.exception';
 import { BadRequestException } from '@nestjs/common';
-import { MessageCodes } from '../../common/constants/message-codes.const';
+import { MessageCodes } from 'src/common/constants/message-codes.const';
 
 describe('ServicesService', () => {
   let service: ServicesService;

@@ -1,18 +1,24 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { AdminPatientsService } from './admin-patients.service';
-import { I_PROFILE_REPOSITORY } from '../../database/interfaces/profile.repository.interface';
-import { I_USER_REPOSITORY } from '../../database/interfaces/user.repository.interface';
-import { I_BOOKING_REPOSITORY } from '../../database/interfaces/booking.repository.interface';
 import { Gender } from '@prisma/client';
-import { ApiException } from '../../../common/exceptions/api.exception';
+import { ApiException } from 'src/common/exceptions/api.exception';
+import { I_BOOKING_ANALYTICS_REPOSITORY } from 'src/core/database/interfaces/booking-analytics.repository.interface';
+import { I_BOOKING_REPOSITORY } from 'src/core/database/interfaces/booking.repository.interface';
+import { I_PROFILE_REPOSITORY } from 'src/core/database/interfaces/profile.repository.interface';
+import { I_USER_REPOSITORY } from 'src/core/database/interfaces/user.repository.interface';
+import { PatientCodeService } from 'src/core/database/patient-code.service';
+import { AdminPatientsService } from './admin-patients.service';
 
 describe('AdminPatientsService', () => {
   let service: AdminPatientsService;
   let profileRepositoryMock: Record<string, jest.Mock>;
   let userRepositoryMock: Record<string, jest.Mock>;
   let bookingRepositoryMock: Record<string, jest.Mock>;
+  let patientCodeServiceMock: Record<string, jest.Mock>;
 
   beforeEach(async () => {
+    patientCodeServiceMock = {
+      generate: jest.fn().mockResolvedValue('BN-2026-0011'),
+    };
     profileRepositoryMock = {
       countTotalPatients: jest.fn(),
       createPatientProfile: jest.fn(),
@@ -41,6 +47,11 @@ describe('AdminPatientsService', () => {
         { provide: I_PROFILE_REPOSITORY, useValue: profileRepositoryMock },
         { provide: I_USER_REPOSITORY, useValue: userRepositoryMock },
         { provide: I_BOOKING_REPOSITORY, useValue: bookingRepositoryMock },
+        {
+          provide: I_BOOKING_ANALYTICS_REPOSITORY,
+          useValue: bookingRepositoryMock,
+        },
+        { provide: PatientCodeService, useValue: patientCodeServiceMock },
       ],
     }).compile();
 
@@ -67,7 +78,6 @@ describe('AdminPatientsService', () => {
     };
 
     it('should create a guest patient profile (no app account)', async () => {
-      profileRepositoryMock.countTotalPatients.mockResolvedValue(10);
       profileRepositoryMock.createPatientProfile.mockResolvedValue({
         id: 'profile-1',
         fullName: dto.fullName,
@@ -76,11 +86,11 @@ describe('AdminPatientsService', () => {
 
       const result = (await service.create(dto)) as { profile: unknown };
 
-      expect(profileRepositoryMock.countTotalPatients).toHaveBeenCalled();
+      expect(patientCodeServiceMock.generate).toHaveBeenCalled();
       expect(profileRepositoryMock.createPatientProfile).toHaveBeenCalledWith({
         data: expect.objectContaining({
           fullName: dto.fullName,
-          patientCode: expect.stringContaining('BN-') as unknown,
+          patientCode: 'BN-2026-0011',
           isGuest: true,
         }) as unknown,
       });

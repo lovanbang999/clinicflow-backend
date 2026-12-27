@@ -1,4 +1,5 @@
-import { CHATBOT_TOOLS } from './ai.provider';
+import { Subscriber } from 'rxjs';
+import { CHATBOT_TOOLS, GEMINI_SYSTEM_PROMPT } from './ai.provider';
 
 export type OpenAiTool = {
   type: 'function';
@@ -148,4 +149,71 @@ export async function handleToolCalls(
       });
     }),
   );
+}
+
+export type FallbackHistoryMessage = {
+  role?: string;
+  parts?: Array<{ text?: string }>;
+  content?: string;
+};
+
+const MAX_TOOL_TURNS = 6;
+
+/** Gemini chat history as OpenAI-style messages, system prompt first. */
+export function buildFallbackMessages(
+  history: FallbackHistoryMessage[],
+  userMessage: string,
+): OpenAiMessage[] {
+  return [
+    { role: 'system', content: GEMINI_SYSTEM_PROMPT },
+    ...history.map((msg) => ({
+      role: msg.role === 'model' ? 'assistant' : 'user',
+      content: msg.parts?.[0]?.text ?? msg.content ?? '',
+    })),
+    { role: 'user', content: userMessage },
+  ];
+}
+
+/** Ask the model repeatedly, running the tools it requests, until it answers. */
+export async function runFallbackConversation(options: {
+  messages: OpenAiMessage[];
+  ask: () => Promise<{ text: string; toolCalls?: OpenAiToolCall[] }>;
+  subscriber: Subscriber<unknown>;
+  executeTool?: ToolExecutorFn;
+  patientId?: string;
+  userId?: string;
+}): Promise<void> {
+  const { messages, ask, subscriber, executeTool, patientId, userId } = options;
+
+  for (let turn = 0; turn < MAX_TOOL_TURNS; turn++) {
+    const { text, toolCalls } = await ask();
+
+    if (!toolCalls?.length || !executeTool) {
+      subscriber.next({
+        data: {
+          text:
+            text ||
+            'Xin lỗi, hiện tại tôi không thể xử lý yêu cầu, vui lòng liên hệ lễ tân.',
+        },
+      });
+      subscriber.complete();
+      return;
+    }
+
+    messages.push({ role: 'assistant', content: null, tool_calls: toolCalls });
+    await handleToolCalls(
+      toolCalls,
+      executeTool,
+      patientId ?? '',
+      userId,
+      messages,
+    );
+  }
+
+  subscriber.next({
+    data: {
+      text: 'Xin lỗi, tôi không thể xử lý yêu cầu này. Vui lòng liên hệ lễ tân hoặc thử lại.',
+    },
+  });
+  subscriber.complete();
 }

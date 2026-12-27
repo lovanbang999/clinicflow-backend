@@ -1,8 +1,8 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { AdminUsersController } from './admin-users.controller';
-import { UsersService } from '../../users/users.service';
+import { UsersService } from 'src/modules/users/users.service';
 import { AdminCreateUserDto } from './dto/admin-create-user.dto';
-import { FilterUserDto } from '../../users/dto/filter-user.dto';
+import { FilterUserDto } from 'src/modules/users/dto/filter-user.dto';
 import { AdminSuspendUserDto } from './dto/admin-suspend-user.dto';
 import { UpdateUserDto } from 'src/modules/users/dto/update-user.dto';
 import { UserRole, User } from '@prisma/client';

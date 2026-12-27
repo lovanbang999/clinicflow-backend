@@ -3,7 +3,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { AiController } from './ai.controller';
 import { AiService } from './ai.service';
 import { AiSessionService } from './ai-session.service';
-import { I_PROFILE_REPOSITORY } from '../database/interfaces/profile.repository.interface';
+import { I_PROFILE_REPOSITORY } from 'src/core/database/interfaces/profile.repository.interface';
 import { NotFoundException, ForbiddenException } from '@nestjs/common';
 import { Response } from 'express';
 import { of, throwError } from 'rxjs';
@@ -67,7 +67,11 @@ describe('AiController', () => {
       aiSessionServiceMock.createSession.mockResolvedValue('sess-123');
       aiServiceMock.chatStream.mockReturnValue(of({ chunk: 'Hello' }));
 
-      await controller.chatStream([], 'Hi', undefined, mockUser, mockRes);
+      await controller.chatStream(
+        { history: [], message: 'Hi' },
+        mockUser,
+        mockRes,
+      );
 
       expect(aiSessionServiceMock.createSession).toHaveBeenCalledWith('u-1');
       expect(mockRes.setHeader).toHaveBeenCalledWith(
@@ -87,17 +91,45 @@ describe('AiController', () => {
       } as unknown as Response;
 
       profileRepositoryMock.findFirstPatientProfile.mockResolvedValue(null);
+      aiSessionServiceMock.ownsSession.mockResolvedValue(true);
       aiServiceMock.chatStream.mockReturnValue(
         throwError(() => new Error('AI Error')),
       );
 
-      await controller.chatStream([], 'Hi', 'sess-123', mockUser, mockRes);
+      await controller.chatStream(
+        { history: [], message: 'Hi', sessionId: 'sess-123' },
+        mockUser,
+        mockRes,
+      );
 
+      expect(aiSessionServiceMock.ownsSession).toHaveBeenCalledWith(
+        'sess-123',
+        'u-1',
+      );
       expect(aiSessionServiceMock.createSession).not.toHaveBeenCalled();
       expect(mockRes.write).toHaveBeenCalledWith(
         'data: {"error":"AI Error"}\n\n',
       );
       expect(mockRes.end).toHaveBeenCalled();
+    });
+
+    it('should reject chatStream if incoming sessionId is not owned by user', async () => {
+      const mockRes = {
+        setHeader: jest.fn(),
+        write: jest.fn(),
+        end: jest.fn(),
+        on: jest.fn(),
+      } as unknown as Response;
+
+      aiSessionServiceMock.ownsSession.mockResolvedValue(false);
+
+      await expect(
+        controller.chatStream(
+          { history: [], message: 'Hi', sessionId: 'other-sess' },
+          mockUser,
+          mockRes,
+        ),
+      ).rejects.toThrow(ForbiddenException);
     });
   });
 
@@ -132,7 +164,11 @@ describe('AiController', () => {
       aiSessionServiceMock.ownsSession.mockResolvedValue(true);
       aiSessionServiceMock.reportSession.mockResolvedValue(undefined);
 
-      await controller.reportSession('sess-123', 'slow response', mockUser);
+      await controller.reportSession(
+        'sess-123',
+        { note: 'slow response' },
+        mockUser,
+      );
 
       expect(aiSessionServiceMock.ownsSession).toHaveBeenCalledWith(
         'sess-123',
@@ -152,7 +188,10 @@ describe('AiController', () => {
         total: 1,
       });
 
-      const result = await controller.listSessions('1', '10', mockUser);
+      const result = await controller.listSessions(
+        { page: 1, limit: 10 },
+        mockUser,
+      );
 
       expect(result).toEqual({
         data: [{ id: 'sess-1' }],

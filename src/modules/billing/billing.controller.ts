@@ -1,16 +1,16 @@
 import {
-  Controller,
-  Get,
-  Post,
-  Delete,
-  Param,
   Body,
-  Query,
-  UseGuards,
-  ParseUUIDPipe,
+  Controller,
+  Delete,
+  Get,
   HttpCode,
   HttpStatus,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Query,
   Res,
+  UseGuards,
 } from '@nestjs/common';
 import {
   ApiBearerAuth,
@@ -18,27 +18,33 @@ import {
   ApiQuery,
   ApiTags,
 } from '@nestjs/swagger';
-import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
-import { RolesGuard } from '../../common/guards/roles.guard';
-import { Roles } from '../../common/decorators/roles.decorator';
-import { UserRole, InvoiceStatus, InvoiceType, User } from '@prisma/client';
+import { InvoiceStatus, InvoiceType, User, UserRole } from '@prisma/client';
 import { Response } from 'express';
+import { MessageCodes } from 'src/common/constants/message-codes.const';
+import { CurrentUser } from 'src/common/decorators/current-user.decorator';
+import { ResponseMessage } from 'src/common/decorators/response-message.decorator';
+import { Roles } from 'src/common/decorators/roles.decorator';
+import { JwtAuthGuard } from 'src/core/guards/jwt-auth.guard';
+import { RolesGuard } from 'src/core/guards/roles.guard';
+import { BillingWorkspaceService } from 'src/modules/billing/services/billing-workspace.service';
+import { InvoiceExportService } from 'src/modules/billing/services/invoice-export.service';
 import { BillingService } from './billing.service';
 import {
-  CreateInvoiceDto,
   AddInvoiceItemDto,
   ConfirmPaymentDto,
+  CreateInvoiceDto,
 } from './dto/billing.dto';
-import { CurrentUser } from 'src/common/decorators/current-user.decorator';
-import { ResponseMessage } from '../../common/decorators/response-message.decorator';
-import { MessageCodes } from '../../common/constants/message-codes.const';
 
 @ApiTags('billing')
 @Controller('billing')
 @UseGuards(JwtAuthGuard, RolesGuard)
 @ApiBearerAuth('JWT-auth')
 export class BillingController {
-  constructor(private readonly billingService: BillingService) {}
+  constructor(
+    private readonly billingService: BillingService,
+    private readonly billingWorkspaceService: BillingWorkspaceService,
+    private readonly invoiceExportService: InvoiceExportService,
+  ) {}
 
   @Get('workspace-kpis')
   @Roles(UserRole.ADMIN, UserRole.RECEPTIONIST)
@@ -50,7 +56,7 @@ export class BillingController {
     summary: "Get today's financial KPIs for receptionist workspace",
   })
   getWorkspaceKpis() {
-    return this.billingService.getWorkspaceKpis();
+    return this.billingWorkspaceService.getWorkspaceKpis();
   }
 
   @Get('workspace-queue')
@@ -62,7 +68,7 @@ export class BillingController {
   @ApiOperation({ summary: 'Get patient billing queue for workspace' })
   @ApiQuery({ name: 'search', required: false })
   getWorkspaceQueue(@Query('search') search?: string) {
-    return this.billingService.getWorkspaceQueue({ search });
+    return this.billingWorkspaceService.getWorkspaceQueue({ search });
   }
 
   // Invoice CRUD
@@ -185,7 +191,7 @@ export class BillingController {
     @Query('search') search?: string,
     @CurrentUser() user?: User,
   ) {
-    const csvContent = await this.billingService.exportInvoicesToCsv({
+    const csvContent = await this.invoiceExportService.exportInvoicesToCsv({
       status,
       invoiceType,
       patientProfileId,

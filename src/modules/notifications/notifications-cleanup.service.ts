@@ -4,7 +4,7 @@ import { subDays } from 'date-fns';
 import {
   ISystemRepository,
   I_SYSTEM_REPOSITORY,
-} from '../database/interfaces/system.repository.interface';
+} from 'src/core/database/interfaces/system.repository.interface';
 import { Inject } from '@nestjs/common';
 
 @Injectable()

@@ -2,14 +2,15 @@ import { Injectable, HttpStatus, Inject } from '@nestjs/common';
 import {
   ICatalogRepository,
   I_CATALOG_REPOSITORY,
-} from '../database/interfaces/catalog.repository.interface';
+} from 'src/core/database/interfaces/catalog.repository.interface';
 import { CreateCategoryDto } from './dto/create-category.dto';
 import { UpdateCategoryDto } from './dto/update-category.dto';
-import { ApiException } from '../../common/exceptions/api.exception';
-import { MessageCodes } from '../../common/constants/message-codes.const';
+import { ApiException } from 'src/common/exceptions/api.exception';
+import { MessageCodes } from 'src/common/constants/message-codes.const';
 import { CategoryQueryDto } from './dto/category-query.dto';
-import { RedisService } from '../database/services/redis.service';
+import { RedisService } from 'src/core/redis/redis.service';
 import { Category } from '@prisma/client';
+import { getSkip } from 'src/common/utils/pagination.util';
 
 @Injectable()
 export class CategoriesService {
@@ -72,7 +73,7 @@ export class CategoriesService {
     }
 
     const where = isActive !== undefined ? { isActive } : {};
-    const skip = (page - 1) * limit;
+    const skip = getSkip(page, limit);
     const { total, items } = await this.catalogRepository.findCategories(
       where,
       skip,

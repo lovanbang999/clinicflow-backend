@@ -1,6 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { AdminSettingsService } from './admin-settings.service';
-import { I_SYSTEM_REPOSITORY } from '../../database/interfaces/system.repository.interface';
+import { I_SYSTEM_REPOSITORY } from 'src/core/database/interfaces/system.repository.interface';
 
 describe('AdminSettingsService', () => {
   let service: AdminSettingsService;

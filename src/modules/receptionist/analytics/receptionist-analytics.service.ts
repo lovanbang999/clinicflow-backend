@@ -1,27 +1,28 @@
-import { Injectable, Inject } from '@nestjs/common';
-import {
-  I_FINANCE_REPOSITORY,
-  IFinanceRepository,
-} from '../../database/interfaces/finance.repository.interface';
-import {
-  I_BOOKING_REPOSITORY,
-  IBookingRepository,
-} from '../../database/interfaces/booking.repository.interface';
+import { Inject, Injectable } from '@nestjs/common';
+import { InvoiceStatus, Prisma } from '@prisma/client';
 import {
   I_PROFILE_REPOSITORY,
   IProfileRepository,
-} from '../../database/interfaces/profile.repository.interface';
-import { InvoiceStatus, Prisma } from '@prisma/client';
+} from 'src/core/database/interfaces/profile.repository.interface';
 
-import { DateRangeQueryDto } from '../../admin/analytics/dto/date-range.query.dto';
+import {
+  I_BOOKING_ANALYTICS_REPOSITORY,
+  IBookingAnalyticsRepository,
+} from 'src/core/database/interfaces/booking-analytics.repository.interface';
+import {
+  I_FINANCE_ANALYTICS_REPOSITORY,
+  IFinanceAnalyticsRepository,
+} from 'src/core/database/interfaces/finance-analytics.repository.interface';
+import { DateRangeQueryDto } from 'src/modules/admin/analytics/dto/date-range.query.dto';
+import { rankServicesByRevenue } from 'src/modules/analytics/utils/ranking.util';
 
 @Injectable()
 export class ReceptionistAnalyticsService {
   constructor(
-    @Inject(I_FINANCE_REPOSITORY)
-    private readonly financeRepository: IFinanceRepository,
-    @Inject(I_BOOKING_REPOSITORY)
-    private readonly bookingRepository: IBookingRepository,
+    @Inject(I_FINANCE_ANALYTICS_REPOSITORY)
+    private readonly financeAnalyticsRepository: IFinanceAnalyticsRepository,
+    @Inject(I_BOOKING_ANALYTICS_REPOSITORY)
+    private readonly bookingAnalyticsRepository: IBookingAnalyticsRepository,
     @Inject(I_PROFILE_REPOSITORY)
     private readonly profileRepository: IProfileRepository,
   ) {}
@@ -46,19 +47,22 @@ export class ReceptionistAnalyticsService {
       revenueByCategoryRaw,
     ] = (await Promise.all([
       // Total Paid Revenue in period
-      this.financeRepository.getTotalPaidRevenue(filterGte, filterLte),
+      this.financeAnalyticsRepository.getTotalPaidRevenue(filterGte, filterLte),
       // Successful Check-ins
-      this.bookingRepository.countCheckInsForDateRange(filterGte, filterLte),
+      this.bookingAnalyticsRepository.countCheckInsForDateRange(
+        filterGte,
+        filterLte,
+      ),
       // New Patients registered
       this.profileRepository.countPatientsByDateRange(filterGte, filterLte),
       // Pending/Draft Invoices
-      this.financeRepository.countInvoicesByStatusAndDateRange(
+      this.financeAnalyticsRepository.countInvoicesByStatusAndDateRange(
         [InvoiceStatus.DRAFT, InvoiceStatus.OPEN, InvoiceStatus.ISSUED],
         filterGte,
         filterLte,
       ),
       // Revenue by category
-      this.financeRepository.getRevenueByInvoiceType({
+      this.financeAnalyticsRepository.getRevenueByInvoiceType({
         gte: filterGte,
         lte: filterLte,
       }),
@@ -107,7 +111,7 @@ export class ReceptionistAnalyticsService {
     const filterLte = to ? new Date(to) : undefined;
 
     const paidInvoices =
-      await this.financeRepository.findPaidInvoicesForAnalytics({
+      await this.financeAnalyticsRepository.findPaidInvoicesForAnalytics({
         gte: filterGte,
         lte: filterLte,
       });
@@ -169,13 +173,22 @@ export class ReceptionistAnalyticsService {
       topServicesRaw,
     ] = (await Promise.all([
       // Booking Sources
-      this.bookingRepository.getBookingCountBySource(filterGte, filterLte),
+      this.bookingAnalyticsRepository.getBookingCountBySource(
+        filterGte,
+        filterLte,
+      ),
       // Appointment Statuses
-      this.bookingRepository.getBookingCountByStatus(filterGte, filterLte),
+      this.bookingAnalyticsRepository.getBookingCountByStatus(
+        filterGte,
+        filterLte,
+      ),
       // Payment Methods
-      this.financeRepository.groupByPaymentMethod(filterGte, filterLte),
+      this.financeAnalyticsRepository.groupByPaymentMethod(
+        filterGte,
+        filterLte,
+      ),
       // Top Services (Revenue Based)
-      this.financeRepository.findPaidInvoicesWithServiceInfo({
+      this.financeAnalyticsRepository.findPaidInvoicesWithServiceInfo({
         gte: filterGte,
         lte: filterLte,
       }),
@@ -196,39 +209,7 @@ export class ReceptionistAnalyticsService {
       }>,
     ];
 
-    const serviceRevenueMap = new Map<
-      string,
-      { name: string; revenue: number; count: number }
-    >();
-
-    for (const inv of topServicesRaw) {
-      if (!inv.booking?.serviceId) continue;
-
-      const sId = inv.booking.serviceId;
-      const sName = inv.booking.service?.name ?? 'Chưa xác định';
-      const amount = Number(inv.totalAmount);
-
-      const existing = serviceRevenueMap.get(sId) || {
-        name: sName,
-        revenue: 0,
-        count: 0,
-      };
-      serviceRevenueMap.set(sId, {
-        name: sName,
-        revenue: existing.revenue + amount,
-        count: existing.count + 1,
-      });
-    }
-
-    const topServices = Array.from(serviceRevenueMap.entries())
-      .map(([id, data]) => ({
-        id,
-        name: data.name,
-        count: data.count,
-        revenue: data.revenue,
-      }))
-      .sort((a, b) => b.revenue - a.revenue)
-      .slice(0, 5);
+    const topServices = rankServicesByRevenue(topServicesRaw, 5);
 
     return {
       bookingSources: bookingSources.map((s) => ({

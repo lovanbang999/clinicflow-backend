@@ -1,9 +1,10 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { AdminDoctorsService } from './admin-doctors.service';
-import { I_USER_REPOSITORY } from '../../database/interfaces/user.repository.interface';
-import { UsersService } from '../../users/users.service';
 import { UserRole } from '@prisma/client';
-import { ApiException } from '../../../common/exceptions/api.exception';
+import { ApiException } from 'src/common/exceptions/api.exception';
+import { I_STAFF_REPOSITORY } from 'src/core/database/interfaces/staff.repository.interface';
+import { I_USER_REPOSITORY } from 'src/core/database/interfaces/user.repository.interface';
+import { UsersService } from 'src/modules/users/users.service';
+import { AdminDoctorsService } from './admin-doctors.service';
 
 describe('AdminDoctorsService', () => {
   let service: AdminDoctorsService;
@@ -29,6 +30,7 @@ describe('AdminDoctorsService', () => {
       providers: [
         AdminDoctorsService,
         { provide: I_USER_REPOSITORY, useValue: userRepositoryMock },
+        { provide: I_STAFF_REPOSITORY, useValue: userRepositoryMock },
         { provide: UsersService, useValue: usersServiceMock },
       ],
     }).compile();

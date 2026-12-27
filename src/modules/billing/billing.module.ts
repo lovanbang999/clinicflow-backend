@@ -1,10 +1,12 @@
 import { Module, forwardRef } from '@nestjs/common';
+import { PrismaModule } from 'src/core/database/prisma/prisma.module';
+import { LabOrdersModule } from 'src/modules/lab-orders/lab-orders.module';
+import { NotificationsModule } from 'src/modules/notifications/notifications.module';
+import { QueueModule } from 'src/modules/queue/queue.module';
 import { BillingController } from './billing.controller';
 import { BillingService } from './billing.service';
-import { PrismaModule } from '../prisma/prisma.module';
-import { NotificationsModule } from '../notifications/notifications.module';
-import { LabOrdersModule } from '../lab-orders/lab-orders.module';
-import { QueueModule } from '../queue/queue.module';
+import { BillingWorkspaceService } from './services/billing-workspace.service';
+import { InvoiceExportService } from './services/invoice-export.service';
 
 @Module({
   imports: [
@@ -15,7 +17,7 @@ import { QueueModule } from '../queue/queue.module';
   ],
 
   controllers: [BillingController],
-  providers: [BillingService],
-  exports: [BillingService],
+  providers: [BillingService, BillingWorkspaceService, InvoiceExportService],
+  exports: [BillingService, BillingWorkspaceService, InvoiceExportService],
 })
 export class BillingModule {}

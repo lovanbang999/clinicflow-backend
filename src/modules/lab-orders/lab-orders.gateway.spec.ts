@@ -1,4 +1,5 @@
 import { LabOrdersGateway } from './lab-orders.gateway';
+import { UserRole } from '@prisma/client';
 
 describe('LabOrdersGateway', () => {
   let gateway: LabOrdersGateway;
@@ -39,10 +40,11 @@ describe('LabOrdersGateway', () => {
   });
 
   describe('handleJoinLabRoom', () => {
-    it('should join the lab_technicians room and return the join event', () => {
+    it('should join the lab_technicians room for authorized staff and return the join event', () => {
       const mockClient = {
         join: jest.fn().mockResolvedValue(undefined),
         id: 's-1',
+        data: { user: { id: 'tech-1', role: UserRole.TECHNICIAN } },
       };
 
       const result = gateway.handleJoinLabRoom(mockClient as never);
@@ -53,13 +55,27 @@ describe('LabOrdersGateway', () => {
         data: 'lab_technicians',
       });
     });
+
+    it('should forbid unauthenticated or PATIENT sockets from joining lab_technicians', () => {
+      const mockClient = {
+        join: jest.fn(),
+        id: 's-unauth',
+        data: { user: { id: 'pat-1', role: UserRole.PATIENT } },
+      };
+
+      const result = gateway.handleJoinLabRoom(mockClient as never);
+
+      expect(mockClient.join).not.toHaveBeenCalled();
+      expect(result).toEqual({ event: 'error', data: 'Forbidden' });
+    });
   });
 
   describe('handleJoinBookingLabRoom', () => {
-    it('should join the booking-specific lab room and return the event', () => {
+    it('should join the booking-specific lab room for staff and return the event', () => {
       const mockClient = {
         join: jest.fn().mockResolvedValue(undefined),
         id: 's-2',
+        data: { user: { id: 'doc-1', role: UserRole.DOCTOR } },
       };
 
       const result = gateway.handleJoinBookingLabRoom(
@@ -75,7 +91,11 @@ describe('LabOrdersGateway', () => {
     });
 
     it('should return undefined if bookingId is empty', () => {
-      const mockClient = { join: jest.fn(), id: 's-3' };
+      const mockClient = {
+        join: jest.fn(),
+        id: 's-3',
+        data: { user: { id: 'doc-1', role: UserRole.DOCTOR } },
+      };
 
       const result = gateway.handleJoinBookingLabRoom(mockClient as never, '');
 

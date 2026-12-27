@@ -1,33 +1,31 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { Prisma, Gender, UserRole } from '@prisma/client';
-import { Workbook } from 'exceljs';
-import {
-  IUserRepository,
-  I_USER_REPOSITORY,
-} from '../../database/interfaces/user.repository.interface';
-import {
-  IProfileRepository,
-  I_PROFILE_REPOSITORY,
-} from '../../database/interfaces/profile.repository.interface';
-import {
-  IBookingRepository,
-  I_BOOKING_REPOSITORY,
-} from '../../database/interfaces/booking.repository.interface';
-import { AdminCreatePatientDto } from './dto/create-patient.dto';
-import { AdminUpdatePatientDto } from './dto/update-patient.dto';
-import { PatientSearchQueryDto } from './dto/patient-query.dto';
-import { ApiException } from 'src/common/exceptions/api.exception';
-import { MessageCodes } from 'src/common/constants/message-codes.const';
+import { Gender, Prisma, UserRole } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
-
-// Sequential counter helper — in production this should use DB sequence or redis
-// Here we just count existing profiles to generate the next code
-async function generatePatientCode(
-  profileRepository: IProfileRepository,
-): Promise<string> {
-  const count = await profileRepository.countTotalPatients();
-  return `BN-${new Date().getFullYear()}-${String(count + 1).padStart(4, '0')}`;
-}
+import { Workbook } from 'exceljs';
+import { MessageCodes } from 'src/common/constants/message-codes.const';
+import { generateTemporaryPassword } from 'src/common/utils/password.util';
+import { ApiException } from 'src/common/exceptions/api.exception';
+import {
+  I_BOOKING_ANALYTICS_REPOSITORY,
+  IBookingAnalyticsRepository,
+} from 'src/core/database/interfaces/booking-analytics.repository.interface';
+import {
+  I_BOOKING_REPOSITORY,
+  IBookingRepository,
+} from 'src/core/database/interfaces/booking.repository.interface';
+import {
+  I_PROFILE_REPOSITORY,
+  IProfileRepository,
+} from 'src/core/database/interfaces/profile.repository.interface';
+import {
+  I_USER_REPOSITORY,
+  IUserRepository,
+} from 'src/core/database/interfaces/user.repository.interface';
+import { PatientCodeService } from 'src/core/database/patient-code.service';
+import { AdminCreatePatientDto } from './dto/create-patient.dto';
+import { PatientSearchQueryDto } from './dto/patient-query.dto';
+import { AdminUpdatePatientDto } from './dto/update-patient.dto';
+import { buildPagination } from 'src/common/utils/pagination.util';
 
 @Injectable()
 export class AdminPatientsService {
@@ -37,6 +35,9 @@ export class AdminPatientsService {
     @Inject(I_USER_REPOSITORY) private readonly userRepository: IUserRepository,
     @Inject(I_BOOKING_REPOSITORY)
     private readonly bookingRepository: IBookingRepository,
+    @Inject(I_BOOKING_ANALYTICS_REPOSITORY)
+    private readonly bookingAnalyticsRepository: IBookingAnalyticsRepository,
+    private readonly patientCodeService: PatientCodeService,
   ) {}
 
   // CREATE — registered patient (User + PatientProfile)
@@ -56,7 +57,7 @@ export class AdminPatientsService {
     const normalizedPhone = phone?.trim() || null;
 
     if (!createAppAccount) {
-      const patientCode = await generatePatientCode(this.profileRepository);
+      const patientCode = await this.patientCodeService.generate();
       const profile = await this.profileRepository.createPatientProfile({
         data: {
           userId: null,
@@ -99,8 +100,9 @@ export class AdminPatientsService {
       );
     }
 
-    const hashedPassword = await bcrypt.hash('Patient@123', 10);
-    const patientCode = await generatePatientCode(this.profileRepository);
+    const tempPassword = generateTemporaryPassword();
+    const hashedPassword = await bcrypt.hash(tempPassword, 10);
+    const patientCode = await this.patientCodeService.generate();
 
     const userCreateResult = await this.userRepository.createRegisteredPatient(
       {
@@ -111,6 +113,7 @@ export class AdminPatientsService {
         dateOfBirth: dateOfBirth?.trim() ? new Date(dateOfBirth) : null,
         address: address?.trim() || null,
         password: hashedPassword,
+        isPasswordTemp: true,
         role: UserRole.PATIENT,
         isActive: true,
         isVerified: true,
@@ -155,7 +158,7 @@ export class AdminPatientsService {
     address?: string;
     bloodType?: string;
   }) {
-    const patientCode = await generatePatientCode(this.profileRepository);
+    const patientCode = await this.patientCodeService.generate();
     const profile = await this.profileRepository.createPatientProfile({
       data: {
         userId: null,
@@ -200,7 +203,9 @@ export class AdminPatientsService {
       );
     }
 
-    const hashedPassword = await bcrypt.hash(dto.password || 'Patient@123', 10);
+    const rawPassword = dto.password || generateTemporaryPassword();
+    const isPasswordTemp = !dto.password;
+    const hashedPassword = await bcrypt.hash(rawPassword, 10);
 
     const userCreateResult =
       await this.userRepository.createGuestAsUserTransaction(
@@ -213,6 +218,7 @@ export class AdminPatientsService {
           dateOfBirth: profile.dateOfBirth,
           address: profile.address,
           password: hashedPassword,
+          isPasswordTemp,
           role: UserRole.PATIENT,
           isActive: true,
           isVerified: false,
@@ -296,7 +302,7 @@ export class AdminPatientsService {
 
     return {
       data: rows,
-      meta: { total, page, limit, totalPages: Math.ceil(total / limit) },
+      meta: buildPagination(total, page, limit),
     };
   }
 
@@ -388,7 +394,7 @@ export class AdminPatientsService {
         startOfMonth,
         startOfLastMonth,
       }),
-      this.bookingRepository.getBookingDashboardStats({
+      this.bookingAnalyticsRepository.getBookingDashboardStats({
         startOfToday,
         startOfTomorrow,
         startOfSameLastWeek,

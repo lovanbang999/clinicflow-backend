@@ -1,17 +1,19 @@
-import { Test, TestingModule } from '@nestjs/testing';
 import { UnauthorizedException } from '@nestjs/common';
-import { AuthService } from './auth.service';
-import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
-import { MailService } from '../notifications/mail.service';
-import { NotificationsService } from '../notifications/notifications.service';
-import { RedisService } from '../database/services/redis.service';
-import { I_USER_REPOSITORY } from '../database/interfaces/user.repository.interface';
-import { I_TOKEN_REPOSITORY } from '../database/interfaces/token.repository.interface';
-import { I_VERIFICATION_REPOSITORY } from '../database/interfaces/verification.repository.interface';
-import { ApiException } from '../../common/exceptions/api.exception';
+import { JwtService } from '@nestjs/jwt';
+import { Test, TestingModule } from '@nestjs/testing';
 import { VerificationType } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
+import { ApiException } from 'src/common/exceptions/api.exception';
+import { I_TOKEN_REPOSITORY } from 'src/core/database/interfaces/token.repository.interface';
+import { I_USER_REPOSITORY } from 'src/core/database/interfaces/user.repository.interface';
+import { I_VERIFICATION_REPOSITORY } from 'src/core/database/interfaces/verification.repository.interface';
+import { RedisService } from 'src/core/redis/redis.service';
+import { MailService } from 'src/modules/notifications/mail.service';
+import { NotificationsService } from 'src/modules/notifications/notifications.service';
+import { AuthService } from './auth.service';
+import { OtpService } from './services/otp.service';
+import { TokenService } from './services/token.service';
 
 jest.mock('bcrypt', () => ({
   hash: jest.fn(),
@@ -20,6 +22,7 @@ jest.mock('bcrypt', () => ({
 
 describe('AuthService', () => {
   let service: AuthService;
+  let otpService: OtpService;
   let userRepositoryMock: Record<string, jest.Mock>;
   let tokenRepositoryMock: Record<string, jest.Mock>;
   let verificationRepositoryMock: Record<string, jest.Mock>;
@@ -97,6 +100,8 @@ describe('AuthService', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         AuthService,
+        TokenService,
+        OtpService,
         { provide: I_USER_REPOSITORY, useValue: userRepositoryMock },
         { provide: I_TOKEN_REPOSITORY, useValue: tokenRepositoryMock },
         {
@@ -112,20 +117,10 @@ describe('AuthService', () => {
     }).compile();
 
     service = module.get<AuthService>(AuthService);
+    otpService = module.get(OtpService);
   });
 
   describe('OTP and Cooldown limits', () => {
-    let serviceAsPrivate: {
-      createVerificationCode: (
-        userId: string,
-        type: VerificationType,
-      ) => Promise<string>;
-    };
-
-    beforeEach(() => {
-      serviceAsPrivate = service as unknown as typeof serviceAsPrivate;
-    });
-
     it('should throw Rate Limit Cooldown error (Postgres path) if time since last OTP is < 60s', async () => {
       redisServiceMock.isReady.mockReturnValue(false);
       verificationRepositoryMock.findLatestCode.mockResolvedValue({
@@ -133,7 +128,7 @@ describe('AuthService', () => {
       });
 
       await expect(
-        serviceAsPrivate.createVerificationCode(
+        otpService.createVerificationCode(
           'user-1',
           VerificationType.EMAIL_VERIFICATION,
         ),
@@ -146,7 +141,7 @@ describe('AuthService', () => {
       verificationRepositoryMock.countCodesSince.mockResolvedValue(5);
 
       await expect(
-        serviceAsPrivate.createVerificationCode(
+        otpService.createVerificationCode(
           'user-1',
           VerificationType.EMAIL_VERIFICATION,
         ),
@@ -158,7 +153,7 @@ describe('AuthService', () => {
       redisServiceMock.get.mockResolvedValue('1'); // Cooldown exists
 
       await expect(
-        serviceAsPrivate.createVerificationCode(
+        otpService.createVerificationCode(
           'user-1',
           VerificationType.EMAIL_VERIFICATION,
         ),
@@ -174,7 +169,7 @@ describe('AuthService', () => {
       });
 
       await expect(
-        serviceAsPrivate.createVerificationCode(
+        otpService.createVerificationCode(
           'user-1',
           VerificationType.EMAIL_VERIFICATION,
         ),
@@ -680,6 +675,7 @@ describe('AuthService', () => {
       tokenRepositoryMock.findByTokenWithUser.mockResolvedValue({
         isRevoked: false,
         expiresAt: new Date(Date.now() + 60000),
+        user: { id: 'user-1', isActive: true, deletedAt: null },
       });
 
       const result = await service.refreshToken({
@@ -689,6 +685,25 @@ describe('AuthService', () => {
       expect(result.refreshToken).toBeDefined();
       expect(tokenRepositoryMock.revokeToken).toHaveBeenCalledWith(
         'old-refresh',
+      );
+    });
+
+    it('should reject and revoke refresh token if user is deactivated or deleted', async () => {
+      jwtServiceMock.verify.mockReturnValue({
+        sub: 'user-1',
+        email: 'user@example.com',
+      });
+      tokenRepositoryMock.findByTokenWithUser.mockResolvedValue({
+        isRevoked: false,
+        expiresAt: new Date(Date.now() + 60000),
+        user: { id: 'user-1', isActive: false, deletedAt: null },
+      });
+
+      await expect(
+        service.refreshToken({ refreshToken: 'inactive-refresh' }),
+      ).rejects.toThrow(ApiException);
+      expect(tokenRepositoryMock.revokeToken).toHaveBeenCalledWith(
+        'inactive-refresh',
       );
     });
 

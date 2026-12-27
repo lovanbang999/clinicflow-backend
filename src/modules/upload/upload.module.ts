@@ -1,13 +1,13 @@
 import { Module } from '@nestjs/common';
 import { UploadService } from './upload.service';
 import { UploadController } from './upload.controller';
-import { CloudinaryProvider } from 'src/providers/cloudinary.provider';
-import { UsersModule } from '../users/users.module';
+import { StorageModule } from 'src/core/storage/storage.module';
+import { UsersModule } from 'src/modules/users/users.module';
 
 @Module({
-  imports: [UsersModule],
+  imports: [StorageModule, UsersModule],
   controllers: [UploadController],
-  providers: [UploadService, CloudinaryProvider],
+  providers: [UploadService],
   exports: [UploadService],
 })
 export class UploadModule {}

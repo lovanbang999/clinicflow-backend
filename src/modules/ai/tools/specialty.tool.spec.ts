@@ -1,5 +1,5 @@
 import { SpecialtyTool } from './specialty.tool';
-import { I_CATALOG_REPOSITORY } from '../../database/interfaces/catalog.repository.interface';
+import { I_CATALOG_REPOSITORY } from 'src/core/database/interfaces/catalog.repository.interface';
 
 describe('SpecialtyTool', () => {
   let tool: SpecialtyTool;

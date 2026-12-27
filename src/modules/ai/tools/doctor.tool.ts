@@ -2,7 +2,8 @@ import { Injectable, Inject } from '@nestjs/common';
 import {
   IUserRepository,
   I_USER_REPOSITORY,
-} from '../../database/interfaces/user.repository.interface';
+} from 'src/core/database/interfaces/user.repository.interface';
+import { CLINIC_TIMEZONE } from 'src/common/utils/date.util';
 
 @Injectable()
 export class DoctorTool {
@@ -108,7 +109,7 @@ export class DoctorTool {
           .map((s) => ({
             slotId: s.id,
             date: new Intl.DateTimeFormat('en-CA', {
-              timeZone: 'Asia/Ho_Chi_Minh',
+              timeZone: CLINIC_TIMEZONE,
               year: 'numeric',
               month: '2-digit',
               day: '2-digit',

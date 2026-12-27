@@ -1,5 +1,5 @@
 import { BookingNotificationService } from './booking-notification.service';
-import { NotificationsService } from '../../notifications/notifications.service';
+import { NotificationsService } from 'src/modules/notifications/notifications.service';
 import { BookingStatus } from '@prisma/client';
 
 type MockNotificationsService = {

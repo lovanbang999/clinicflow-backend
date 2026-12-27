@@ -1,22 +1,31 @@
+import { BadRequestException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
-import { QueueService } from './queue.service';
+import { BookingStatus } from '@prisma/client';
+import { MessageCodes } from 'src/common/constants/message-codes.const';
+import { ApiException } from 'src/common/exceptions/api.exception';
 import {
   I_BOOKING_REPOSITORY,
   IBookingRepository,
-} from '../database/interfaces/booking.repository.interface';
+} from 'src/core/database/interfaces/booking.repository.interface';
+import { IClinicalRepository } from 'src/core/database/interfaces/clinical.repository.interface';
 import {
-  I_CLINICAL_REPOSITORY,
-  IClinicalRepository,
-} from '../database/interfaces/clinical.repository.interface';
-import { NotificationsService } from '../notifications/notifications.service';
+  I_QUEUE_REPOSITORY,
+  IQueueRepository,
+} from 'src/core/database/interfaces/queue.repository.interface';
+import {
+  I_VISIT_SERVICE_ORDER_REPOSITORY,
+  IVisitServiceOrderRepository,
+} from 'src/core/database/interfaces/visit-service-order.repository.interface';
+import { NotificationsService } from 'src/modules/notifications/notifications.service';
 import { QueueGateway } from './queue.gateway';
-import { BookingStatus } from '@prisma/client';
-import { ApiException } from '../../common/exceptions/api.exception';
-import { BadRequestException } from '@nestjs/common';
-import { MessageCodes } from '../../common/constants/message-codes.const';
+import { QueueService } from './queue.service';
 
-type MockBookingRepo = Partial<Record<keyof IBookingRepository, jest.Mock>>;
-type MockClinicalRepo = Partial<Record<keyof IClinicalRepository, jest.Mock>>;
+type MockBookingRepo = Partial<
+  Record<keyof (IBookingRepository & IQueueRepository), jest.Mock>
+>;
+type MockClinicalRepo = Partial<
+  Record<keyof (IClinicalRepository & IVisitServiceOrderRepository), jest.Mock>
+>;
 
 const buildBookingForQueue = (overrides: Record<string, unknown> = {}) => ({
   id: 'booking-1',
@@ -113,7 +122,11 @@ describe('QueueService', () => {
       providers: [
         QueueService,
         { provide: I_BOOKING_REPOSITORY, useValue: bookingRepository },
-        { provide: I_CLINICAL_REPOSITORY, useValue: clinicalRepository },
+        { provide: I_QUEUE_REPOSITORY, useValue: bookingRepository },
+        {
+          provide: I_VISIT_SERVICE_ORDER_REPOSITORY,
+          useValue: clinicalRepository,
+        },
         { provide: NotificationsService, useValue: notificationsService },
         { provide: QueueGateway, useValue: queueGateway },
       ],
@@ -168,7 +181,6 @@ describe('QueueService', () => {
         '09:00', // startTime
         'user-1',
         60, // estWaitMinutes = 2 * 30
-        1, // currentPosition = 0 + 1
       );
     });
 
@@ -217,7 +229,6 @@ describe('QueueService', () => {
         null, // startTime
         'user-1',
         0, // estWaitMinutes = 0 * 30
-        3, // currentPosition = 2 + 1
       );
     });
 

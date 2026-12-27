@@ -3,7 +3,7 @@ import { BookingReminderService } from './booking-reminder.service';
 import {
   I_BOOKING_REPOSITORY,
   IBookingRepository,
-} from '../database/interfaces/booking.repository.interface';
+} from 'src/core/database/interfaces/booking.repository.interface';
 import { NotificationsService } from './notifications.service';
 import { BookingStatus } from '@prisma/client';
 

@@ -1,34 +1,55 @@
-import { Test, TestingModule } from '@nestjs/testing';
-import { MedicalRecordsService } from './medical-records.service';
-import {
-  I_CLINICAL_REPOSITORY,
-  IClinicalRepository,
-} from '../database/interfaces/clinical.repository.interface';
-import {
-  I_BOOKING_REPOSITORY,
-  IBookingRepository,
-} from '../database/interfaces/booking.repository.interface';
-import {
-  I_PROFILE_REPOSITORY,
-  IProfileRepository,
-} from '../database/interfaces/profile.repository.interface';
-import { NotificationsService } from '../notifications/notifications.service';
-import { BillingService } from '../billing/billing.service';
-import { QueueGateway } from '../queue/queue.gateway';
 import {
   BadRequestException,
   ForbiddenException,
   NotFoundException,
 } from '@nestjs/common';
+import { Test, TestingModule } from '@nestjs/testing';
 import {
-  ServiceOrderStatus,
-  VisitStep,
   NotificationType,
+  ServiceOrderStatus,
   UserRole,
+  VisitStep,
 } from '@prisma/client';
+import {
+  I_BOOKING_ANALYTICS_REPOSITORY,
+  IBookingAnalyticsRepository,
+} from 'src/core/database/interfaces/booking-analytics.repository.interface';
+import {
+  I_BOOKING_REPOSITORY,
+  IBookingRepository,
+} from 'src/core/database/interfaces/booking.repository.interface';
+import {
+  I_CLINICAL_REPOSITORY,
+  IClinicalRepository,
+} from 'src/core/database/interfaces/clinical.repository.interface';
+import {
+  I_MEDICINE_REPOSITORY,
+  IMedicineRepository,
+} from 'src/core/database/interfaces/medicine.repository.interface';
+import {
+  I_PROFILE_REPOSITORY,
+  IProfileRepository,
+} from 'src/core/database/interfaces/profile.repository.interface';
+import {
+  I_VISIT_SERVICE_ORDER_REPOSITORY,
+  IVisitServiceOrderRepository,
+} from 'src/core/database/interfaces/visit-service-order.repository.interface';
+import { BillingService } from 'src/modules/billing/billing.service';
+import { NotificationsService } from 'src/modules/notifications/notifications.service';
+import { QueueGateway } from 'src/modules/queue/queue.gateway';
+import { MedicalRecordsService } from './medical-records.service';
 
-type MockClinicalRepo = Partial<Record<keyof IClinicalRepository, jest.Mock>>;
-type MockBookingRepo = Partial<Record<keyof IBookingRepository, jest.Mock>>;
+type MockClinicalRepo = Partial<
+  Record<
+    keyof (IClinicalRepository &
+      IMedicineRepository &
+      IVisitServiceOrderRepository),
+    jest.Mock
+  >
+>;
+type MockBookingRepo = Partial<
+  Record<keyof (IBookingRepository & IBookingAnalyticsRepository), jest.Mock>
+>;
 type MockProfileRepo = Partial<Record<keyof IProfileRepository, jest.Mock>>;
 
 const buildBooking = (overrides: Record<string, unknown> = {}) => ({
@@ -127,7 +148,16 @@ describe('MedicalRecordsService', () => {
       providers: [
         MedicalRecordsService,
         { provide: I_CLINICAL_REPOSITORY, useValue: clinicalRepository },
+        { provide: I_MEDICINE_REPOSITORY, useValue: clinicalRepository },
+        {
+          provide: I_VISIT_SERVICE_ORDER_REPOSITORY,
+          useValue: clinicalRepository,
+        },
         { provide: I_BOOKING_REPOSITORY, useValue: bookingRepository },
+        {
+          provide: I_BOOKING_ANALYTICS_REPOSITORY,
+          useValue: bookingRepository,
+        },
         { provide: I_PROFILE_REPOSITORY, useValue: profileRepository },
         { provide: NotificationsService, useValue: notificationsService },
         { provide: BillingService, useValue: billingService },

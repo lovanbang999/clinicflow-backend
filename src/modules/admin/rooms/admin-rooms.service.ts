@@ -1,25 +1,26 @@
-import { Injectable, HttpStatus, Inject } from '@nestjs/common';
-import { ApiException } from '../../../common/exceptions/api.exception';
-import { CreateRoomDto } from './dto/create-room.dto';
-import { UpdateRoomDto } from './dto/update-room.dto';
-import { FilterRoomDto } from './dto/filter-room.dto';
-import { MessageCodes } from '../../../common/constants/message-codes.const';
+import { HttpStatus, Inject, Injectable } from '@nestjs/common';
+import { MessageCodes } from 'src/common/constants/message-codes.const';
+import { ApiException } from 'src/common/exceptions/api.exception';
 import {
-  ICatalogRepository,
   I_CATALOG_REPOSITORY,
-} from '../../database/interfaces/catalog.repository.interface';
+  ICatalogRepository,
+} from 'src/core/database/interfaces/catalog.repository.interface';
 import {
-  IBookingRepository,
-  I_BOOKING_REPOSITORY,
-} from '../../database/interfaces/booking.repository.interface';
+  I_SCHEDULE_REPOSITORY,
+  IScheduleRepository,
+} from 'src/core/database/interfaces/schedule.repository.interface';
+import { CreateRoomDto } from './dto/create-room.dto';
+import { FilterRoomDto } from './dto/filter-room.dto';
+import { UpdateRoomDto } from './dto/update-room.dto';
+import { buildPagination } from 'src/common/utils/pagination.util';
 
 @Injectable()
 export class AdminRoomsService {
   constructor(
     @Inject(I_CATALOG_REPOSITORY)
     private readonly catalogRepository: ICatalogRepository,
-    @Inject(I_BOOKING_REPOSITORY)
-    private readonly bookingRepository: IBookingRepository,
+    @Inject(I_SCHEDULE_REPOSITORY)
+    private readonly scheduleRepository: IScheduleRepository,
   ) {}
 
   async findAll(filter: FilterRoomDto) {
@@ -42,12 +43,7 @@ export class AdminRoomsService {
 
     return {
       rooms,
-      pagination: {
-        total,
-        page,
-        limit,
-        totalPages: Math.ceil(total / limit),
-      },
+      pagination: buildPagination(total, page, limit),
     };
   }
 
@@ -138,7 +134,7 @@ export class AdminRoomsService {
     // Block delete if room has upcoming/active schedule slots
     const now = new Date();
     const activeSlots =
-      await this.bookingRepository.countActiveScheduleSlotsForRoom(id, now);
+      await this.scheduleRepository.countActiveScheduleSlotsForRoom(id, now);
 
     if (activeSlots > 0) {
       throw new ApiException(

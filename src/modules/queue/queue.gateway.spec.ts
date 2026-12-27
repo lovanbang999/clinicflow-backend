@@ -1,5 +1,5 @@
 import { QueueGateway } from './queue.gateway';
-import { AuthService } from '../auth/auth.service';
+import { AuthService } from 'src/modules/auth/auth.service';
 import { UserRole } from '@prisma/client';
 
 describe('QueueGateway', () => {

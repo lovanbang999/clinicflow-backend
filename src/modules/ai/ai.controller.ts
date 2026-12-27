@@ -19,15 +19,19 @@ import { AiSessionOutcome } from '@prisma/client';
 import { AiService } from './ai.service';
 import { AiSessionService } from './ai-session.service';
 import { PatientContext } from './ai.provider';
-import { Content } from '@google/genai';
-import { JwtAuthGuard } from 'src/common/guards/jwt-auth.guard';
+import {
+  ChatStreamDto,
+  ListSessionsQueryDto,
+  ReportSessionDto,
+} from './dto/ai-chat.dto';
+import { JwtAuthGuard } from 'src/core/guards/jwt-auth.guard';
 import { CurrentUser } from 'src/common/decorators/current-user.decorator';
 import { ResponseMessage } from 'src/common/decorators/response-message.decorator';
 import { MessageCodes } from 'src/common/constants/message-codes.const';
 import {
   I_PROFILE_REPOSITORY,
   IProfileRepository,
-} from '../database/interfaces/profile.repository.interface';
+} from 'src/core/database/interfaces/profile.repository.interface';
 
 @Controller('ai')
 @UseGuards(JwtAuthGuard)
@@ -41,12 +45,15 @@ export class AiController {
 
   @Post('chat')
   async chatStream(
-    @Body('history') history: Content[] = [],
-    @Body('message') message: string,
-    @Body('sessionId') incomingSessionId: string | undefined,
+    @Body() dto: ChatStreamDto,
     @CurrentUser() user: { id: string },
     @Res() res: Response,
   ) {
+    const { history = [], message, sessionId: incomingSessionId } = dto;
+    if (incomingSessionId) {
+      await this.assertSessionOwnership(incomingSessionId, user.id);
+    }
+
     const sessionId =
       incomingSessionId ?? (await this.aiSessionService.createSession(user.id));
     const { context, profileId } = await this.resolvePatientContext(user.id);
@@ -90,23 +97,24 @@ export class AiController {
   )
   async reportSession(
     @Param('id') sessionId: string,
-    @Body('note') note: string | undefined,
+    @Body() dto: ReportSessionDto,
     @CurrentUser() user: { id: string },
   ) {
     await this.assertSessionOwnership(sessionId, user.id);
-    await this.aiSessionService.reportSession(sessionId, note);
+    await this.aiSessionService.reportSession(sessionId, dto?.note);
   }
 
   @Get('sessions')
   async listSessions(
-    @Query('page') page: string = '1',
-    @Query('limit') limit: string = '20',
+    @Query() query: ListSessionsQueryDto,
     @CurrentUser() user: { id: string },
   ) {
+    const page = query?.page ?? 1;
+    const limit = Math.min(query?.limit ?? 20, 100);
     const result = await this.aiSessionService.listSessions(
       user.id,
-      parseInt(page, 10) || 1,
-      parseInt(limit, 10) || 20,
+      page,
+      limit,
     );
     return { data: result.sessions, meta: { total: result.total } };
   }

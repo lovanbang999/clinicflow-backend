@@ -1,9 +1,9 @@
 import { Test, TestingModule } from '@nestjs/testing';
+import { ApiException } from 'src/common/exceptions/api.exception';
+import { I_CATALOG_REPOSITORY } from 'src/core/database/interfaces/catalog.repository.interface';
+import { I_SCHEDULE_REPOSITORY } from 'src/core/database/interfaces/schedule.repository.interface';
+import { I_STAFF_REPOSITORY } from 'src/core/database/interfaces/staff.repository.interface';
 import { AdminSchedulesService } from './admin-schedules.service';
-import { I_BOOKING_REPOSITORY } from '../../database/interfaces/booking.repository.interface';
-import { I_USER_REPOSITORY } from '../../database/interfaces/user.repository.interface';
-import { I_CATALOG_REPOSITORY } from '../../database/interfaces/catalog.repository.interface';
-import { ApiException } from '../../../common/exceptions/api.exception';
 
 describe('AdminSchedulesService', () => {
   let service: AdminSchedulesService;
@@ -31,8 +31,8 @@ describe('AdminSchedulesService', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         AdminSchedulesService,
-        { provide: I_BOOKING_REPOSITORY, useValue: bookingRepositoryMock },
-        { provide: I_USER_REPOSITORY, useValue: userRepositoryMock },
+        { provide: I_SCHEDULE_REPOSITORY, useValue: bookingRepositoryMock },
+        { provide: I_STAFF_REPOSITORY, useValue: userRepositoryMock },
         { provide: I_CATALOG_REPOSITORY, useValue: catalogRepositoryMock },
       ],
     }).compile();

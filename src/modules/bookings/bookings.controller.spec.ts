@@ -1,18 +1,19 @@
+import {
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+} from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
+import { User, UserRole } from '@prisma/client';
+import { BookingCreationService } from 'src/modules/bookings/services/booking-creation.service';
 import { BookingsController } from './bookings.controller';
 import { BookingsService } from './bookings.service';
-import {
-  NotFoundException,
-  ConflictException,
-  BadRequestException,
-} from '@nestjs/common';
+import { CancelBookingDto } from './dto/cancel-booking.dto';
 import { CreateBookingDto } from './dto/create-booking.dto';
 import { CreateDirectServiceBookingDto } from './dto/create-direct-service-booking.dto';
-import { UpdateBookingStatusDto } from './dto/update-booking-status.dto';
 import { FilterBookingDto } from './dto/filter-booking.dto';
-import { CancelBookingDto } from './dto/cancel-booking.dto';
 import { UpdateBookingServiceDto } from './dto/update-booking-service.dto';
-import { User, UserRole } from '@prisma/client';
+import { UpdateBookingStatusDto } from './dto/update-booking-status.dto';
 
 describe('BookingsController', () => {
   let controller: BookingsController;
@@ -50,6 +51,10 @@ describe('BookingsController', () => {
       providers: [
         {
           provide: BookingsService,
+          useValue: serviceMock,
+        },
+        {
+          provide: BookingCreationService,
           useValue: serviceMock,
         },
       ],

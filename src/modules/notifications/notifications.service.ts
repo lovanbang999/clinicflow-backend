@@ -1,9 +1,6 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, forwardRef } from '@nestjs/common';
 import { MailService } from './mail.service';
 import { ConfigService } from '@nestjs/config';
-import * as fs from 'fs';
-import * as path from 'path';
-import * as Handlebars from 'handlebars';
 import { NotificationsGateway } from './notifications.gateway';
 import {
   NotificationType,
@@ -14,14 +11,16 @@ import {
 import {
   ISystemRepository,
   I_SYSTEM_REPOSITORY,
-} from '../database/interfaces/system.repository.interface';
+} from 'src/core/database/interfaces/system.repository.interface';
 import {
   IUserRepository,
   I_USER_REPOSITORY,
-} from '../database/interfaces/user.repository.interface';
+} from 'src/core/database/interfaces/user.repository.interface';
 import { Inject } from '@nestjs/common';
+import { buildFrontendUrl } from 'src/config/frontend.config';
+import { EmailTemplateRenderer } from './utils/email-template.renderer';
 
-interface BookingEmailData {
+export interface BookingEmailData {
   bookingId: string;
   patientId?: string; // Added to link in-app notification
   patientName: string;
@@ -41,11 +40,22 @@ interface BookingEmailData {
   hasPrescription?: boolean;
 }
 
+const TEMPLATE_NAMES = [
+  'booking-confirmation',
+  'booking-cancellation',
+  'booking-reminder',
+  'post-visit',
+  'invoice',
+  'queue-promotion',
+];
+
 @Injectable()
 export class NotificationsService {
   private readonly logger = new Logger(NotificationsService.name);
-  private layoutTemplate: HandlebarsTemplateDelegate;
-  private templates: Record<string, HandlebarsTemplateDelegate> = {};
+  private readonly templates = new EmailTemplateRenderer(
+    TEMPLATE_NAMES,
+    this.logger,
+  );
 
   constructor(
     private readonly mailService: MailService,
@@ -53,10 +63,9 @@ export class NotificationsService {
     @Inject(I_SYSTEM_REPOSITORY)
     private readonly systemRepository: ISystemRepository,
     @Inject(I_USER_REPOSITORY) private readonly userRepository: IUserRepository,
+    @Inject(forwardRef(() => NotificationsGateway))
     private readonly gateway: NotificationsGateway,
-  ) {
-    this.loadTemplates();
-  }
+  ) {}
 
   /**
    * Create and send an in-app notification
@@ -163,59 +172,6 @@ export class NotificationsService {
   }
 
   /**
-   * Load and compile Handlebars templates
-   */
-  private loadTemplates() {
-    try {
-      const templatesDir = path.join(__dirname, 'templates');
-
-      // Load layout
-      const layoutPath = path.join(templatesDir, 'layout.hbs');
-      if (fs.existsSync(layoutPath)) {
-        this.layoutTemplate = Handlebars.compile(
-          fs.readFileSync(layoutPath, 'utf-8'),
-        );
-      }
-
-      // Load all body templates
-      const templateFiles = [
-        'booking-confirmation',
-        'booking-cancellation',
-        'booking-reminder',
-        'post-visit',
-        'invoice',
-        'queue-promotion',
-      ];
-
-      for (const t of templateFiles) {
-        const tPath = path.join(templatesDir, `${t}.hbs`);
-        if (fs.existsSync(tPath)) {
-          this.templates[t] = Handlebars.compile(
-            fs.readFileSync(tPath, 'utf-8'),
-          );
-        }
-      }
-
-      this.logger.log('Notification email templates loaded successfully');
-    } catch (error) {
-      this.logger.error('Failed to load email templates:', error);
-    }
-  }
-
-  /**
-   * Helper to compile template with layout
-   */
-  private compile(templateName: string, data: any): string {
-    const bodyTemplate = this.templates[templateName];
-    if (!bodyTemplate || !this.layoutTemplate) {
-      this.logger.error(`Template ${templateName} or layout not found`);
-      return '';
-    }
-    const bodyHtml = bodyTemplate(data);
-    return this.layoutTemplate({ ...data, body: bodyHtml });
-  }
-
-  /**
    * Send booking confirmation email
    */
   async sendBookingConfirmation(data: BookingEmailData): Promise<void> {
@@ -227,7 +183,7 @@ export class NotificationsService {
         ? 'Lịch hẹn mới đang được xử lý - Smart Clinic'
         : 'Xác nhận lịch hẹn thành công - Smart Clinic';
 
-      const html = this.compile('booking-confirmation', {
+      const html = this.templates.render('booking-confirmation', {
         ...data,
         isQueued,
         isPending,
@@ -263,10 +219,9 @@ export class NotificationsService {
   async sendQueuePromotion(data: BookingEmailData): Promise<void> {
     try {
       const subject = 'Lịch hẹn của bạn đã được xác nhận - Smart Clinic';
-      const frontendUrl = this.configService.get<string>('FRONTEND_URL');
-      const myBookingsUrl = `${frontendUrl}/patient/bookings`;
+      const myBookingsUrl = this.buildUrl('/patient/bookings');
 
-      const html = this.compile('queue-promotion', {
+      const html = this.templates.render('queue-promotion', {
         ...data,
         myBookingsUrl,
         subject,
@@ -297,10 +252,9 @@ export class NotificationsService {
   async sendBookingCancellation(data: BookingEmailData): Promise<void> {
     try {
       const subject = 'Thông báo hủy lịch hẹn - Smart Clinic';
-      const frontendUrl = this.configService.get<string>('FRONTEND_URL');
-      const rebookUrl = `${frontendUrl}/booking`;
+      const rebookUrl = this.buildUrl('/booking');
 
-      const html = this.compile('booking-cancellation', {
+      const html = this.templates.render('booking-cancellation', {
         ...data,
         rebookUrl,
         subject,
@@ -334,7 +288,7 @@ export class NotificationsService {
     try {
       const subject = 'Nhắc hẹn: Lịch khám của bạn vào ngày mai - Smart Clinic';
 
-      const html = this.compile('booking-reminder', {
+      const html = this.templates.render('booking-reminder', {
         ...data,
         subject,
         subheader: 'Nhắc lịch khám bệnh',
@@ -367,7 +321,7 @@ export class NotificationsService {
         ? 'Đơn thuốc của bạn đã sẵn sàng - Smart Clinic'
         : 'Hoàn tất buổi thăm khám - Smart Clinic';
 
-      const html = this.compile('post-visit', {
+      const html = this.templates.render('post-visit', {
         ...data,
         subject,
         subheader: 'Kết quả thăm khám',
@@ -413,7 +367,7 @@ export class NotificationsService {
     try {
       const subject = `Hóa đơn thanh toán ${data.invoiceNumber} - Smart Clinic`;
 
-      const html = this.compile('invoice', {
+      const html = this.templates.render('invoice', {
         ...data,
         subject,
         subheader: 'Hóa đơn dịch vụ',
@@ -519,5 +473,12 @@ export class NotificationsService {
     } catch (error) {
       this.logger.error('Failed to notify receptionists:', error);
     }
+  }
+
+  private buildUrl(path: string): string {
+    return buildFrontendUrl(
+      path,
+      this.configService.get<string>('FRONTEND_URL'),
+    );
   }
 }

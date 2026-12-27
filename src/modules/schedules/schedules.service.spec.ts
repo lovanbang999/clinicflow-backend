@@ -1,19 +1,22 @@
-import { Test, TestingModule } from '@nestjs/testing';
-import { SchedulesService } from './schedules.service';
-import { I_BOOKING_REPOSITORY } from '../database/interfaces/booking.repository.interface';
-import { I_USER_REPOSITORY } from '../database/interfaces/user.repository.interface';
-import { I_CATALOG_REPOSITORY } from '../database/interfaces/catalog.repository.interface';
-import { RedisService } from '../database/services/redis.service';
-import { NotificationsService } from '../notifications/notifications.service';
-import { ApiException } from '../../common/exceptions/api.exception';
 import { BadRequestException, HttpStatus } from '@nestjs/common';
-import { MessageCodes } from '../../common/constants/message-codes.const';
+import { Test, TestingModule } from '@nestjs/testing';
 import {
-  DayOfWeek,
-  UserRole,
-  OffDayStatus,
   BookingStatus,
+  DayOfWeek,
+  OffDayStatus,
+  UserRole,
 } from '@prisma/client';
+import { MessageCodes } from 'src/common/constants/message-codes.const';
+import { ApiException } from 'src/common/exceptions/api.exception';
+import { I_BOOKING_REPOSITORY } from 'src/core/database/interfaces/booking.repository.interface';
+import { I_CATALOG_REPOSITORY } from 'src/core/database/interfaces/catalog.repository.interface';
+import { I_SCHEDULE_REPOSITORY } from 'src/core/database/interfaces/schedule.repository.interface';
+import { I_USER_REPOSITORY } from 'src/core/database/interfaces/user.repository.interface';
+import { RedisService } from 'src/core/redis/redis.service';
+import { NotificationsService } from 'src/modules/notifications/notifications.service';
+import { SchedulesService } from './schedules.service';
+import { OffDaysService } from './services/off-days.service';
+import { SlotsService } from './services/slots.service';
 
 interface Slot {
   time: string;
@@ -30,6 +33,8 @@ interface AvailableSlotsResult {
 
 describe('SchedulesService', () => {
   let service: SchedulesService;
+  let offDaysService: OffDaysService;
+  let slotsService: SlotsService;
   let bookingRepositoryMock: Record<string, jest.Mock>;
   let userRepositoryMock: Record<string, jest.Mock>;
   let catalogRepositoryMock: Record<string, jest.Mock>;
@@ -55,6 +60,7 @@ describe('SchedulesService', () => {
       findSlotReservations: jest.fn(),
       findSlotReservation: jest.fn(),
       deleteSlotReservation: jest.fn(),
+      deleteExpiredReservations: jest.fn().mockResolvedValue({ count: 0 }),
       createSlotReservation: jest.fn(),
       deleteSlotReservationByDetails: jest.fn(),
       bulkUpdateDoctorWorkingHoursTransaction: jest.fn(),
@@ -87,7 +93,10 @@ describe('SchedulesService', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         SchedulesService,
+        OffDaysService,
+        SlotsService,
         { provide: I_BOOKING_REPOSITORY, useValue: bookingRepositoryMock },
+        { provide: I_SCHEDULE_REPOSITORY, useValue: bookingRepositoryMock },
         { provide: I_USER_REPOSITORY, useValue: userRepositoryMock },
         { provide: I_CATALOG_REPOSITORY, useValue: catalogRepositoryMock },
         { provide: RedisService, useValue: redisServiceMock },
@@ -96,6 +105,8 @@ describe('SchedulesService', () => {
     }).compile();
 
     service = module.get<SchedulesService>(SchedulesService);
+    offDaysService = module.get(OffDaysService);
+    slotsService = module.get(SlotsService);
   });
 
   describe('createWorkingHours', () => {
@@ -369,7 +380,7 @@ describe('SchedulesService', () => {
     it('should throw ApiException if doctor not found or not DOCTOR', async () => {
       userRepositoryMock.findById.mockResolvedValue(null);
       await expect(
-        service.previewOffDay('doc-1', '2028-12-01'),
+        offDaysService.previewOffDay('doc-1', '2028-12-01'),
       ).rejects.toThrow(ApiException);
     });
 
@@ -379,7 +390,7 @@ describe('SchedulesService', () => {
         role: UserRole.DOCTOR,
       });
       await expect(
-        service.previewOffDay('doc-1', '2020-01-01'),
+        offDaysService.previewOffDay('doc-1', '2020-01-01'),
       ).rejects.toThrow(BadRequestException);
     });
 
@@ -398,7 +409,7 @@ describe('SchedulesService', () => {
         },
       ]);
 
-      const result = await service.previewOffDay('doc-1', '2028-12-01');
+      const result = await offDaysService.previewOffDay('doc-1', '2028-12-01');
 
       expect(result.affectedAppointments).toEqual([
         {
@@ -423,7 +434,9 @@ describe('SchedulesService', () => {
 
     it('should throw ApiException if doctor not found or not DOCTOR', async () => {
       userRepositoryMock.findById.mockResolvedValue(null);
-      await expect(service.createOffDay(dto)).rejects.toThrow(ApiException);
+      await expect(offDaysService.createOffDay(dto)).rejects.toThrow(
+        ApiException,
+      );
     });
 
     it('should throw BadRequestException if date is in the past', async () => {
@@ -432,7 +445,7 @@ describe('SchedulesService', () => {
         role: UserRole.DOCTOR,
       });
       await expect(
-        service.createOffDay({ ...dto, date: '2020-01-01' }),
+        offDaysService.createOffDay({ ...dto, date: '2020-01-01' }),
       ).rejects.toThrow(BadRequestException);
     });
 
@@ -443,7 +456,7 @@ describe('SchedulesService', () => {
       });
       bookingRepositoryMock.findDoctorOffDay.mockResolvedValue({ id: 'od-1' });
 
-      await expect(service.createOffDay(dto)).rejects.toThrow(
+      await expect(offDaysService.createOffDay(dto)).rejects.toThrow(
         new ApiException(
           MessageCodes.SCHEDULE_CONFLICT,
           'Off day already exists for this date',
@@ -472,7 +485,7 @@ describe('SchedulesService', () => {
       });
       redisServiceMock.isReady.mockReturnValue(true);
 
-      const result = await service.createOffDay(dto);
+      const result = await offDaysService.createOffDay(dto);
 
       expect(
         bookingRepositoryMock.createDoctorOffDayTransaction,
@@ -498,7 +511,7 @@ describe('SchedulesService', () => {
         },
       ]);
 
-      const result = await service.getOffDays(
+      const result = await offDaysService.getOffDays(
         'doc-1',
         '2028-12-01',
         '2028-12-02',
@@ -518,7 +531,9 @@ describe('SchedulesService', () => {
   describe('deleteOffDay', () => {
     it('should throw ApiException if off day not found', async () => {
       bookingRepositoryMock.findDoctorOffDay.mockResolvedValue(null);
-      await expect(service.deleteOffDay('doc-1', '2028-12-01')).rejects.toThrow(
+      await expect(
+        offDaysService.deleteOffDay('doc-1', '2028-12-01'),
+      ).rejects.toThrow(
         new ApiException(
           MessageCodes.SCHEDULE_NOT_FOUND,
           'Off day not found',
@@ -532,7 +547,7 @@ describe('SchedulesService', () => {
       bookingRepositoryMock.findDoctorOffDay.mockResolvedValue({ id: 'od-1' });
       redisServiceMock.isReady.mockReturnValue(true);
 
-      const result = await service.deleteOffDay('doc-1', '2028-12-01');
+      const result = await offDaysService.deleteOffDay('doc-1', '2028-12-01');
 
       expect(bookingRepositoryMock.deleteDoctorOffDay).toHaveBeenCalledWith(
         'doc-1',
@@ -554,7 +569,7 @@ describe('SchedulesService', () => {
 
     it('should throw ApiException if service not found', async () => {
       catalogRepositoryMock.findServiceById.mockResolvedValue(null);
-      await expect(service.getAvailableSlots(query)).rejects.toThrow(
+      await expect(slotsService.getAvailableSlots(query)).rejects.toThrow(
         new ApiException(
           MessageCodes.SERVICE_NOT_FOUND,
           'Service not found',
@@ -571,7 +586,7 @@ describe('SchedulesService', () => {
       });
       bookingRepositoryMock.findDoctorWorkingHours.mockResolvedValue(null);
 
-      const result = (await service.getAvailableSlots(
+      const result = (await slotsService.getAvailableSlots(
         query,
       )) as AvailableSlotsResult;
 
@@ -593,7 +608,7 @@ describe('SchedulesService', () => {
         reason: 'Sick',
       });
 
-      const result = (await service.getAvailableSlots(
+      const result = (await slotsService.getAvailableSlots(
         query,
       )) as AvailableSlotsResult;
 
@@ -622,7 +637,7 @@ describe('SchedulesService', () => {
       ]);
       bookingRepositoryMock.findSlotReservations.mockResolvedValue([]);
 
-      const result = (await service.getAvailableSlots(
+      const result = (await slotsService.getAvailableSlots(
         query,
       )) as AvailableSlotsResult;
 
@@ -659,7 +674,7 @@ describe('SchedulesService', () => {
       bookingRepositoryMock.findBookingsByDoctorAndDate.mockResolvedValue([]);
       bookingRepositoryMock.findSlotReservations.mockResolvedValue([]);
 
-      const result = (await service.getAvailableSlots({
+      const result = (await slotsService.getAvailableSlots({
         ...query,
         date: todayStr,
       })) as AvailableSlotsResult;
@@ -687,12 +702,12 @@ describe('SchedulesService', () => {
       });
 
       await expect(
-        service.reserveSlot(
+        slotsService.reserveSlot(
           'doc-1',
           date,
           '09:00',
           'profile-other',
-          user as unknown as Parameters<SchedulesService['reserveSlot']>[4],
+          user as unknown as Parameters<SlotsService['reserveSlot']>[4],
         ),
       ).rejects.toThrow(
         new ApiException(
@@ -706,10 +721,10 @@ describe('SchedulesService', () => {
     it('should throw bad request if reserving a past slot on today', async () => {
       const todayStr = new Date().toISOString().split('T')[0];
       await expect(
-        service.reserveSlot('doc-1', todayStr, '00:01', 'profile-own', {
+        slotsService.reserveSlot('doc-1', todayStr, '00:01', 'profile-own', {
           id: 'usr-1',
           role: UserRole.ADMIN,
-        } as unknown as Parameters<SchedulesService['reserveSlot']>[4]),
+        } as unknown as Parameters<SlotsService['reserveSlot']>[4]),
       ).rejects.toThrow(
         new ApiException(
           'SCHEDULE.PAST_TIME_SLOT',
@@ -727,10 +742,10 @@ describe('SchedulesService', () => {
       });
 
       await expect(
-        service.reserveSlot('doc-1', date, '10:00', 'profile-own', {
+        slotsService.reserveSlot('doc-1', date, '10:00', 'profile-own', {
           id: 'usr-1',
           role: UserRole.ADMIN,
-        } as unknown as Parameters<SchedulesService['reserveSlot']>[4]),
+        } as unknown as Parameters<SlotsService['reserveSlot']>[4]),
       ).rejects.toThrow(
         new ApiException(
           'SCHEDULE.SLOT_LOCKED',
@@ -749,13 +764,13 @@ describe('SchedulesService', () => {
         id: 'res-new',
       });
 
-      const result = await service.reserveSlot(
+      const result = await slotsService.reserveSlot(
         'doc-1',
         date,
         '10:00',
         'profile-own',
         { id: 'usr-1', role: UserRole.ADMIN } as unknown as Parameters<
-          SchedulesService['reserveSlot']
+          SlotsService['reserveSlot']
         >[4],
       );
 
@@ -776,12 +791,12 @@ describe('SchedulesService', () => {
       });
 
       await expect(
-        service.releaseSlot(
+        slotsService.releaseSlot(
           'doc-1',
           '2028-12-01',
           '09:00',
           'profile-other',
-          user as unknown as Parameters<SchedulesService['releaseSlot']>[4],
+          user as unknown as Parameters<SlotsService['releaseSlot']>[4],
         ),
       ).rejects.toThrow(ApiException);
     });
@@ -792,13 +807,13 @@ describe('SchedulesService', () => {
       });
       redisServiceMock.isReady.mockReturnValue(true);
 
-      const result = await service.releaseSlot(
+      const result = await slotsService.releaseSlot(
         'doc-1',
         '2028-12-01',
         '09:00',
         'profile-own',
         { id: 'usr-1', role: UserRole.ADMIN } as unknown as Parameters<
-          SchedulesService['releaseSlot']
+          SlotsService['releaseSlot']
         >[4],
       );
 
@@ -831,6 +846,17 @@ describe('SchedulesService', () => {
         },
       ],
     };
+
+    it('should throw FORBIDDEN if a doctor tries to update another doctor working hours', async () => {
+      await expect(
+        service.bulkUpdateWorkingHours(dto, {
+          id: 'doc-other',
+          role: UserRole.DOCTOR,
+        } as unknown as Parameters<
+          SchedulesService['bulkUpdateWorkingHours']
+        >[1]),
+      ).rejects.toThrow(ApiException);
+    });
 
     it('should throw ApiException if doctor not found or not DOCTOR', async () => {
       userRepositoryMock.findById.mockResolvedValue(null);
@@ -897,7 +923,7 @@ describe('SchedulesService', () => {
       bookingRepositoryMock.findPendingOffDaysWithDoctor.mockResolvedValue([
         { id: 'od-1' },
       ]);
-      const result = await service.getPendingOffDays();
+      const result = await offDaysService.getPendingOffDays();
       expect(result).toEqual([{ id: 'od-1' }]);
     });
   });
@@ -905,18 +931,18 @@ describe('SchedulesService', () => {
   describe('approveOffDay', () => {
     it('should throw ApiException if off day not found', async () => {
       bookingRepositoryMock.findDoctorOffDayById.mockResolvedValue(null);
-      await expect(service.approveOffDay('od-1', 'admin-1')).rejects.toThrow(
-        ApiException,
-      );
+      await expect(
+        offDaysService.approveOffDay('od-1', 'admin-1'),
+      ).rejects.toThrow(ApiException);
     });
 
     it('should throw BadRequestException if off day request is already processed', async () => {
       bookingRepositoryMock.findDoctorOffDayById.mockResolvedValue({
         status: OffDayStatus.APPROVED,
       });
-      await expect(service.approveOffDay('od-1', 'admin-1')).rejects.toThrow(
-        BadRequestException,
-      );
+      await expect(
+        offDaysService.approveOffDay('od-1', 'admin-1'),
+      ).rejects.toThrow(BadRequestException);
     });
 
     it('should cancel affected bookings, send emails, and approve off day request', async () => {
@@ -947,7 +973,7 @@ describe('SchedulesService', () => {
       });
       redisServiceMock.isReady.mockReturnValue(true);
 
-      const result = await service.approveOffDay('od-1', 'admin-1');
+      const result = await offDaysService.approveOffDay('od-1', 'admin-1');
 
       expect(
         bookingRepositoryMock.updateBookingStatusTransaction,
@@ -980,18 +1006,18 @@ describe('SchedulesService', () => {
   describe('rejectOffDay', () => {
     it('should throw ApiException if off day request not found', async () => {
       bookingRepositoryMock.findDoctorOffDayById.mockResolvedValue(null);
-      await expect(service.rejectOffDay('od-1', 'admin-1')).rejects.toThrow(
-        ApiException,
-      );
+      await expect(
+        offDaysService.rejectOffDay('od-1', 'admin-1'),
+      ).rejects.toThrow(ApiException);
     });
 
     it('should throw BadRequestException if off day request is already processed', async () => {
       bookingRepositoryMock.findDoctorOffDayById.mockResolvedValue({
         status: OffDayStatus.REJECTED,
       });
-      await expect(service.rejectOffDay('od-1', 'admin-1')).rejects.toThrow(
-        BadRequestException,
-      );
+      await expect(
+        offDaysService.rejectOffDay('od-1', 'admin-1'),
+      ).rejects.toThrow(BadRequestException);
     });
 
     it('should reject off day request and send in-app notification', async () => {
@@ -1006,7 +1032,7 @@ describe('SchedulesService', () => {
         status: OffDayStatus.REJECTED,
       });
 
-      const result = await service.rejectOffDay('od-1', 'admin-1');
+      const result = await offDaysService.rejectOffDay('od-1', 'admin-1');
 
       expect(bookingRepositoryMock.updateDoctorOffDay).toHaveBeenCalledWith(
         'od-1',

@@ -1,22 +1,27 @@
-import { Injectable, Inject, HttpStatus } from '@nestjs/common';
-import { ApiException } from '../../common/exceptions/api.exception';
-import { MessageCodes } from '../../common/constants/message-codes.const';
+import { HttpStatus, Inject, Injectable } from '@nestjs/common';
+import { MessageCodes } from 'src/common/constants/message-codes.const';
+import { ApiException } from 'src/common/exceptions/api.exception';
 import {
-  I_PROFILE_REPOSITORY,
-  IProfileRepository,
-} from '../database/interfaces/profile.repository.interface';
-import {
-  I_CLINICAL_REPOSITORY,
-  IClinicalRepository,
-} from '../database/interfaces/clinical.repository.interface';
-import {
-  I_FINANCE_REPOSITORY,
-  IFinanceRepository,
-} from '../database/interfaces/finance.repository.interface';
+  I_BOOKING_ANALYTICS_REPOSITORY,
+  IBookingAnalyticsRepository,
+} from 'src/core/database/interfaces/booking-analytics.repository.interface';
 import {
   I_BOOKING_REPOSITORY,
   IBookingRepository,
-} from '../database/interfaces/booking.repository.interface';
+} from 'src/core/database/interfaces/booking.repository.interface';
+import {
+  I_CLINICAL_REPOSITORY,
+  IClinicalRepository,
+} from 'src/core/database/interfaces/clinical.repository.interface';
+import {
+  I_FINANCE_ANALYTICS_REPOSITORY,
+  IFinanceAnalyticsRepository,
+} from 'src/core/database/interfaces/finance-analytics.repository.interface';
+import {
+  I_PROFILE_REPOSITORY,
+  IProfileRepository,
+} from 'src/core/database/interfaces/profile.repository.interface';
+import { countByMonth, rankDiagnoses } from './utils/ranking.util';
 
 @Injectable()
 export class AnalyticsService {
@@ -25,23 +30,18 @@ export class AnalyticsService {
     private readonly profileRepository: IProfileRepository,
     @Inject(I_CLINICAL_REPOSITORY)
     private readonly clinicalRepository: IClinicalRepository,
-    @Inject(I_FINANCE_REPOSITORY)
-    private readonly financeRepository: IFinanceRepository,
+    @Inject(I_FINANCE_ANALYTICS_REPOSITORY)
+    private readonly financeAnalyticsRepository: IFinanceAnalyticsRepository,
     @Inject(I_BOOKING_REPOSITORY)
     private readonly bookingRepository: IBookingRepository,
+    @Inject(I_BOOKING_ANALYTICS_REPOSITORY)
+    private readonly bookingAnalyticsRepository: IBookingAnalyticsRepository,
   ) {}
 
   // PATIENT ANALYTICS
 
   async getPatientVisitTrend(userId: string) {
-    const profile =
-      await this.profileRepository.findPatientProfileByUserId(userId);
-    if (!profile)
-      throw new ApiException(
-        MessageCodes.PATIENT_NOT_FOUND,
-        'Patient profile not found',
-        HttpStatus.NOT_FOUND,
-      );
+    const profile = await this.getPatientProfile(userId);
 
     const now = new Date();
     const twelveMonthsAgo = new Date(now.getFullYear(), now.getMonth() - 11, 1);
@@ -52,77 +52,35 @@ export class AnalyticsService {
         gte: twelveMonthsAgo,
       });
 
-    // Build a full 12-month bucket map (including empty months)
-    const monthMap: Record<string, number> = {};
-    for (let i = 11; i >= 0; i--) {
-      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-      monthMap[key] = 0;
-    }
-
-    for (const r of records) {
-      const d = new Date(r.createdAt);
-      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-      if (key in monthMap) monthMap[key]++;
-    }
-
-    const trend = Object.entries(monthMap).map(([month, count]) => ({
-      month,
-      count,
-    }));
-
-    return trend;
+    return countByMonth(
+      records.map((r) => r.createdAt),
+      12,
+      now,
+    );
   }
 
   async getPatientTopDiseases(userId: string) {
-    const profile =
-      await this.profileRepository.findPatientProfileByUserId(userId);
-    if (!profile)
-      throw new ApiException(
-        MessageCodes.PATIENT_NOT_FOUND,
-        'Patient profile not found',
-        HttpStatus.NOT_FOUND,
-      );
+    const profile = await this.getPatientProfile(userId);
 
     const records = await this.clinicalRepository.findDiagnosisRecords({
       patientProfileId: profile.id,
     });
 
-    const freq: Record<
-      string,
-      { code: string | null; name: string; count: number }
-    > = {};
-    for (const r of records) {
-      const key = r.diagnosisCode || r.diagnosisName!;
-      if (!freq[key]) {
-        freq[key] = { code: r.diagnosisCode, name: r.diagnosisName!, count: 0 };
-      }
-      freq[key].count++;
-    }
-
-    const topDiseases = Object.values(freq)
-      .sort((a, b) => b.count - a.count)
-      .slice(0, 5);
-
-    return topDiseases;
+    return rankDiagnoses(records);
   }
 
   async getPatientTotalSpending(userId: string) {
-    const profile =
-      await this.profileRepository.findPatientProfileByUserId(userId);
-    if (!profile)
-      throw new ApiException(
-        MessageCodes.PATIENT_NOT_FOUND,
-        'Patient profile not found',
-        HttpStatus.NOT_FOUND,
-      );
+    const profile = await this.getPatientProfile(userId);
 
     const now = new Date();
     const startOfYear = new Date(now.getFullYear(), 0, 1);
 
     const [total, thisYear] = await Promise.all([
-      this.financeRepository.getPatientRevenueStats(profile.id),
-      this.financeRepository.getPatientRevenueStats(profile.id, startOfYear),
+      this.financeAnalyticsRepository.getPatientRevenueStats(profile.id),
+      this.financeAnalyticsRepository.getPatientRevenueStats(
+        profile.id,
+        startOfYear,
+      ),
     ]);
 
     return {
@@ -138,23 +96,7 @@ export class AnalyticsService {
       doctorId: userId,
     });
 
-    const freq: Record<
-      string,
-      { code: string | null; name: string; count: number }
-    > = {};
-    for (const r of records) {
-      const key = r.diagnosisCode || r.diagnosisName!;
-      if (!freq[key]) {
-        freq[key] = { code: r.diagnosisCode, name: r.diagnosisName!, count: 0 };
-      }
-      freq[key].count++;
-    }
-
-    const top = Object.values(freq)
-      .sort((a, b) => b.count - a.count)
-      .slice(0, 5);
-
-    return top;
+    return rankDiagnoses(records);
   }
 
   async getDoctorBookingStatusBreakdown(userId: string) {
@@ -166,7 +108,7 @@ export class AnalyticsService {
 
     const counts = await Promise.all(
       statuses.map((status) =>
-        this.bookingRepository
+        this.bookingAnalyticsRepository
           .countDoctorBookings(userId, { status })
           .then((count: number) => ({ status, count })),
       ),
@@ -180,33 +122,18 @@ export class AnalyticsService {
     const sixMonthsAgo = new Date(now.getFullYear(), now.getMonth() - 5, 1);
 
     const bookings =
-      await this.bookingRepository.findBookingsForDoctorAnalytics({
+      await this.bookingAnalyticsRepository.findBookingsForDoctorAnalytics({
         doctorId: userId,
         gte: sixMonthsAgo,
         statuses: ['COMPLETED', 'CHECKED_IN', 'IN_PROGRESS'],
         selectFields: 'bookingDate',
       });
 
-    // Build 6-month map
-    const monthMap: Record<string, number> = {};
-    for (let i = 5; i >= 0; i--) {
-      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-      monthMap[key] = 0;
-    }
-
-    for (const b of bookings) {
-      if (!b.bookingDate) continue;
-      const d = new Date(b.bookingDate);
-      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-      if (key in monthMap) monthMap[key]++;
-    }
-
-    const trend = Object.entries(monthMap).map(([month, count]) => ({
-      month,
-      count,
-    }));
-    return trend;
+    return countByMonth(
+      bookings.flatMap((b) => b.bookingDate ?? []),
+      6,
+      now,
+    );
   }
 
   /** Summary stats with optional period filter (7d | month | 6m | year) */
@@ -239,19 +166,22 @@ export class AnalyticsService {
     }
 
     const [current, previous, revenue, prevRevenue] = await Promise.all([
-      this.bookingRepository.findBookingsForDoctorAnalytics({
+      this.bookingAnalyticsRepository.findBookingsForDoctorAnalytics({
         doctorId: userId,
         gte: from,
         selectFields: 'status_source',
       }),
-      this.bookingRepository.findBookingsForDoctorAnalytics({
+      this.bookingAnalyticsRepository.findBookingsForDoctorAnalytics({
         doctorId: userId,
         gte: prevFrom,
         lte: prevTo,
         selectFields: 'status',
       }),
-      this.financeRepository.getDoctorConsultationRevenue(userId, from),
-      this.financeRepository.getDoctorConsultationRevenue(
+      this.financeAnalyticsRepository.getDoctorConsultationRevenue(
+        userId,
+        from,
+      ),
+      this.financeAnalyticsRepository.getDoctorConsultationRevenue(
         userId,
         prevFrom,
         prevTo,
@@ -321,7 +251,10 @@ export class AnalyticsService {
 
   /** Ten most recent patients seen by this doctor */
   async getDoctorRecentPatients(userId: string) {
-    return this.bookingRepository.findRecentBookingsForDoctor(userId, 10);
+    return this.bookingAnalyticsRepository.findRecentBookingsForDoctor(
+      userId,
+      10,
+    );
   }
 
   /** Today's appointments as a timeline for this doctor */
@@ -338,11 +271,12 @@ export class AnalyticsService {
     const now = new Date();
     const twelveWeeksAgo = new Date(now.getTime() - 84 * 24 * 60 * 60 * 1000);
 
-    const bookings = await this.bookingRepository.findBookingsForHeatmap({
-      doctorId: userId,
-      gte: twelveWeeksAgo,
-      statuses: ['COMPLETED', 'CHECKED_IN', 'IN_PROGRESS', 'NO_SHOW'],
-    });
+    const bookings =
+      await this.bookingAnalyticsRepository.findBookingsForHeatmap({
+        doctorId: userId,
+        gte: twelveWeeksAgo,
+        statuses: ['COMPLETED', 'CHECKED_IN', 'IN_PROGRESS', 'NO_SHOW'],
+      });
 
     // Build a 24×7 matrix initialised to 0
     const matrix: number[][] = Array.from(
@@ -380,7 +314,7 @@ export class AnalyticsService {
 
     // Fetch bookings in parallel with medical records
     const [bookings, records] = await Promise.all([
-      this.bookingRepository.findBookingsForClinicalKPIs({
+      this.bookingAnalyticsRepository.findBookingsForClinicalKPIs({
         doctorId: userId,
         gte: sixMonthsAgo,
         statuses: ['COMPLETED', 'CHECKED_IN', 'IN_PROGRESS'],
@@ -404,7 +338,7 @@ export class AnalyticsService {
 
     // 2 & 5. Return rate / new patient rate
     const allTimeBookings =
-      await this.bookingRepository.findAllPatientIdsForDoctor(userId);
+      await this.bookingAnalyticsRepository.findAllPatientIdsForDoctor(userId);
     const visitCountByPatient: Record<string, number> = {};
     for (const b of allTimeBookings) {
       visitCountByPatient[b.patientProfileId] =
@@ -458,7 +392,7 @@ export class AnalyticsService {
   /** Expose top 5 services for a specific doctor */
   async getDoctorTopServices(userId: string) {
     const bookings =
-      await this.bookingRepository.findDoctorCompletedServices(userId);
+      await this.bookingAnalyticsRepository.findDoctorCompletedServices(userId);
 
     const freq: Record<string, number> = {};
     for (const b of bookings) {
@@ -489,7 +423,7 @@ export class AnalyticsService {
     endOfWeek.setHours(23, 59, 59, 999);
 
     const bookings =
-      await this.bookingRepository.findBookingsForDoctorAnalytics({
+      await this.bookingAnalyticsRepository.findBookingsForDoctorAnalytics({
         doctorId: userId,
         gte: startOfWeek,
         lte: endOfWeek,
@@ -517,5 +451,18 @@ export class AnalyticsService {
     }
 
     return days.map(({ day, count }) => ({ day, count }));
+  }
+
+  private async getPatientProfile(userId: string) {
+    const profile =
+      await this.profileRepository.findPatientProfileByUserId(userId);
+    if (!profile) {
+      throw new ApiException(
+        MessageCodes.PATIENT_NOT_FOUND,
+        'Patient profile not found',
+        HttpStatus.NOT_FOUND,
+      );
+    }
+    return profile;
   }
 }

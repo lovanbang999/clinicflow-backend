@@ -1,17 +1,22 @@
-import { Injectable, BadRequestException, Inject } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable } from '@nestjs/common';
+import { MessageCodes } from 'src/common/constants/message-codes.const';
+import { ApiException } from 'src/common/exceptions/api.exception';
 import {
-  I_CATALOG_REPOSITORY,
-  ICatalogRepository,
-} from '../../database/interfaces/catalog.repository.interface';
+  I_BOOKING_ANALYTICS_REPOSITORY,
+  IBookingAnalyticsRepository,
+} from 'src/core/database/interfaces/booking-analytics.repository.interface';
 import {
   I_BOOKING_REPOSITORY,
   IBookingRepository,
-} from '../../database/interfaces/booking.repository.interface';
-import { ApiException } from '../../../common/exceptions/api.exception';
-import { MessageCodes } from '../../../common/constants/message-codes.const';
+} from 'src/core/database/interfaces/booking.repository.interface';
+import {
+  I_CATALOG_REPOSITORY,
+  ICatalogRepository,
+} from 'src/core/database/interfaces/catalog.repository.interface';
 import { AdminCreateServiceDto } from './dto/admin-create-service.dto';
 import { AdminUpdateServiceDto } from './dto/admin-update-service.dto';
 import { FilterServiceDto } from './dto/filter-service.dto';
+import { buildPagination } from 'src/common/utils/pagination.util';
 
 @Injectable()
 export class AdminServicesService {
@@ -20,6 +25,8 @@ export class AdminServicesService {
     private readonly catalogRepository: ICatalogRepository,
     @Inject(I_BOOKING_REPOSITORY)
     private readonly bookingRepository: IBookingRepository,
+    @Inject(I_BOOKING_ANALYTICS_REPOSITORY)
+    private readonly bookingAnalyticsRepository: IBookingAnalyticsRepository,
   ) {}
 
   async getServiceStatistics() {
@@ -28,7 +35,7 @@ export class AdminServicesService {
 
     const [stats, topBooking] = await Promise.all([
       this.catalogRepository.getServiceDashboardStats(startOfMonth),
-      this.bookingRepository.getMostBookedServiceId(),
+      this.bookingAnalyticsRepository.getMostBookedServiceId(),
     ]);
 
     let mostBooked: { id: string; name: string; bookingCount: number } | null =
@@ -71,12 +78,7 @@ export class AdminServicesService {
 
     return {
       services,
-      pagination: {
-        total,
-        page,
-        limit,
-        totalPages: Math.ceil(total / limit),
-      },
+      pagination: buildPagination(total, page, limit),
     };
   }
 
@@ -96,7 +98,7 @@ export class AdminServicesService {
     }
 
     const { totalBookings, completedBookings, cancelledBookings } =
-      await this.bookingRepository.getServiceBookingStats(id);
+      await this.bookingAnalyticsRepository.getServiceBookingStats(id);
 
     return {
       ...service,

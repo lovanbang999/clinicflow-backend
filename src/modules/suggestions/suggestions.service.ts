@@ -1,18 +1,27 @@
-import { Injectable, BadRequestException, Inject } from '@nestjs/common';
-import {
-  I_USER_REPOSITORY,
-  IUserRepository,
-} from '../database/interfaces/user.repository.interface';
-import {
-  I_CATALOG_REPOSITORY,
-  ICatalogRepository,
-} from '../database/interfaces/catalog.repository.interface';
+import { BadRequestException, Inject, Injectable } from '@nestjs/common';
+import { DayOfWeek, DoctorBreakTime, DoctorWorkingHours } from '@prisma/client';
 import {
   I_BOOKING_REPOSITORY,
   IBookingRepository,
-} from '../database/interfaces/booking.repository.interface';
+} from 'src/core/database/interfaces/booking.repository.interface';
+import {
+  I_CATALOG_REPOSITORY,
+  ICatalogRepository,
+} from 'src/core/database/interfaces/catalog.repository.interface';
+import {
+  I_STAFF_REPOSITORY,
+  IStaffRepository,
+} from 'src/core/database/interfaces/staff.repository.interface';
+import {
+  I_USER_REPOSITORY,
+  IUserRepository,
+} from 'src/core/database/interfaces/user.repository.interface';
 import { SmartSuggestionsQueryDto } from './dto/smart-suggestions-query.dto';
-import { DayOfWeek, DoctorWorkingHours, DoctorBreakTime } from '@prisma/client';
+import {
+  getDayOfWeek,
+  minutesToTime,
+  timeToMinutes,
+} from 'src/common/utils/time.util';
 
 export interface TimeSlot {
   date: string;
@@ -34,6 +43,8 @@ interface Service {
 export class SuggestionsService {
   constructor(
     @Inject(I_USER_REPOSITORY) private readonly userRepository: IUserRepository,
+    @Inject(I_STAFF_REPOSITORY)
+    private readonly staffRepository: IStaffRepository,
     @Inject(I_CATALOG_REPOSITORY)
     private readonly catalogRepository: ICatalogRepository,
     @Inject(I_BOOKING_REPOSITORY)
@@ -86,7 +97,7 @@ export class SuggestionsService {
 
     // Get doctor's working hours
     const workingHours =
-      await this.userRepository.findDoctorWorkingHours(doctorId);
+      await this.staffRepository.findDoctorWorkingHours(doctorId);
 
     if (workingHours.length === 0) {
       return {
@@ -147,12 +158,12 @@ export class SuggestionsService {
 
     // Get break times and off days in range
     const [breakTimes, offDays] = await Promise.all([
-      this.userRepository.findDoctorBreakTimesInDateRange(
+      this.staffRepository.findDoctorBreakTimesInDateRange(
         doctorId,
         startDate,
         endDate,
       ),
-      this.userRepository.findDoctorOffDaysInDateRange(
+      this.staffRepository.findDoctorOffDaysInDateRange(
         doctorId,
         startDate,
         endDate,
@@ -176,7 +187,7 @@ export class SuggestionsService {
     // Iterate through each day
     while (currentDate <= endDate) {
       const dateStr = currentDate.toISOString().split('T')[0];
-      const dayOfWeek = this.getDayOfWeek(currentDate);
+      const dayOfWeek = getDayOfWeek(currentDate);
 
       // Skip if off day
       if (offDaysSet.has(dateStr)) {
@@ -227,28 +238,28 @@ export class SuggestionsService {
     latestTime?: string,
   ): TimeSlot[] {
     const slots: TimeSlot[] = [];
-    let currentTime = this.timeToMinutes(startTime);
-    const endMinutes = this.timeToMinutes(endTime);
+    let currentTime = timeToMinutes(startTime);
+    const endMinutes = timeToMinutes(endTime);
 
     // Apply user time preferences
     if (earliestTime) {
-      const earliestMinutes = this.timeToMinutes(earliestTime);
+      const earliestMinutes = timeToMinutes(earliestTime);
       currentTime = Math.max(currentTime, earliestMinutes);
     }
 
     let effectiveEnd = endMinutes;
     if (latestTime) {
-      const latestMinutes = this.timeToMinutes(latestTime);
+      const latestMinutes = timeToMinutes(latestTime);
       effectiveEnd = Math.min(effectiveEnd, latestMinutes);
     }
 
     while (currentTime + durationMinutes <= effectiveEnd) {
-      const timeStr = this.minutesToTime(currentTime);
+      const timeStr = minutesToTime(currentTime);
 
       // Check if this time conflicts with break times
       const hasConflict = breakTimes.some((bt) => {
-        const breakStart = this.timeToMinutes(bt.startTime);
-        const breakEnd = this.timeToMinutes(bt.endTime);
+        const breakStart = timeToMinutes(bt.startTime);
+        const breakEnd = timeToMinutes(bt.endTime);
         return (
           currentTime < breakEnd && currentTime + durationMinutes > breakStart
         );
@@ -318,7 +329,7 @@ export class SuggestionsService {
       }
 
       // Score based on time of day
-      const timeMinutes = this.timeToMinutes(slot.time);
+      const timeMinutes = timeToMinutes(slot.time);
 
       // Morning preference (8:00 - 11:00)
       if (timeMinutes >= 480 && timeMinutes < 660) {
@@ -391,38 +402,5 @@ export class SuggestionsService {
     }
 
     return scoredSlots;
-  }
-
-  /**
-   * Get day of week from date
-   */
-  private getDayOfWeek(date: Date): DayOfWeek {
-    const days: DayOfWeek[] = [
-      DayOfWeek.SUNDAY,
-      DayOfWeek.MONDAY,
-      DayOfWeek.TUESDAY,
-      DayOfWeek.WEDNESDAY,
-      DayOfWeek.THURSDAY,
-      DayOfWeek.FRIDAY,
-      DayOfWeek.SATURDAY,
-    ];
-    return days[date.getDay()];
-  }
-
-  /**
-   * Convert time string (HH:mm) to minutes
-   */
-  private timeToMinutes(time: string): number {
-    const [hours, minutes] = time.split(':').map(Number);
-    return hours * 60 + minutes;
-  }
-
-  /**
-   * Convert minutes to time string (HH:mm)
-   */
-  private minutesToTime(minutes: number): string {
-    const hours = Math.floor(minutes / 60);
-    const mins = minutes % 60;
-    return `${hours.toString().padStart(2, '0')}:${mins.toString().padStart(2, '0')}`;
   }
 }

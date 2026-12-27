@@ -1,27 +1,34 @@
-import { Test, TestingModule } from '@nestjs/testing';
-import { BillingService } from './billing.service';
-import { I_FINANCE_REPOSITORY } from '../database/interfaces/finance.repository.interface';
-import { I_BOOKING_REPOSITORY } from '../database/interfaces/booking.repository.interface';
-import { I_PROFILE_REPOSITORY } from '../database/interfaces/profile.repository.interface';
-import { I_CLINICAL_REPOSITORY } from '../database/interfaces/clinical.repository.interface';
-import { NotificationsService } from '../notifications/notifications.service';
-import { LabOrdersGateway } from '../lab-orders/lab-orders.gateway';
-import { QueueGateway } from '../queue/queue.gateway';
-import { QueueService } from '../queue/queue.service';
-import { SequenceService } from '../database/services/sequence.service';
-import { ApiException } from '../../common/exceptions/api.exception';
 import { HttpStatus } from '@nestjs/common';
-import { MessageCodes } from '../../common/constants/message-codes.const';
+import { Test, TestingModule } from '@nestjs/testing';
 import {
+  BookingStatus,
   InvoiceStatus,
   InvoiceType,
   PaymentMethod,
-  BookingStatus,
   VisitStep,
 } from '@prisma/client';
+import { MessageCodes } from 'src/common/constants/message-codes.const';
+import { ApiException } from 'src/common/exceptions/api.exception';
+import { I_BOOKING_ANALYTICS_REPOSITORY } from 'src/core/database/interfaces/booking-analytics.repository.interface';
+import { I_BOOKING_REPOSITORY } from 'src/core/database/interfaces/booking.repository.interface';
+import { I_CLINICAL_REPOSITORY } from 'src/core/database/interfaces/clinical.repository.interface';
+import { I_FINANCE_ANALYTICS_REPOSITORY } from 'src/core/database/interfaces/finance-analytics.repository.interface';
+import { I_FINANCE_REPOSITORY } from 'src/core/database/interfaces/finance.repository.interface';
+import { I_LAB_ORDER_REPOSITORY } from 'src/core/database/interfaces/lab-order.repository.interface';
+import { I_PROFILE_REPOSITORY } from 'src/core/database/interfaces/profile.repository.interface';
+import { I_VISIT_SERVICE_ORDER_REPOSITORY } from 'src/core/database/interfaces/visit-service-order.repository.interface';
+import { SequenceService } from 'src/core/database/sequence.service';
+import { LabOrdersGateway } from 'src/modules/lab-orders/lab-orders.gateway';
+import { NotificationsService } from 'src/modules/notifications/notifications.service';
+import { QueueGateway } from 'src/modules/queue/queue.gateway';
+import { QueueService } from 'src/modules/queue/queue.service';
+import { BillingService } from './billing.service';
+import { BillingWorkspaceService } from './services/billing-workspace.service';
+import { InvoiceExportService } from './services/invoice-export.service';
 
 describe('BillingService', () => {
   let service: BillingService;
+  let billingWorkspaceService: BillingWorkspaceService;
   let financeRepositoryMock: Record<string, jest.Mock>;
   let bookingRepositoryMock: Record<string, jest.Mock>;
   let profileRepositoryMock: Record<string, jest.Mock>;
@@ -120,12 +127,22 @@ describe('BillingService', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         BillingService,
+        BillingWorkspaceService,
+        InvoiceExportService,
         {
           provide: I_FINANCE_REPOSITORY,
           useValue: financeRepositoryMock,
         },
         {
+          provide: I_FINANCE_ANALYTICS_REPOSITORY,
+          useValue: financeRepositoryMock,
+        },
+        {
           provide: I_BOOKING_REPOSITORY,
+          useValue: bookingRepositoryMock,
+        },
+        {
+          provide: I_BOOKING_ANALYTICS_REPOSITORY,
           useValue: bookingRepositoryMock,
         },
         {
@@ -134,6 +151,14 @@ describe('BillingService', () => {
         },
         {
           provide: I_CLINICAL_REPOSITORY,
+          useValue: clinicalRepositoryMock,
+        },
+        {
+          provide: I_VISIT_SERVICE_ORDER_REPOSITORY,
+          useValue: clinicalRepositoryMock,
+        },
+        {
+          provide: I_LAB_ORDER_REPOSITORY,
           useValue: clinicalRepositoryMock,
         },
         {
@@ -160,6 +185,7 @@ describe('BillingService', () => {
     }).compile();
 
     service = module.get<BillingService>(BillingService);
+    billingWorkspaceService = module.get(BillingWorkspaceService);
   });
 
   it('should be defined', () => {
@@ -566,7 +592,7 @@ describe('BillingService', () => {
         mockBookings,
       );
 
-      const result = await service.getWorkspaceQueue({});
+      const result = await billingWorkspaceService.getWorkspaceQueue({});
 
       expect(result.length).toBe(1);
       expect(result[0].currentStepCode).toBe('B8');
@@ -586,7 +612,7 @@ describe('BillingService', () => {
         ],
       );
 
-      const result = await service.getWorkspaceKpis();
+      const result = await billingWorkspaceService.getWorkspaceKpis();
 
       expect(result.totalRevenue).toBe(200000);
       expect(result.totalInvoicesValue).toBe(250000);

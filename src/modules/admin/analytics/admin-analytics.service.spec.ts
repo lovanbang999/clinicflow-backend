@@ -1,10 +1,12 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { AdminAnalyticsService } from './admin-analytics.service';
-import { I_BOOKING_REPOSITORY } from 'src/modules/database/interfaces/booking.repository.interface';
-import { I_FINANCE_REPOSITORY } from 'src/modules/database/interfaces/finance.repository.interface';
-import { I_PROFILE_REPOSITORY } from 'src/modules/database/interfaces/profile.repository.interface';
-import { I_USER_REPOSITORY } from 'src/modules/database/interfaces/user.repository.interface';
 import { BookingStatus } from '@prisma/client';
+import { I_BOOKING_ANALYTICS_REPOSITORY } from 'src/core/database/interfaces/booking-analytics.repository.interface';
+import { I_BOOKING_REPOSITORY } from 'src/core/database/interfaces/booking.repository.interface';
+import { I_FINANCE_ANALYTICS_REPOSITORY } from 'src/core/database/interfaces/finance-analytics.repository.interface';
+import { I_FINANCE_REPOSITORY } from 'src/core/database/interfaces/finance.repository.interface';
+import { I_PROFILE_REPOSITORY } from 'src/core/database/interfaces/profile.repository.interface';
+import { I_USER_REPOSITORY } from 'src/core/database/interfaces/user.repository.interface';
+import { AdminAnalyticsService } from './admin-analytics.service';
 
 describe('AdminAnalyticsService', () => {
   let service: AdminAnalyticsService;
@@ -37,7 +39,15 @@ describe('AdminAnalyticsService', () => {
       providers: [
         AdminAnalyticsService,
         { provide: I_BOOKING_REPOSITORY, useValue: bookingRepositoryMock },
+        {
+          provide: I_BOOKING_ANALYTICS_REPOSITORY,
+          useValue: bookingRepositoryMock,
+        },
         { provide: I_FINANCE_REPOSITORY, useValue: financeRepositoryMock },
+        {
+          provide: I_FINANCE_ANALYTICS_REPOSITORY,
+          useValue: financeRepositoryMock,
+        },
         { provide: I_PROFILE_REPOSITORY, useValue: profileRepositoryMock },
         { provide: I_USER_REPOSITORY, useValue: userRepositoryMock },
       ],

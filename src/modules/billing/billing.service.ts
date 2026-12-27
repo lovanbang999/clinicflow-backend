@@ -1,54 +1,59 @@
 import {
-  Injectable,
-  HttpStatus,
   forwardRef,
+  HttpStatus,
   Inject,
+  Injectable,
   Logger,
 } from '@nestjs/common';
-import { ApiException } from '../../common/exceptions/api.exception';
-import { MessageCodes } from '../../common/constants/message-codes.const';
+import { MessageCodes } from 'src/common/constants/message-codes.const';
+import { ApiException } from 'src/common/exceptions/api.exception';
 import {
-  CreateInvoiceDto,
-  AddInvoiceItemDto,
-  ConfirmPaymentDto,
-} from './dto/billing.dto';
+  I_BOOKING_REPOSITORY,
+  IBookingRepository,
+} from 'src/core/database/interfaces/booking.repository.interface';
 import {
-  IFinanceRepository,
+  I_CLINICAL_REPOSITORY,
+  IClinicalRepository,
+} from 'src/core/database/interfaces/clinical.repository.interface';
+import {
   I_FINANCE_REPOSITORY,
-  InvoiceDetailResult,
-  InvoiceWithBooking,
+  IFinanceRepository,
+  InvoiceDetailForFinalizeResult,
   InvoiceDetailForPaymentResult,
   InvoiceDetailPostPaymentResult,
-  InvoiceDetailForFinalizeResult,
-} from '../database/interfaces/finance.repository.interface';
+  InvoiceDetailResult,
+  InvoiceWithBooking,
+} from 'src/core/database/interfaces/finance.repository.interface';
 import {
-  IBookingRepository,
-  I_BOOKING_REPOSITORY,
-} from '../database/interfaces/booking.repository.interface';
-import {
-  IProfileRepository,
   I_PROFILE_REPOSITORY,
-} from '../database/interfaces/profile.repository.interface';
+  IProfileRepository,
+} from 'src/core/database/interfaces/profile.repository.interface';
 import {
-  IClinicalRepository,
-  I_CLINICAL_REPOSITORY,
-} from '../database/interfaces/clinical.repository.interface';
+  AddInvoiceItemDto,
+  ConfirmPaymentDto,
+  CreateInvoiceDto,
+} from './dto/billing.dto';
 
-import {
-  InvoiceStatus,
-  InvoiceType,
-  BookingStatus,
-  VisitStep,
-  BookingPriority,
-  User,
-  Invoice,
-} from '@prisma/client';
-import { NotificationsService } from '../notifications/notifications.service';
-import { LabOrdersGateway } from '../lab-orders/lab-orders.gateway';
-import { QueueGateway } from '../queue/queue.gateway';
+import { Invoice, InvoiceStatus, InvoiceType, VisitStep } from '@prisma/client';
 import { format } from 'date-fns';
-import { QueueService } from '../queue/queue.service';
-import { SequenceService } from '../database/services/sequence.service';
+import { formatSequenceCode } from 'src/common/utils/code.util';
+import { sumBy } from 'src/common/utils/collection.util';
+import { getClinicTodayUtc } from 'src/common/utils/date.util';
+import { getSkip } from 'src/common/utils/pagination.util';
+import { buildFrontendUrl } from 'src/config/frontend.config';
+import {
+  I_LAB_ORDER_REPOSITORY,
+  ILabOrderRepository,
+} from 'src/core/database/interfaces/lab-order.repository.interface';
+import {
+  I_VISIT_SERVICE_ORDER_REPOSITORY,
+  IVisitServiceOrderRepository,
+} from 'src/core/database/interfaces/visit-service-order.repository.interface';
+import { SequenceService } from 'src/core/database/sequence.service';
+import { LabOrdersGateway } from 'src/modules/lab-orders/lab-orders.gateway';
+import { NotificationsService } from 'src/modules/notifications/notifications.service';
+import { QueueGateway } from 'src/modules/queue/queue.gateway';
+import { QueueService } from 'src/modules/queue/queue.service';
 
 @Injectable()
 export class BillingService {
@@ -61,6 +66,10 @@ export class BillingService {
     private readonly profileRepository: IProfileRepository,
     @Inject(I_CLINICAL_REPOSITORY)
     private readonly clinicalRepository: IClinicalRepository,
+    @Inject(I_VISIT_SERVICE_ORDER_REPOSITORY)
+    private readonly visitServiceOrderRepository: IVisitServiceOrderRepository,
+    @Inject(I_LAB_ORDER_REPOSITORY)
+    private readonly labOrderRepository: ILabOrderRepository,
     private readonly notificationsService: NotificationsService,
     @Inject(forwardRef(() => LabOrdersGateway))
     private readonly labOrdersGateway: LabOrdersGateway,
@@ -168,15 +177,7 @@ export class BillingService {
 
     // Guard: PHARMACY invoice can only be created on the same day as the booking
     if (invoiceType === InvoiceType.PHARMACY) {
-      const VN_OFFSET_MS = 7 * 60 * 60 * 1000;
-      const nowVN = new Date(Date.now() + VN_OFFSET_MS);
-      const todayUTC = new Date(
-        Date.UTC(
-          nowVN.getUTCFullYear(),
-          nowVN.getUTCMonth(),
-          nowVN.getUTCDate(),
-        ),
-      );
+      const todayUTC = getClinicTodayUtc();
       // bookingDate is stored as UTC midnight of the Vietnam local date
       const bookingDayUTC = new Date(
         Date.UTC(
@@ -206,7 +207,7 @@ export class BillingService {
     const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
     const prefix = `INV-${dateStr}-`;
     const count = await this.sequenceService.generateNextSequence(prefix);
-    const invoiceNumber = `${prefix}${String(count).padStart(4, '0')}`;
+    const invoiceNumber = formatSequenceCode(prefix, count);
 
     const result = await this.financeRepository.createInvoiceTransaction({
       bookingId: dto.bookingId,
@@ -395,7 +396,7 @@ export class BillingService {
       page = 1,
       limit = 20,
     } = params;
-    const skip = (page - 1) * limit;
+    const skip = getSkip(page, limit);
 
     const { items, total }: { items: InvoiceWithBooking[]; total: number } =
       await this.financeRepository.findInvoicesPaginated({
@@ -417,150 +418,13 @@ export class BillingService {
     };
   }
 
-  async exportInvoicesToCsv(params: {
-    status?: InvoiceStatus;
-    invoiceType?: InvoiceType;
-    patientProfileId?: string;
-    startDate?: string;
-    endDate?: string;
-    search?: string;
-    currentUser?: User;
-  }) {
-    if (
-      params.currentUser &&
-      params.currentUser.role !== 'ADMIN' &&
-      params.currentUser.role !== 'RECEPTIONIST'
-    ) {
-      throw new ApiException(
-        MessageCodes.BOOKING_ACCESS_FORBIDDEN,
-        'Unauthorized access to financial records',
-        HttpStatus.FORBIDDEN,
-      );
-    }
-    const {
-      status,
-      patientProfileId,
-      invoiceType,
-      startDate,
-      endDate,
-      search,
-    } = params;
-
-    const invoices: InvoiceWithBooking[] =
-      await this.financeRepository.findInvoicesForExport({
-        status,
-        patientProfileId,
-        invoiceType,
-        startDate: startDate ? new Date(startDate) : undefined,
-        endDate: endDate ? new Date(endDate) : undefined,
-        search,
-      });
-
-    const escapeCsv = (
-      val:
-        | string
-        | number
-        | boolean
-        | Date
-        | null
-        | undefined
-        | { toString(): string },
-    ) => {
-      if (val === null || val === undefined) return '';
-      const str =
-        typeof val === 'object' && val !== null ? val.toString() : String(val);
-      if (
-        str.includes(',') ||
-        str.includes('"') ||
-        str.includes('\n') ||
-        str.includes('\r')
-      ) {
-        return `"${str.replace(/"/g, '""')}"`;
-      }
-      return str;
-    };
-
-    const translateInvoiceType = (type: InvoiceType) => {
-      switch (type) {
-        case InvoiceType.CONSULTATION:
-          return 'Khám bệnh/Tư vấn';
-        case InvoiceType.SERVICE:
-          return 'Dịch vụ/Xét nghiệm';
-        case InvoiceType.PHARMACY:
-          return 'Dược phẩm';
-        default:
-          return type;
-      }
-    };
-
-    const translateInvoiceStatus = (status: InvoiceStatus) => {
-      switch (status) {
-        case InvoiceStatus.DRAFT:
-          return 'Nháp';
-        case InvoiceStatus.OPEN:
-          return 'Chờ thanh toán';
-        case InvoiceStatus.ISSUED:
-          return 'Chờ thanh toán (Đã phát hành)';
-        case InvoiceStatus.PAID:
-          return 'Đã thanh toán';
-        case InvoiceStatus.CANCELLED:
-          return 'Đã hủy';
-        case InvoiceStatus.REFUNDED:
-          return 'Đã hoàn tiền';
-        default:
-          return status;
-      }
-    };
-
-    const headers = [
-      'Mã hóa đơn',
-      'Mã lịch hẹn',
-      'Tên bệnh nhân',
-      'Mã bệnh nhân',
-      'Loại hóa đơn',
-      'Tổng tiền (VND)',
-      'Đã thanh toán (VND)',
-      'Trạng thái',
-      'Ngày thanh toán',
-    ];
-
-    const rows = invoices.map((invoice) => {
-      const paidAmount =
-        invoice.status === 'PAID'
-          ? Number(invoice.totalAmount)
-          : invoice.payments.reduce((sum, p) => sum + Number(p.amountPaid), 0);
-
-      const paidAtStr = invoice.paidAt
-        ? format(new Date(invoice.paidAt), 'dd/MM/yyyy HH:mm')
-        : '';
-
-      return [
-        invoice.invoiceNumber,
-        invoice.booking?.bookingCode || '',
-        invoice.booking?.patientProfile?.fullName || '',
-        invoice.booking?.patientProfile?.patientCode || '',
-        translateInvoiceType(invoice.invoiceType),
-        Number(invoice.totalAmount),
-        paidAmount,
-        translateInvoiceStatus(invoice.status),
-        paidAtStr,
-      ].map(escapeCsv);
-    });
-
-    const csvContent = [
-      headers.join(','),
-      ...rows.map((row) => row.join(',')),
-    ].join('\n');
-    return csvContent;
-  }
-
   /**
    * Get PENDING lab orders of a booking that are not yet added to any invoice.
    * Used by receptionist to know if they need to create a LAB invoice.
    */
   async getPendingLabOrdersForBilling(bookingId: string) {
     const orders =
-      await this.clinicalRepository.findPendingLabOrdersForBilling(bookingId);
+      await this.labOrderRepository.findPendingLabOrdersForBilling(bookingId);
 
     return orders;
   }
@@ -759,17 +623,14 @@ export class BillingService {
     const patientPaid = dto.amountPaid - insuranceCovered;
 
     // Calculate total paid after this payment
-    const previouslyPaid = invoice.payments.reduce(
-      (sum, p) => sum + Number(p.amountPaid),
-      0,
-    );
+    const previouslyPaid = sumBy(invoice.payments, (p) => p.amountPaid);
     const newTotalPaid = previouslyPaid + dto.amountPaid;
     const invoiceTotal = Number(invoice.totalAmount);
     const shouldAutoFinalize = newTotalPaid >= invoiceTotal;
 
     const technicians = await this.bookingRepository.findTechnicians();
 
-    const { paidVsoIds, broadcastPayload } =
+    const { paidVsoIds, broadcastPayload, needsQueueAdd, finalized } =
       await this.financeRepository.addPaymentTransaction({
         invoiceId,
         input: dto,
@@ -789,15 +650,16 @@ export class BillingService {
         generateQueueNumber: async (prefix: string) => {
           return this.sequenceService.generateNextSequence(prefix);
         },
-        onQueueAdd: async () => {
-          if (invoice.booking?.serviceId && invoice.booking?.doctorId) {
-            await this.queueService.addToQueue(
-              invoice.bookingId,
-              confirmedByUserId,
-            );
-          }
-        },
       });
+
+    // Add consultation booking to queue AFTER payment transaction commits
+    if (
+      needsQueueAdd &&
+      invoice.booking?.serviceId &&
+      invoice.booking?.doctorId
+    ) {
+      await this.queueService.addToQueue(invoice.bookingId, confirmedByUserId);
+    }
 
     // Broadcast WebSocket event AFTER transaction successfully commits
     if (broadcastPayload) {
@@ -807,7 +669,9 @@ export class BillingService {
     // Broadcast queue updates to each specialist doctor who has a PAID VSO
     if (paidVsoIds.length > 0) {
       const uniqueDoctorIds =
-        await this.clinicalRepository.findPaidVsoPerformers(paidVsoIds);
+        await this.visitServiceOrderRepository.findPaidVsoPerformers(
+          paidVsoIds,
+        );
 
       for (const docId of uniqueDoctorIds) {
         this.queueGateway.broadcastQueueUpdate(docId, 'CHECK_IN', {
@@ -821,7 +685,10 @@ export class BillingService {
       await this.financeRepository.findInvoiceDetailPostPayment(invoiceId);
 
     // Send invoice email if finalized
-    if (shouldAutoFinalize && updated?.booking?.patientProfile?.user?.email) {
+    if (
+      (finalized ?? shouldAutoFinalize) &&
+      updated?.booking?.patientProfile?.user?.email
+    ) {
       this.notificationsService
         .sendInvoiceEmail({
           patientId: updated.booking.patientProfile.userId ?? undefined,
@@ -831,7 +698,7 @@ export class BillingService {
           invoiceDate: format(updated.createdAt, 'dd/MM/yyyy'),
           invoiceType: updated.invoiceType,
           totalAmount: this.formatVNCurrency(Number(updated.totalAmount)),
-          invoiceUrl: `${process.env.FRONTEND_URL}/patient/billing/${updated.id}`,
+          invoiceUrl: buildFrontendUrl(`/patient/billing/${updated.id}`),
         })
         .catch((err) =>
           this.logger.error(
@@ -871,14 +738,8 @@ export class BillingService {
     }
 
     // Calculate sum of all payments
-    const totalInsurance = invoice.payments.reduce(
-      (sum, p) => sum + Number(p.insuranceCovered),
-      0,
-    );
-    const totalPatient = invoice.payments.reduce(
-      (sum, p) => sum + Number(p.patientPaid),
-      0,
-    );
+    const totalInsurance = sumBy(invoice.payments, (p) => p.insuranceCovered);
+    const totalPatient = sumBy(invoice.payments, (p) => p.patientPaid);
 
     const updatedInvoice: InvoiceDetailPostPaymentResult =
       await this.financeRepository.finalizeInvoiceStatus(
@@ -900,7 +761,7 @@ export class BillingService {
           totalAmount: this.formatVNCurrency(
             Number(updatedInvoice.totalAmount),
           ),
-          invoiceUrl: `${process.env.FRONTEND_URL}/patient/billing/${updatedInvoice.id}`,
+          invoiceUrl: buildFrontendUrl(`/patient/billing/${updatedInvoice.id}`),
         })
         .catch((err) =>
           this.logger.error(
@@ -961,133 +822,4 @@ export class BillingService {
   }
 
   // Workspace Endpoints
-
-  async getWorkspaceQueue(params: { search?: string }) {
-    const VN_OFFSET_MS = 7 * 60 * 60 * 1000; // UTC+7
-    const now = new Date();
-    const nowVN = new Date(now.getTime() + VN_OFFSET_MS);
-    const todayStart = new Date(
-      Date.UTC(nowVN.getUTCFullYear(), nowVN.getUTCMonth(), nowVN.getUTCDate()),
-    );
-    const tomorrowStart = new Date(todayStart.getTime() + 86400_000);
-    const thirtyDaysAgo = new Date(todayStart.getTime() - 30 * 86400_000);
-
-    const bookings = await this.bookingRepository.findWorkspaceQueueBookings({
-      todayStart,
-      tomorrowStart,
-      thirtyDaysAgo,
-      search: params.search,
-    });
-
-    const queueItems = bookings.map((booking) => {
-      const invoices = booking.invoices || [];
-      const totalAmount = invoices.reduce(
-        (sum, inv) => sum + Number(inv.totalAmount),
-        0,
-      );
-      const paidAmount = invoices
-        .filter((inv) => inv.status === InvoiceStatus.PAID)
-        .reduce((sum, inv) => sum + Number(inv.totalAmount), 0);
-      const pendingAmount = totalAmount - paidAmount;
-
-      // Logic to determine workflow step (B1, B3, B8)
-      let currentStepCode = 'B1';
-      const visitStep = booking.medicalRecord?.visitStep;
-
-      const isConsultationPaid = invoices
-        .filter((i) => i.invoiceType === InvoiceType.CONSULTATION)
-        .every((i) => i.status === InvoiceStatus.PAID);
-
-      if (booking.status === BookingStatus.COMPLETED) {
-        currentStepCode = 'B8';
-      } else if (
-        visitStep === VisitStep.SERVICES_ORDERED ||
-        booking.status === BookingStatus.AWAITING_RESULTS ||
-        visitStep === VisitStep.AWAITING_RESULTS ||
-        visitStep === VisitStep.RESULTS_READY
-      ) {
-        currentStepCode = 'B3';
-      } else if (
-        booking.status === BookingStatus.CHECKED_IN ||
-        booking.status === BookingStatus.IN_PROGRESS ||
-        visitStep === VisitStep.SYMPTOMS_TAKEN
-      ) {
-        // Already in progress but might still need B1 if not paid
-        currentStepCode = !isConsultationPaid ? 'B1' : 'B3';
-      } else if (
-        booking.status === BookingStatus.QUEUED &&
-        !isConsultationPaid
-      ) {
-        currentStepCode = 'B1';
-      }
-
-      return {
-        bookingId: booking.id,
-        patientName: booking.patientProfile.fullName,
-        patientCode: booking.patientProfile.patientCode,
-        doctorName: booking.doctor?.fullName || 'N/A',
-        patientGender: booking.patientProfile.gender,
-        patientDob: booking.patientProfile.dateOfBirth,
-        bookingCode: booking.bookingCode,
-        totalAmount,
-        paidAmount,
-        pendingAmount,
-        status: booking.status,
-        visitStep: visitStep,
-        currentStepCode,
-        isUrgent: booking.priority === BookingPriority.URGENT,
-        createdAt: booking.createdAt,
-        invoiceTypes: invoices.map((i) => i.invoiceType),
-      };
-    });
-
-    return queueItems;
-  }
-
-  async getWorkspaceKpis() {
-    const VN_OFFSET_MS = 7 * 60 * 60 * 1000;
-    const nowVN = new Date(Date.now() + VN_OFFSET_MS);
-    const today = new Date(
-      Date.UTC(nowVN.getUTCFullYear(), nowVN.getUTCMonth(), nowVN.getUTCDate()),
-    );
-    const tomorrow = new Date(today.getTime() + 86400_000);
-
-    const invoices = await this.financeRepository.findInvoicesInDateRange(
-      today,
-      tomorrow,
-    );
-
-    // We also need to count bookings that have pending invoices
-    const bookingsWithInvoices =
-      await this.bookingRepository.findBookingsWithInvoicesInDateRange(
-        today,
-        tomorrow,
-      );
-
-    const awaitingPaymentCount = bookingsWithInvoices.filter((b) =>
-      b.invoices.some((inv) => inv.status !== InvoiceStatus.PAID),
-    ).length;
-
-    const completedPaymentCount = bookingsWithInvoices.filter(
-      (b) =>
-        b.invoices.length > 0 &&
-        b.invoices.every((inv) => inv.status === InvoiceStatus.PAID),
-    ).length;
-
-    const totalRevenue = invoices
-      .filter((inv) => inv.status === InvoiceStatus.PAID)
-      .reduce((sum, inv) => sum + Number(inv.totalAmount), 0);
-
-    const totalInvoicesValue = invoices.reduce(
-      (sum, inv) => sum + Number(inv.totalAmount),
-      0,
-    );
-
-    return {
-      awaitingPaymentCount,
-      completedPaymentCount,
-      totalRevenue,
-      totalInvoicesValue,
-    };
-  }
 }

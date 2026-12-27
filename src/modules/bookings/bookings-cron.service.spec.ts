@@ -3,9 +3,9 @@ import { BookingsCronService } from './bookings-cron.service';
 import {
   I_BOOKING_REPOSITORY,
   IBookingRepository,
-} from '../database/interfaces/booking.repository.interface';
+} from 'src/core/database/interfaces/booking.repository.interface';
 import { BookingsService } from './bookings.service';
-import { QueueService } from '../queue/queue.service';
+import { QueueService } from 'src/modules/queue/queue.service';
 
 type MockBookingRepo = Partial<Record<keyof IBookingRepository, jest.Mock>>;
 

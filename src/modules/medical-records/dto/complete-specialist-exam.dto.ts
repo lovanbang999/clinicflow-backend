@@ -6,7 +6,7 @@ import {
   IsOptional,
   IsString,
 } from 'class-validator';
-import { SpecialistFindings } from '../../visit-service-orders/types/specialist-findings.types';
+import { SpecialistFindings } from 'src/modules/visit-service-orders/types/specialist-findings.types';
 
 export class CompleteSpecialistExamDto {
   @ApiProperty({ description: 'Result of specialist exam (Eye, Dental, ...)' })

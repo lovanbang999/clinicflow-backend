@@ -1,21 +1,28 @@
+import { Inject, Injectable } from '@nestjs/common';
 import { UserRole } from '@prisma/client';
-import { Injectable, Inject } from '@nestjs/common';
+import { MessageCodes } from 'src/common/constants/message-codes.const';
+import { ApiException } from 'src/common/exceptions/api.exception';
 import {
-  IUserRepository,
+  I_STAFF_REPOSITORY,
+  IStaffRepository,
+} from 'src/core/database/interfaces/staff.repository.interface';
+import {
   I_USER_REPOSITORY,
-} from '../../database/interfaces/user.repository.interface';
-import { UsersService } from '../../users/users.service';
-import { ApiException } from '../../../common/exceptions/api.exception';
-import { MessageCodes } from '../../../common/constants/message-codes.const';
-import { FilterDoctorDto } from './dto/filter-doctor.dto';
+  IUserRepository,
+} from 'src/core/database/interfaces/user.repository.interface';
+import { UsersService } from 'src/modules/users/users.service';
+import { AdminSuspendUserDto } from '../users/dto/admin-suspend-user.dto';
 import { AdminCreateDoctorDto } from './dto/admin-create-doctor.dto';
 import { AdminUpdateDoctorProfileDto } from './dto/admin-update-doctor-profile.dto';
-import { AdminSuspendUserDto } from '../users/dto/admin-suspend-user.dto';
+import { FilterDoctorDto } from './dto/filter-doctor.dto';
+import { buildPagination } from 'src/common/utils/pagination.util';
 
 @Injectable()
 export class AdminDoctorsService {
   constructor(
     @Inject(I_USER_REPOSITORY) private readonly userRepository: IUserRepository,
+    @Inject(I_STAFF_REPOSITORY)
+    private readonly staffRepository: IStaffRepository,
     private readonly usersService: UsersService,
   ) {}
 
@@ -24,7 +31,7 @@ export class AdminDoctorsService {
     const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
 
     const stats =
-      await this.userRepository.getDoctorDashboardStats(startOfMonth);
+      await this.staffRepository.getDoctorDashboardStats(startOfMonth);
 
     return {
       totalDoctors: stats.totalDoctors,
@@ -43,7 +50,7 @@ export class AdminDoctorsService {
   async findAllDoctors(filterDto: FilterDoctorDto) {
     const { specialty, isActive, search, page = 1, limit = 10 } = filterDto;
 
-    const [doctors, total] = await this.userRepository.findAdminDoctorsPage(
+    const [doctors, total] = await this.staffRepository.findAdminDoctorsPage(
       { specialty, isActive, search },
       page,
       limit,
@@ -51,12 +58,7 @@ export class AdminDoctorsService {
 
     return {
       doctors,
-      pagination: {
-        total,
-        page,
-        limit,
-        totalPages: Math.ceil(total / limit),
-      },
+      pagination: buildPagination(total, page, limit),
     };
   }
 
@@ -65,7 +67,7 @@ export class AdminDoctorsService {
    * Full detail of a single doctor including bookings stats.
    */
   async findOneDoctor(id: string) {
-    const doctor = await this.userRepository.findAdminDoctorDetailById(id);
+    const doctor = await this.staffRepository.findAdminDoctorDetailById(id);
 
     if (!doctor) {
       throw new ApiException(
@@ -86,7 +88,7 @@ export class AdminDoctorsService {
    */
   async updateDoctorProfile(id: string, dto: AdminUpdateDoctorProfileDto) {
     // Verify the user exists and is a DOCTOR
-    const user = await this.userRepository.findDoctorById(id);
+    const user = await this.staffRepository.findDoctorById(id);
 
     if (!user) {
       throw new ApiException(
@@ -97,14 +99,14 @@ export class AdminDoctorsService {
       );
     }
 
-    const profile = await this.userRepository.upsertDoctorProfileByUserId(
+    const profile = await this.staffRepository.upsertDoctorProfileByUserId(
       id,
       dto,
     );
 
     // If serviceIds is provided, sync DoctorService relations
     if (dto.serviceIds !== undefined) {
-      await this.userRepository.syncDoctorServices(profile.id, dto.serviceIds);
+      await this.staffRepository.syncDoctorServices(profile.id, dto.serviceIds);
     }
 
     return profile;
@@ -115,7 +117,7 @@ export class AdminDoctorsService {
    * Suspend (isActive=false) or reinstate (isActive=true) a doctor account.
    */
   async toggleDoctorActive(id: string, dto: AdminSuspendUserDto) {
-    const doctor = await this.userRepository.findDoctorById(id);
+    const doctor = await this.staffRepository.findDoctorById(id);
 
     if (!doctor) {
       throw new ApiException(

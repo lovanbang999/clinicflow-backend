@@ -5,31 +5,45 @@ import {
   Logger,
 } from '@nestjs/common';
 import { extname } from 'path';
-import { promises as fs } from 'fs';
 import * as streamifier from 'streamifier';
 import { v2 as CloudinaryType } from 'cloudinary';
-import { CLOUDINARY } from 'src/providers/cloudinary.provider';
+import { CLOUDINARY } from 'src/core/storage/cloudinary.provider';
 
 type UploadResult = {
   url: string; // secure URL of the uploaded image
   publicId: string; // Cloudinary public ID of the uploaded image
 };
 
+type UploadValidationConfig = {
+  allowedExtensions: readonly string[];
+  allowedMimeTypes: readonly string[];
+  maxFileSize: number;
+  maxSizeLabel: string;
+};
+
+const IMAGE_UPLOAD_CONFIG: UploadValidationConfig = {
+  allowedExtensions: ['.png', '.jpg', '.jpeg', '.webp'],
+  allowedMimeTypes: ['image/png', 'image/jpeg', 'image/jpg', 'image/webp'],
+  maxFileSize: 5 * 1024 * 1024,
+  maxSizeLabel: '5MB',
+};
+
+const LAB_RESULT_UPLOAD_CONFIG: UploadValidationConfig = {
+  allowedExtensions: ['.png', '.jpg', '.jpeg', '.webp', '.pdf', '.docx'],
+  allowedMimeTypes: [
+    'image/png',
+    'image/jpeg',
+    'image/jpg',
+    'image/webp',
+    'application/pdf',
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  ],
+  maxFileSize: 10 * 1024 * 1024,
+  maxSizeLabel: '10MB',
+};
+
 @Injectable()
 export class UploadService {
-  private readonly iconUploadDir = './uploads/icons';
-  private readonly avatarUploadDir = './uploads/avatars';
-  private readonly allowedExtensions = [
-    '.png',
-    '.jpg',
-    '.jpeg',
-    '.svg',
-    '.webp',
-    '.pdf',
-    '.docx',
-  ];
-  private readonly maxFileSize = 5 * 1024 * 1024; // 5MB limit as per checklist
-
   constructor(
     @Inject(CLOUDINARY) private readonly cloudinary: typeof CloudinaryType,
   ) {}
@@ -39,42 +53,24 @@ export class UploadService {
   async uploadIcon(
     file: Express.Multer.File | undefined,
   ): Promise<UploadResult> {
-    // Validate file
-    this.validateFile(file);
+    this.validateFile(file, IMAGE_UPLOAD_CONFIG);
 
-    // Type guard ensures file is defined after validation
     if (!file) {
       throw new BadRequestException('No file provided');
     }
 
-    // Put icons in a folder (helps management in Cloudinary dashboard)
     return this.uploadBufferToCloudinary(file, 'smart-clinic/icons');
   }
 
   async deleteIcon(publicId: string | null | undefined): Promise<void> {
-    if (!publicId) return;
-
-    try {
-      await this.cloudinary.uploader.destroy(publicId, {
-        // for images, resource_type defaults to 'image'
-        invalidate: true, // invalidates CDN caches
-      });
-    } catch (e) {
-      // ignore if already deleted / not found
-      this.logger.warn(
-        `Cloudinary delete failed for publicId: ${publicId}`,
-        e instanceof Error ? e.message : String(e),
-      );
-    }
+    return this.deleteFromCloudinary(publicId);
   }
 
   async uploadAvatar(
     file: Express.Multer.File | undefined,
   ): Promise<UploadResult> {
-    // Validate file
-    this.validateFile(file);
+    this.validateFile(file, IMAGE_UPLOAD_CONFIG);
 
-    // Type guard ensures file is defined after validation
     if (!file) {
       throw new BadRequestException('No file provided');
     }
@@ -85,10 +81,9 @@ export class UploadService {
   async uploadLabResult(
     file: Express.Multer.File | undefined,
   ): Promise<UploadResult> {
-    this.validateFile(file);
+    this.validateFile(file, LAB_RESULT_UPLOAD_CONFIG);
     if (!file) throw new BadRequestException('No file provided');
 
-    // For pdf or docx, use resource_type 'auto' or 'raw'
     return this.uploadBufferToCloudinary(
       file,
       'smart-clinic/lab-results',
@@ -99,15 +94,20 @@ export class UploadService {
   }
 
   async deleteAvatar(publicId: string | null | undefined): Promise<void> {
+    return this.deleteFromCloudinary(publicId);
+  }
+
+  // --- HELPER METHODS ---
+  private async deleteFromCloudinary(
+    publicId: string | null | undefined,
+  ): Promise<void> {
     if (!publicId) return;
 
     try {
       await this.cloudinary.uploader.destroy(publicId, {
-        // for images, resource_type defaults to 'image'
-        invalidate: true, // invalidates CDN caches
+        invalidate: true,
       });
     } catch (e) {
-      // ignore if already deleted / not found
       this.logger.warn(
         `Cloudinary delete failed for publicId: ${publicId}`,
         e instanceof Error ? e.message : String(e),
@@ -115,7 +115,6 @@ export class UploadService {
     }
   }
 
-  // --- HELPER METHODS ---
   private async uploadBufferToCloudinary(
     file: Express.Multer.File,
     folder: string,
@@ -154,53 +153,35 @@ export class UploadService {
     });
   }
 
-  private validateFile(file: Express.Multer.File | undefined): void {
+  private validateFile(
+    file: Express.Multer.File | undefined,
+    config: UploadValidationConfig,
+  ): void {
     if (!file) {
       throw new BadRequestException('No file provided');
     }
 
-    // Sanitize filename
     if (file.originalname) {
-      // Keep only alphanumeric, dots, hyphens and underscores
       file.originalname = file.originalname
         .trim()
         .replace(/[^a-zA-Z0-9.\-_]/g, '_');
     }
 
-    // Check file size
-    if (file.size > this.maxFileSize) {
-      throw new BadRequestException('File size exceeds 5MB limit');
-    }
-
-    // Check file extension
-    const ext = extname(file.originalname).toLowerCase();
-    if (!this.allowedExtensions.includes(ext)) {
+    if (file.size > config.maxFileSize) {
       throw new BadRequestException(
-        `Invalid file type. Allowed types: ${this.allowedExtensions.join(', ')}`,
+        `File size exceeds ${config.maxSizeLabel} limit`,
       );
     }
 
-    // Check MIME type
-    const validMimeTypes = [
-      'image/png',
-      'image/jpeg',
-      'image/jpg',
-      'image/svg+xml',
-      'image/webp',
-      'application/pdf',
-      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-    ];
-    if (!validMimeTypes.includes(file.mimetype)) {
-      throw new BadRequestException('Invalid file MIME type');
+    const ext = extname(file.originalname).toLowerCase();
+    if (!config.allowedExtensions.includes(ext)) {
+      throw new BadRequestException(
+        `Invalid file type. Allowed types: ${config.allowedExtensions.join(', ')}`,
+      );
     }
-  }
 
-  private async ensureUploadDir(uploadDir: string): Promise<void> {
-    try {
-      await fs.access(uploadDir);
-    } catch {
-      // Directory doesn't exist, create it
-      await fs.mkdir(uploadDir, { recursive: true });
+    if (!config.allowedMimeTypes.includes(file.mimetype)) {
+      throw new BadRequestException('Invalid file MIME type');
     }
   }
 }

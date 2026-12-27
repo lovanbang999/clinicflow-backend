@@ -1,28 +1,35 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Subscriber } from 'rxjs';
-import { GEMINI_SYSTEM_PROMPT } from './ai.provider';
 import {
   OpenAiMessage,
   OpenAiToolCall,
   ToolExecutorFn,
   CloudflareTool,
   convertToCloudflareTools,
-  handleToolCalls,
+  FallbackHistoryMessage,
+  buildFallbackMessages,
+  runFallbackConversation,
 } from './ai-fallback.utils';
+import { ConfigService } from '@nestjs/config';
+
+type CloudflareResponse = {
+  result?: { response?: string; tool_calls?: OpenAiToolCall[] };
+};
 
 @Injectable()
 export class CloudflareAdapter {
   private readonly logger = new Logger(CloudflareAdapter.name);
-  private readonly accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
-  private readonly apiToken = process.env.CLOUDFLARE_API_TOKEN;
+  private readonly accountId?: string;
+  private readonly apiToken?: string;
   private readonly model = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
 
+  constructor(configService: ConfigService) {
+    this.accountId = configService.get<string>('CLOUDFLARE_ACCOUNT_ID');
+    this.apiToken = configService.get<string>('CLOUDFLARE_API_TOKEN');
+  }
+
   async processFallbackChat(
-    historyMessages: Array<{
-      role?: string;
-      parts?: Array<{ text?: string }>;
-      content?: string;
-    }>,
+    historyMessages: FallbackHistoryMessage[],
     userMessage: string,
     subscriber: Subscriber<unknown>,
     executeTool?: ToolExecutorFn,
@@ -43,75 +50,23 @@ export class CloudflareAdapter {
     try {
       this.logger.log('Fallback to Cloudflare AI...');
 
-      const messages: OpenAiMessage[] = [
-        { role: 'system', content: GEMINI_SYSTEM_PROMPT },
-      ];
-
-      for (const msg of historyMessages) {
-        messages.push({
-          role: msg.role === 'model' ? 'assistant' : 'user',
-          content: msg.parts?.[0]?.text ?? msg.content ?? '',
-        });
-      }
-      messages.push({ role: 'user', content: userMessage });
-
+      const messages = buildFallbackMessages(historyMessages, userMessage);
       const tools = executeTool ? convertToCloudflareTools() : undefined;
-      const MAX_TOOL_TURNS = 6;
 
-      for (let turn = 0; turn < MAX_TOOL_TURNS; turn++) {
-        let data: {
-          result?: { response?: string; tool_calls?: OpenAiToolCall[] };
-        };
-        try {
-          data = await this.callCloudflare(messages, tools);
-        } catch (err) {
-          const msg = err instanceof Error ? err.message : String(err);
-          if (msg.includes('400') && tools && tools.length > 0) {
-            this.logger.warn(
-              'Cloudflare 400 with tools — retrying without tools',
-            );
-            data = await this.callCloudflare(messages, undefined);
-          } else {
-            throw err;
-          }
-        }
-
-        const toolCalls = data.result?.tool_calls;
-        const text = data.result?.response ?? '';
-
-        if (toolCalls && toolCalls.length > 0 && executeTool) {
-          messages.push({
-            role: 'assistant',
-            content: null,
-            tool_calls: toolCalls,
-          });
-
-          await handleToolCalls(
-            toolCalls,
-            executeTool,
-            patientId ?? '',
-            userId,
-            messages,
-          );
-        } else {
-          subscriber.next({
-            data: {
-              text:
-                text ||
-                'Xin lỗi, hiện tại tôi không thể xử lý yêu cầu, vui lòng liên hệ lễ tân.',
-            },
-          });
-          subscriber.complete();
-          return;
-        }
-      }
-
-      subscriber.next({
-        data: {
-          text: 'Xin lỗi, tôi không thể xử lý yêu cầu này. Vui lòng liên hệ lễ tân hoặc thử lại.',
+      await runFallbackConversation({
+        messages,
+        subscriber,
+        executeTool,
+        patientId,
+        userId,
+        ask: async () => {
+          const { result } = await this.askWithToolFallback(messages, tools);
+          return {
+            text: result?.response ?? '',
+            toolCalls: result?.tool_calls,
+          };
         },
       });
-      subscriber.complete();
     } catch (error) {
       this.logger.error('Cloudflare fallback failed:', error);
       subscriber.next({
@@ -123,12 +78,26 @@ export class CloudflareAdapter {
     }
   }
 
+  /** Some requests are rejected with a 400 when tools are attached; retry without them. */
+  private async askWithToolFallback(
+    messages: OpenAiMessage[],
+    tools?: CloudflareTool[],
+  ): Promise<CloudflareResponse> {
+    try {
+      return await this.callCloudflare(messages, tools);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (!msg.includes('400') || !tools?.length) throw err;
+
+      this.logger.warn('Cloudflare 400 with tools — retrying without tools');
+      return this.callCloudflare(messages, undefined);
+    }
+  }
+
   private async callCloudflare(
     messages: OpenAiMessage[],
     tools?: CloudflareTool[],
-  ): Promise<{
-    result?: { response?: string; tool_calls?: OpenAiToolCall[] };
-  }> {
+  ): Promise<CloudflareResponse> {
     const body: Record<string, unknown> = { messages };
     if (tools && tools.length > 0) {
       body.tools = tools;
@@ -150,8 +119,6 @@ export class CloudflareAdapter {
       throw new Error(`Cloudflare API error: ${response.status}`);
     }
 
-    return response.json() as Promise<{
-      result?: { response?: string; tool_calls?: OpenAiToolCall[] };
-    }>;
+    return response.json() as Promise<CloudflareResponse>;
   }
 }

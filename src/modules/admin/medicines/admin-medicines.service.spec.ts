@@ -1,8 +1,8 @@
-import { Test, TestingModule } from '@nestjs/testing';
-import { AdminMedicinesService } from './admin-medicines.service';
-import { I_CLINICAL_REPOSITORY } from '../../database/interfaces/clinical.repository.interface';
-import { ApiException } from '../../../common/exceptions/api.exception';
 import { BadRequestException } from '@nestjs/common';
+import { Test, TestingModule } from '@nestjs/testing';
+import { ApiException } from 'src/common/exceptions/api.exception';
+import { I_MEDICINE_REPOSITORY } from 'src/core/database/interfaces/medicine.repository.interface';
+import { AdminMedicinesService } from './admin-medicines.service';
 
 describe('AdminMedicinesService', () => {
   let service: AdminMedicinesService;
@@ -21,7 +21,7 @@ describe('AdminMedicinesService', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         AdminMedicinesService,
-        { provide: I_CLINICAL_REPOSITORY, useValue: clinicalRepositoryMock },
+        { provide: I_MEDICINE_REPOSITORY, useValue: clinicalRepositoryMock },
       ],
     }).compile();
 
