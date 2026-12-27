@@ -1,9 +1,9 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { AdminRoomsService } from './admin-rooms.service';
-import { I_CATALOG_REPOSITORY } from '../../database/interfaces/catalog.repository.interface';
-import { I_BOOKING_REPOSITORY } from '../../database/interfaces/booking.repository.interface';
-import { ApiException } from '../../../common/exceptions/api.exception';
 import { RoomType } from '@prisma/client';
+import { ApiException } from 'src/common/exceptions/api.exception';
+import { I_CATALOG_REPOSITORY } from 'src/core/database/interfaces/catalog.repository.interface';
+import { I_SCHEDULE_REPOSITORY } from 'src/core/database/interfaces/schedule.repository.interface';
+import { AdminRoomsService } from './admin-rooms.service';
 
 describe('AdminRoomsService', () => {
   let service: AdminRoomsService;
@@ -27,7 +27,7 @@ describe('AdminRoomsService', () => {
       providers: [
         AdminRoomsService,
         { provide: I_CATALOG_REPOSITORY, useValue: catalogRepositoryMock },
-        { provide: I_BOOKING_REPOSITORY, useValue: bookingRepositoryMock },
+        { provide: I_SCHEDULE_REPOSITORY, useValue: bookingRepositoryMock },
       ],
     }).compile();
 

@@ -6,8 +6,10 @@ import { vi } from 'date-fns/locale';
 import {
   IBookingRepository,
   I_BOOKING_REPOSITORY,
-} from '../database/interfaces/booking.repository.interface';
+} from 'src/core/database/interfaces/booking.repository.interface';
 import { Inject } from '@nestjs/common';
+import { CLINIC_TIMEZONE } from 'src/common/utils/date.util';
+import { ConfirmedBookingReminder } from 'src/core/database/types/prisma-payload.types';
 
 @Injectable()
 export class BookingReminderService {
@@ -24,7 +26,7 @@ export class BookingReminderService {
    */
   @Cron('0 8 * * *', {
     name: 'booking-reminder-24h',
-    timeZone: 'Asia/Ho_Chi_Minh',
+    timeZone: CLINIC_TIMEZONE,
   })
   async sendTomorrowReminders() {
     this.logger.log('Running 24h booking reminder cron job...');
@@ -45,22 +47,8 @@ export class BookingReminderService {
       );
 
       for (const booking of bookings) {
-        const email = booking.patientProfile?.user?.email;
+        const email = await this.sendReminder(booking, tomorrow);
         if (!email) continue;
-
-        await this.notificationsService.sendBookingReminder({
-          bookingId: booking.bookingCode ?? booking.id,
-          patientId: booking.patientProfile?.userId ?? undefined,
-          patientName: booking.patientProfile?.fullName ?? 'Quý bệnh nhân',
-          patientEmail: email,
-          doctorName: booking.doctor?.fullName ?? 'Bác sĩ',
-          serviceName: booking.service?.name ?? 'Khám tổng quát',
-          bookingDate: format(tomorrow, 'EEEE, dd/MM/yyyy', { locale: vi }),
-          startTime: booking.startTime ?? '',
-          endTime: booking.endTime ?? '',
-          duration: booking.service?.durationMinutes ?? 30,
-          status: booking.status,
-        });
 
         this.logger.log(
           `Reminder sent to ${email} for booking ${booking.bookingCode}`,
@@ -76,7 +64,7 @@ export class BookingReminderService {
    */
   @Cron('0 * * * *', {
     name: 'booking-reminder-1h',
-    timeZone: 'Asia/Ho_Chi_Minh',
+    timeZone: CLINIC_TIMEZONE,
   })
   async sendOneHourReminders() {
     const now = new Date();
@@ -103,25 +91,34 @@ export class BookingReminderService {
       );
 
       for (const booking of upcomingBookings) {
-        const email = booking.patientProfile?.user?.email;
-        if (!email) continue;
-
-        await this.notificationsService.sendBookingReminder({
-          bookingId: booking.bookingCode ?? booking.id,
-          patientId: booking.patientProfile?.userId ?? undefined,
-          patientName: booking.patientProfile?.fullName ?? 'Quý bệnh nhân',
-          patientEmail: email,
-          doctorName: booking.doctor?.fullName ?? 'Bác sĩ',
-          serviceName: booking.service?.name ?? 'Khám tổng quát',
-          bookingDate: format(oneHourLater, 'EEEE, dd/MM/yyyy', { locale: vi }),
-          startTime: booking.startTime ?? '',
-          endTime: booking.endTime ?? '',
-          duration: booking.service?.durationMinutes ?? 30,
-          status: booking.status,
-        });
+        await this.sendReminder(booking, oneHourLater);
       }
     } catch (error) {
       this.logger.error('Failed to send 1h booking reminders:', error);
     }
+  }
+
+  /** Returns the address the reminder went to, or null when the patient has none. */
+  private async sendReminder(
+    booking: ConfirmedBookingReminder,
+    date: Date,
+  ): Promise<string | null> {
+    const email = booking.patientProfile?.user?.email;
+    if (!email) return null;
+
+    await this.notificationsService.sendBookingReminder({
+      bookingId: booking.bookingCode ?? booking.id,
+      patientId: booking.patientProfile?.userId ?? undefined,
+      patientName: booking.patientProfile?.fullName ?? 'Quý bệnh nhân',
+      patientEmail: email,
+      doctorName: booking.doctor?.fullName ?? 'Bác sĩ',
+      serviceName: booking.service?.name ?? 'Khám tổng quát',
+      bookingDate: format(date, 'EEEE, dd/MM/yyyy', { locale: vi }),
+      startTime: booking.startTime ?? '',
+      endTime: booking.endTime ?? '',
+      duration: booking.service?.durationMinutes ?? 30,
+      status: booking.status,
+    });
+    return email;
   }
 }

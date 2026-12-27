@@ -1,32 +1,45 @@
-import { Injectable } from '@nestjs/common';
-import { Inject } from '@nestjs/common';
-import { UserRole, BookingStatus } from '@prisma/client';
-import { DateRangeQueryDto } from './dto/date-range.query.dto';
-import { GetRevenueChartQueryDto } from './dto/get-revenue-chart.query.dto';
+import { Inject, Injectable } from '@nestjs/common';
+import { BookingStatus, UserRole } from '@prisma/client';
+import {
+  I_BOOKING_ANALYTICS_REPOSITORY,
+  IBookingAnalyticsRepository,
+} from 'src/core/database/interfaces/booking-analytics.repository.interface';
 import {
   I_BOOKING_REPOSITORY,
   IBookingRepository,
-} from 'src/modules/database/interfaces/booking.repository.interface';
+} from 'src/core/database/interfaces/booking.repository.interface';
+import {
+  I_FINANCE_ANALYTICS_REPOSITORY,
+  IFinanceAnalyticsRepository,
+} from 'src/core/database/interfaces/finance-analytics.repository.interface';
 import {
   I_FINANCE_REPOSITORY,
   IFinanceRepository,
-} from 'src/modules/database/interfaces/finance.repository.interface';
+} from 'src/core/database/interfaces/finance.repository.interface';
 import {
   I_PROFILE_REPOSITORY,
   IProfileRepository,
-} from 'src/modules/database/interfaces/profile.repository.interface';
+} from 'src/core/database/interfaces/profile.repository.interface';
 import {
   I_USER_REPOSITORY,
   IUserRepository,
-} from 'src/modules/database/interfaces/user.repository.interface';
+} from 'src/core/database/interfaces/user.repository.interface';
+import { DateRangeQueryDto } from './dto/date-range.query.dto';
+import { GetRevenueChartQueryDto } from './dto/get-revenue-chart.query.dto';
+import { rankServicesByRevenue } from 'src/modules/analytics/utils/ranking.util';
+import { sumBy } from 'src/common/utils/collection.util';
 
 @Injectable()
 export class AdminAnalyticsService {
   constructor(
     @Inject(I_BOOKING_REPOSITORY)
     private readonly bookingRepository: IBookingRepository,
+    @Inject(I_BOOKING_ANALYTICS_REPOSITORY)
+    private readonly bookingAnalyticsRepository: IBookingAnalyticsRepository,
     @Inject(I_FINANCE_REPOSITORY)
     private readonly financeRepository: IFinanceRepository,
+    @Inject(I_FINANCE_ANALYTICS_REPOSITORY)
+    private readonly financeAnalyticsRepository: IFinanceAnalyticsRepository,
     @Inject(I_PROFILE_REPOSITORY)
     private readonly profileRepository: IProfileRepository,
     @Inject(I_USER_REPOSITORY) private readonly userRepository: IUserRepository,
@@ -73,15 +86,15 @@ export class AdminAnalyticsService {
             },
           })
         : Promise.resolve(0),
-      this.financeRepository.getRevenueByInvoiceType({
+      this.financeAnalyticsRepository.getRevenueByInvoiceType({
         gte: periodGte,
         lte: filterLte,
       }),
-      this.financeRepository.findPaidInvoicesForAnalytics({
+      this.financeAnalyticsRepository.findPaidInvoicesForAnalytics({
         gte: periodGte,
         lte: filterLte,
       }),
-      this.financeRepository.findPaidInvoicesForAnalytics({}),
+      this.financeAnalyticsRepository.findPaidInvoicesForAnalytics({}),
     ]);
 
     const revenueByType = {
@@ -97,14 +110,11 @@ export class AdminAnalyticsService {
       }
     }
 
-    const totalRevenue = allPaid.reduce(
-      (sum, inv) => sum + Number(inv.totalAmount),
-      0,
-    );
+    const totalRevenue = sumBy(allPaid, (inv) => inv.totalAmount);
 
-    const periodRevenue = currentPeriodInvoices.reduce(
-      (sum, inv) => sum + Number(inv.totalAmount),
-      0,
+    const periodRevenue = sumBy(
+      currentPeriodInvoices,
+      (inv) => inv.totalAmount,
     );
 
     const periodBookings = await this.bookingRepository.countBooking({
@@ -200,7 +210,7 @@ export class AdminAnalyticsService {
     >();
 
     const bookingsWithProfiles =
-      await this.bookingRepository.findBookingsForTopDoctors({
+      await this.bookingAnalyticsRepository.findBookingsForTopDoctors({
         gte: filterGte,
         lte: filterLte,
         bookingIds,
@@ -289,7 +299,7 @@ export class AdminAnalyticsService {
     }
 
     const paidInvoices =
-      await this.financeRepository.findPaidInvoicesForAnalytics({
+      await this.financeAnalyticsRepository.findPaidInvoicesForAnalytics({
         gte: since,
         lte: until,
       });
@@ -397,44 +407,19 @@ export class AdminAnalyticsService {
     const filterLte = query?.to ? new Date(query.to) : undefined;
 
     const topInvoices =
-      await this.financeRepository.findPaidInvoicesWithServiceInfo({
+      await this.financeAnalyticsRepository.findPaidInvoicesWithServiceInfo({
         gte: filterGte,
         lte: filterLte,
       });
 
-    const serviceRevenueMap = new Map<
-      string,
-      { name: string; revenue: number; count: number }
-    >();
-
-    for (const inv of topInvoices) {
-      if (!inv.booking?.serviceId) continue;
-
-      const sId = inv.booking.serviceId;
-      const sName = inv.booking.service?.name ?? 'Chưa xác định';
-      const amount = Number(inv.totalAmount);
-
-      const existing = serviceRevenueMap.get(sId) || {
-        name: sName,
-        revenue: 0,
-        count: 0,
-      };
-      serviceRevenueMap.set(sId, {
-        name: sName,
-        revenue: existing.revenue + amount,
-        count: existing.count + 1,
-      });
-    }
-
-    const topServices = Array.from(serviceRevenueMap.entries())
-      .map(([id, data]) => ({
+    const topServices = rankServicesByRevenue(topInvoices, limit).map(
+      ({ id, name, count, revenue }) => ({
         id,
-        name: data.name,
-        bookingsCount: data.count,
-        estimatedRevenue: data.revenue,
-      }))
-      .sort((a, b) => b.estimatedRevenue - a.estimatedRevenue)
-      .slice(0, limit);
+        name,
+        bookingsCount: count,
+        estimatedRevenue: revenue,
+      }),
+    );
 
     return { topServices };
   }
@@ -449,10 +434,7 @@ export class AdminAnalyticsService {
       lte: filterLte,
     });
 
-    const totalRevenue = invoices.reduce(
-      (sum, inv) => sum + Number(inv.totalAmount),
-      0,
-    );
+    const totalRevenue = sumBy(invoices, (inv) => inv.totalAmount);
     const invoiceCount = invoices.length;
     const averageOrderValue =
       invoiceCount > 0 ? Math.round(totalRevenue / invoiceCount) : 0;

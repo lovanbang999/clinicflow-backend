@@ -1,5 +1,5 @@
 import { HttpException, HttpStatus } from '@nestjs/common';
-import { ApiResponse } from '../interfaces/api-response.interface';
+import { ApiResponse } from 'src/common/interfaces/api-response.interface';
 
 export class ApiException extends HttpException {
   constructor(

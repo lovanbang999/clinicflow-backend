@@ -1,5 +1,5 @@
+import { I_BOOKING_REPOSITORY } from 'src/core/database/interfaces/booking.repository.interface';
 import { ScheduleTool } from './schedule.tool';
-import { I_BOOKING_REPOSITORY } from '../../database/interfaces/booking.repository.interface';
 
 describe('ScheduleTool', () => {
   let tool: ScheduleTool;

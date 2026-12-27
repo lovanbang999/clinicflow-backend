@@ -1,14 +1,15 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { LabOrdersService } from './lab-orders.service';
-import { I_CLINICAL_REPOSITORY } from '../database/interfaces/clinical.repository.interface';
-import { I_BOOKING_REPOSITORY } from '../database/interfaces/booking.repository.interface';
-import { I_PROFILE_REPOSITORY } from '../database/interfaces/profile.repository.interface';
-import { I_USER_REPOSITORY } from '../database/interfaces/user.repository.interface';
+import { InvoiceStatus, LabOrderStatus, User, UserRole } from '@prisma/client';
+import { ApiException } from 'src/common/exceptions/api.exception';
+import { I_BOOKING_REPOSITORY } from 'src/core/database/interfaces/booking.repository.interface';
+import { I_CLINICAL_REPOSITORY } from 'src/core/database/interfaces/clinical.repository.interface';
+import { I_LAB_ORDER_REPOSITORY } from 'src/core/database/interfaces/lab-order.repository.interface';
+import { I_PROFILE_REPOSITORY } from 'src/core/database/interfaces/profile.repository.interface';
+import { I_STAFF_REPOSITORY } from 'src/core/database/interfaces/staff.repository.interface';
+import { BillingService } from 'src/modules/billing/billing.service';
+import { MedicalRecordsService } from 'src/modules/medical-records/medical-records.service';
 import { LabOrdersGateway } from './lab-orders.gateway';
-import { BillingService } from '../billing/billing.service';
-import { MedicalRecordsService } from '../medical-records/medical-records.service';
-import { ApiException } from '../../common/exceptions/api.exception';
-import { LabOrderStatus, InvoiceStatus, UserRole, User } from '@prisma/client';
+import { LabOrdersService } from './lab-orders.service';
 
 describe('LabOrdersService', () => {
   let service: LabOrdersService;
@@ -73,6 +74,10 @@ describe('LabOrdersService', () => {
           useValue: clinicalRepositoryMock,
         },
         {
+          provide: I_LAB_ORDER_REPOSITORY,
+          useValue: clinicalRepositoryMock,
+        },
+        {
           provide: I_BOOKING_REPOSITORY,
           useValue: bookingRepositoryMock,
         },
@@ -81,7 +86,7 @@ describe('LabOrdersService', () => {
           useValue: profileRepositoryMock,
         },
         {
-          provide: I_USER_REPOSITORY,
+          provide: I_STAFF_REPOSITORY,
           useValue: userRepositoryMock,
         },
         {

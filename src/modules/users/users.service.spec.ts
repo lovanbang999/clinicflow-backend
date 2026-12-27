@@ -1,13 +1,21 @@
+import { Logger } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
-import { UsersService } from './users.service';
-import { SequenceService } from '../database/services/sequence.service';
-import { RedisService } from '../database/services/redis.service';
-import { MailService } from '../notifications/mail.service';
 import { UserRole } from '@prisma/client';
-import { ApiException } from '../../common/exceptions/api.exception';
+import { ApiException } from 'src/common/exceptions/api.exception';
+import { I_BOOKING_ANALYTICS_REPOSITORY } from 'src/core/database/interfaces/booking-analytics.repository.interface';
+import { I_PROFILE_REPOSITORY } from 'src/core/database/interfaces/profile.repository.interface';
+import { I_STAFF_REPOSITORY } from 'src/core/database/interfaces/staff.repository.interface';
+import { I_USER_REPOSITORY } from 'src/core/database/interfaces/user.repository.interface';
+import { PatientCodeService } from 'src/core/database/patient-code.service';
+import { RedisService } from 'src/core/redis/redis.service';
+import { MailService } from 'src/modules/notifications/mail.service';
+import { PatientsService } from './services/patients.service';
+import { TechniciansService } from './services/technicians.service';
+import { UsersService } from './users.service';
 
 describe('UsersService', () => {
   let service: UsersService;
+  let patientsService: PatientsService;
   let mockUserRepository: {
     findByEmail: jest.Mock;
     findByPhone: jest.Mock;
@@ -31,8 +39,8 @@ describe('UsersService', () => {
   let mockBookingRepository: {
     countActiveAppointmentsGroup: jest.Mock;
   };
-  let mockSequenceService: {
-    generateNextSequence: jest.Mock;
+  let mockPatientCodeService: {
+    generate: jest.Mock;
   };
   let mockRedisService: {
     isReady: jest.Mock;
@@ -71,8 +79,8 @@ describe('UsersService', () => {
       countActiveAppointmentsGroup: jest.fn(),
     };
 
-    mockSequenceService = {
-      generateNextSequence: jest.fn(),
+    mockPatientCodeService = {
+      generate: jest.fn(),
     };
 
     mockRedisService = {
@@ -89,21 +97,27 @@ describe('UsersService', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         UsersService,
+        TechniciansService,
+        PatientsService,
         {
-          provide: 'IUserRepository',
+          provide: I_USER_REPOSITORY,
           useValue: mockUserRepository,
         },
         {
-          provide: 'IProfileRepository',
+          provide: I_STAFF_REPOSITORY,
+          useValue: mockUserRepository,
+        },
+        {
+          provide: I_PROFILE_REPOSITORY,
           useValue: mockProfileRepository,
         },
         {
-          provide: 'IBookingRepository',
+          provide: I_BOOKING_ANALYTICS_REPOSITORY,
           useValue: mockBookingRepository,
         },
         {
-          provide: SequenceService,
-          useValue: mockSequenceService,
+          provide: PatientCodeService,
+          useValue: mockPatientCodeService,
         },
         {
           provide: RedisService,
@@ -117,6 +131,7 @@ describe('UsersService', () => {
     }).compile();
 
     service = module.get<UsersService>(UsersService);
+    patientsService = module.get(PatientsService);
   });
 
   describe('create', () => {
@@ -199,7 +214,7 @@ describe('UsersService', () => {
       const existingUser = { id: 'u-1', fullName: 'Patient A' };
       mockUserRepository.findByPhoneOrEmail.mockResolvedValue(existingUser);
 
-      const result = await service.registerPatient(registerDto);
+      const result = await patientsService.registerPatient(registerDto);
 
       expect(result).toBe(existingUser);
       expect(mockUserRepository.createRegisteredPatient).not.toHaveBeenCalled();
@@ -216,7 +231,7 @@ describe('UsersService', () => {
         fullName: 'Patient A',
       });
 
-      const result = await service.registerPatient(registerDto);
+      const result = await patientsService.registerPatient(registerDto);
 
       expect(result).toMatchObject({
         id: 'upgraded-u-id',
@@ -236,6 +251,30 @@ describe('UsersService', () => {
         'Patient A',
         expect.any(String) as string,
       );
+    });
+
+    it.each([
+      ['a new patient', null],
+      ['an upgraded guest', { id: 'guest-profile-id', fullName: 'Patient A' }],
+    ])('should never log the temp password of %s', async (_case, guest) => {
+      const log = jest.spyOn(Logger.prototype, 'log').mockImplementation();
+      mockUserRepository.findByPhoneOrEmail.mockResolvedValue(null);
+      mockProfileRepository.findGuestPatientByPhone.mockResolvedValue(guest);
+      mockUserRepository.createGuestAsUserTransaction.mockResolvedValue({
+        id: 'u-1',
+      });
+      mockUserRepository.createRegisteredPatient.mockResolvedValue({
+        id: 'u-1',
+      });
+
+      const result = await patientsService.registerPatient(registerDto);
+      const logged = JSON.stringify(log.mock.calls);
+      log.mockRestore();
+
+      const { tempPassword } = result as { tempPassword: string };
+      expect(tempPassword).toBeTruthy();
+      expect(logged).toContain('u-1');
+      expect(logged).not.toContain(tempPassword);
     });
   });
 

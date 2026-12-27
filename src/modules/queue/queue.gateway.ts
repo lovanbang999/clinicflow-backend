@@ -10,21 +10,15 @@ import {
 } from '@nestjs/websockets';
 import { Server, Socket } from 'socket.io';
 import { Injectable, Logger } from '@nestjs/common';
-import { appendFileSync } from 'fs';
-import { AuthService } from '../auth/auth.service';
-
-import { UserWithProfile as AuthenticatedUser } from '../database/interfaces/user.repository.interface';
-
-interface AuthenticatedSocket extends Socket {
-  data: {
-    user?: AuthenticatedUser;
-  };
-}
+import { AuthService } from 'src/modules/auth/auth.service';
+import {
+  AuthenticatedSocket,
+  attachSocketAuthMiddleware,
+} from 'src/modules/auth/utils/socket-auth.util';
+import { getWebSocketCorsOptions } from 'src/config/cors.config';
 
 @WebSocketGateway({
-  cors: {
-    origin: '*',
-  },
+  cors: getWebSocketCorsOptions(),
   namespace: '/queue',
 })
 @Injectable()
@@ -39,49 +33,11 @@ export class QueueGateway
   constructor(private readonly authService: AuthService) {}
 
   afterInit(server: Server) {
-    server.use((socket, next) => {
-      void (async () => {
-        try {
-          const auth = socket.handshake.auth as
-            | Record<string, unknown>
-            | undefined;
-          const authHeader = socket.handshake.headers?.authorization;
-          const token =
-            typeof auth?.token === 'string'
-              ? auth.token
-              : typeof authHeader === 'string'
-                ? authHeader.split(' ')[1]
-                : undefined;
-
-          if (!token) {
-            return next(new Error('Unauthorized: No token provided'));
-          }
-
-          const payload = await this.authService.verifyAccessToken(token);
-          const user = await this.authService.validateUser(payload.sub);
-
-          const authSocket = socket as AuthenticatedSocket;
-          authSocket.data = authSocket.data || {};
-          authSocket.data.user = user;
-          next();
-        } catch (e) {
-          try {
-            const errorMsg = `[QueueGateway Handshake Error] ${new Date().toISOString()} - client: ${socket.id} - auth: ${JSON.stringify(
-              socket.handshake.auth,
-            )} - error: ${(e as Error).message}\nStack: ${(e as Error).stack}\n`;
-            appendFileSync(
-              '/home/pang/work-space/SmartClinic/Code/socket_errors.log',
-              errorMsg,
-            );
-          } catch {
-            // ignore
-          }
-          next(new Error('Unauthorized'));
-        }
-      })();
-    });
-    this.logger.log(
-      'QueueGateway initialized with Socket.IO authentication middleware.',
+    attachSocketAuthMiddleware(
+      server,
+      this.authService,
+      this.logger,
+      'QueueGateway',
     );
   }
 

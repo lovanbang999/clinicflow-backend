@@ -1,5 +1,5 @@
 import { MyBookingsTool } from './my-bookings.tool';
-import { I_BOOKING_REPOSITORY } from '../../database/interfaces/booking.repository.interface';
+import { I_BOOKING_REPOSITORY } from 'src/core/database/interfaces/booking.repository.interface';
 import { BookingStatus } from '@prisma/client';
 
 describe('MyBookingsTool', () => {

@@ -1,5 +1,5 @@
 import { Module } from '@nestjs/common';
-import { UsersModule } from '../../users/users.module';
+import { UsersModule } from 'src/modules/users/users.module';
 import { AdminDoctorsController } from './admin-doctors.controller';
 import { AdminDoctorsService } from './admin-doctors.service';
 

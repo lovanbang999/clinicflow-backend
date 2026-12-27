@@ -1,10 +1,10 @@
 import { Module, forwardRef } from '@nestjs/common';
 import { MedicalRecordsService } from './medical-records.service';
 import { MedicalRecordsController } from './medical-records.controller';
-import { DatabaseModule } from '../database/database.module';
-import { NotificationsModule } from '../notifications/notifications.module';
-import { BillingModule } from '../billing/billing.module';
-import { QueueModule } from '../queue/queue.module';
+import { DatabaseModule } from 'src/core/database/database.module';
+import { NotificationsModule } from 'src/modules/notifications/notifications.module';
+import { BillingModule } from 'src/modules/billing/billing.module';
+import { QueueModule } from 'src/modules/queue/queue.module';
 
 @Module({
   imports: [

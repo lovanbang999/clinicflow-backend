@@ -8,7 +8,7 @@ import {
 } from '@nestjs/swagger';
 import { SuggestionsService } from './suggestions.service';
 import { SmartSuggestionsQueryDto } from './dto/smart-suggestions-query.dto';
-import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
+import { JwtAuthGuard } from 'src/core/guards/jwt-auth.guard';
 
 @ApiTags('suggestions')
 @Controller('suggestions')

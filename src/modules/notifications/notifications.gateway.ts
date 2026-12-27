@@ -3,31 +3,76 @@ import {
   WebSocketServer,
   OnGatewayConnection,
   OnGatewayDisconnect,
+  OnGatewayInit,
   SubscribeMessage,
-  MessageBody,
   ConnectedSocket,
 } from '@nestjs/websockets';
 import { Server, Socket } from 'socket.io';
-import { Injectable, Logger } from '@nestjs/common';
+import {
+  Inject,
+  Injectable,
+  Logger,
+  Optional,
+  forwardRef,
+} from '@nestjs/common';
 import { UserRole } from '@prisma/client';
+import { AuthService } from 'src/modules/auth/auth.service';
+import {
+  AuthenticatedSocket,
+  attachSocketAuthMiddleware,
+} from 'src/modules/auth/utils/socket-auth.util';
+import { getWebSocketCorsOptions } from 'src/config/cors.config';
 
 @WebSocketGateway({
-  cors: {
-    origin: '*',
-  },
+  cors: getWebSocketCorsOptions(),
   namespace: '/notifications',
 })
 @Injectable()
 export class NotificationsGateway
-  implements OnGatewayConnection, OnGatewayDisconnect
+  implements OnGatewayConnection, OnGatewayDisconnect, OnGatewayInit
 {
   @WebSocketServer()
   server: Server;
 
   private logger: Logger = new Logger('NotificationsGateway');
 
+  constructor(
+    @Optional()
+    @Inject(forwardRef(() => AuthService))
+    private readonly authService?: AuthService,
+  ) {}
+
+  afterInit(server: Server) {
+    if (!this.authService) {
+      this.logger.warn(
+        'AuthService not provided to NotificationsGateway; skipping auth middleware.',
+      );
+      return;
+    }
+    attachSocketAuthMiddleware(
+      server,
+      this.authService,
+      this.logger,
+      'NotificationsGateway',
+    );
+  }
+
   handleConnection(client: Socket) {
-    this.logger.debug(`Client connected to notifications: ${client.id}`);
+    const user = (client as AuthenticatedSocket).data?.user;
+    if (!user) {
+      this.logger.warn(
+        `Unauthenticated client attempted to connect to notifications: ${client.id}`,
+      );
+      return;
+    }
+
+    const userRoom = `user_${user.id}`;
+    const roleRoom = `role_${user.role}`;
+    void client.join(userRoom);
+    void client.join(roleRoom);
+    this.logger.debug(
+      `Client ${client.id} connected to notifications and joined ${userRoom}, ${roleRoom}`,
+    );
   }
 
   handleDisconnect(client: Socket) {
@@ -35,33 +80,32 @@ export class NotificationsGateway
   }
 
   /**
-   * Client joins their own private room and role-based room after authentication
+   * Client joins their own private room and role-based room using verified JWT identity.
+   * Client-supplied userId/role payloads are intentionally ignored to prevent room spoofing.
    */
   @SubscribeMessage('authenticate')
-  handleAuthenticate(
-    @ConnectedSocket() client: Socket,
-    @MessageBody() data: { userId: string; role?: UserRole },
-  ) {
-    const userId = typeof data === 'string' ? data : data.userId;
-    const role = typeof data === 'object' ? data.role : undefined;
+  handleAuthenticate(@ConnectedSocket() client: Socket) {
+    const user = (client as AuthenticatedSocket).data?.user;
+    if (!user?.id) {
+      return { event: 'error', data: 'Unauthorized' };
+    }
 
-    if (!userId) return;
-
-    // Join private user room
-    const userRoom = `user_${userId}`;
+    const userRoom = `user_${user.id}`;
     void client.join(userRoom);
 
-    // Join role-based room if provided
-    if (role) {
-      const roleRoom = `role_${role}`;
+    if (user.role) {
+      const roleRoom = `role_${user.role}`;
       void client.join(roleRoom);
-      this.logger.debug(`User ${userId} joined role room ${roleRoom}`);
+      this.logger.debug(`User ${user.id} joined role room ${roleRoom}`);
     }
 
     this.logger.debug(
-      `User ${userId} authenticated and joined room ${userRoom}`,
+      `User ${user.id} authenticated and joined room ${userRoom}`,
     );
-    return { event: 'authenticated', data: { userId, role } };
+    return {
+      event: 'authenticated',
+      data: { userId: user.id, role: user.role },
+    };
   }
 
   /**

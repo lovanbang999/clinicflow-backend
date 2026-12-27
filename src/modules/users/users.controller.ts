@@ -1,50 +1,56 @@
 import {
-  Controller,
-  Get,
-  Post,
   Body,
-  Patch,
-  Param,
+  Controller,
   Delete,
-  Query,
-  UseGuards,
+  Get,
   HttpCode,
   HttpStatus,
+  Param,
+  Patch,
+  Post,
+  Query,
+  UseGuards,
 } from '@nestjs/common';
 import {
-  ApiTags,
-  ApiOperation,
-  ApiResponse,
   ApiBearerAuth,
+  ApiOperation,
   ApiQuery,
+  ApiResponse,
+  ApiTags,
 } from '@nestjs/swagger';
-import { UsersService } from './users.service';
+import { UserRole } from '@prisma/client';
+import { MessageCodes } from 'src/common/constants/message-codes.const';
+import { Authenticated } from 'src/common/decorators/authenticated.decorator';
+import { CurrentUser } from 'src/common/decorators/current-user.decorator';
+import { Public } from 'src/common/decorators/public.decorator';
+import { ResponseMessage } from 'src/common/decorators/response-message.decorator';
+import { Roles } from 'src/common/decorators/roles.decorator';
+import { JwtAuthGuard } from 'src/core/guards/jwt-auth.guard';
+import { RolesGuard } from 'src/core/guards/roles.guard';
+import { PatientsService } from 'src/modules/users/services/patients.service';
+import { TechniciansService } from 'src/modules/users/services/technicians.service';
+import { ChangePasswordDto } from './dto/change-password.dto';
 import { CreateUserDto } from './dto/create-user.dto';
+import { FilterPatientDto } from './dto/filter-patient.dto';
+import { FilterUserDto } from './dto/filter-user.dto';
 import {
-  RegisterPatientDto,
   CreateGuestPatientDto,
+  RegisterPatientDto,
 } from './dto/quick-create-patient.dto';
 import { UpdatePatientProfileDto } from './dto/update-patient-profile.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
-import { ChangePasswordDto } from './dto/change-password.dto';
-import { FilterUserDto } from './dto/filter-user.dto';
-import { FilterPatientDto } from './dto/filter-patient.dto';
-import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
-import { RolesGuard } from '../../common/guards/roles.guard';
-import { Roles } from '../../common/decorators/roles.decorator';
-import { Public } from '../../common/decorators/public.decorator';
-import { CurrentUser } from '../../common/decorators/current-user.decorator';
-import { Authenticated } from '../../common/decorators/authenticated.decorator';
-import { UserRole } from '@prisma/client';
-import { ResponseMessage } from '../../common/decorators/response-message.decorator';
-import { MessageCodes } from '../../common/constants/message-codes.const';
+import { UsersService } from './users.service';
 
 @ApiTags('users')
 @Controller('users')
 @UseGuards(JwtAuthGuard, RolesGuard)
 @ApiBearerAuth('JWT-auth')
 export class UsersController {
-  constructor(private readonly usersService: UsersService) {}
+  constructor(
+    private readonly usersService: UsersService,
+    private readonly techniciansService: TechniciansService,
+    private readonly patientsService: PatientsService,
+  ) {}
 
   // PUBLIC ENDPOINTS
 
@@ -140,7 +146,7 @@ export class UsersController {
     description: 'Patient account created successfully',
   })
   registerPatient(@Body() dto: RegisterPatientDto) {
-    return this.usersService.registerPatient(dto);
+    return this.patientsService.registerPatient(dto);
   }
 
   @Post('receptionist/patients/guest')
@@ -159,7 +165,7 @@ export class UsersController {
     description: 'Guest patient record created successfully',
   })
   createGuestPatient(@Body() dto: CreateGuestPatientDto) {
-    return this.usersService.createGuestPatient(dto);
+    return this.patientsService.createGuestPatient(dto);
   }
 
   @Get('receptionist/patients')
@@ -179,7 +185,7 @@ export class UsersController {
     description: 'Patient profiles retrieved successfully',
   })
   findAllPatients(@Query() filterDto: FilterPatientDto) {
-    return this.usersService.findAllPatients(filterDto);
+    return this.patientsService.findAllPatients(filterDto);
   }
 
   @Get('receptionist/patients/stats')
@@ -198,7 +204,7 @@ export class UsersController {
     description: 'Statistics retrieved successfully',
   })
   getPatientsStats() {
-    return this.usersService.getPatientsStats();
+    return this.patientsService.getPatientsStats();
   }
 
   @Patch('receptionist/patients/:id')
@@ -219,7 +225,7 @@ export class UsersController {
     @Param('id') id: string,
     @Body() dto: UpdatePatientProfileDto,
   ) {
-    return this.usersService.updatePatientProfile(id, dto);
+    return this.patientsService.updatePatientProfile(id, dto);
   }
 
   @Get()
@@ -274,7 +280,7 @@ export class UsersController {
       'Filter by service category (returns technicians with that specialization)',
   })
   getTechnicians(@Query('categoryId') categoryId?: string) {
-    return this.usersService.getTechnicians(categoryId);
+    return this.techniciansService.getTechnicians(categoryId);
   }
 
   @Post('technicians/:id/specializations')
@@ -290,7 +296,7 @@ export class UsersController {
     @Param('id') technicianId: string,
     @Body('categoryId') categoryId: string,
   ) {
-    return this.usersService.addTechnicianSpecialization(
+    return this.techniciansService.addTechnicianSpecialization(
       technicianId,
       categoryId,
     );
@@ -310,7 +316,7 @@ export class UsersController {
     @Param('id') technicianId: string,
     @Param('categoryId') categoryId: string,
   ) {
-    return this.usersService.removeTechnicianSpecialization(
+    return this.techniciansService.removeTechnicianSpecialization(
       technicianId,
       categoryId,
     );

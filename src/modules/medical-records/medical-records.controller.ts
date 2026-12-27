@@ -18,10 +18,10 @@ import {
 } from '@nestjs/swagger';
 import { UserRole, User } from '@prisma/client';
 
-import { CurrentUser } from '../../common/decorators/current-user.decorator';
-import { Roles } from '../../common/decorators/roles.decorator';
-import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
-import { RolesGuard } from '../../common/guards/roles.guard';
+import { CurrentUser } from 'src/common/decorators/current-user.decorator';
+import { Roles } from 'src/common/decorators/roles.decorator';
+import { JwtAuthGuard } from 'src/core/guards/jwt-auth.guard';
+import { RolesGuard } from 'src/core/guards/roles.guard';
 import { CreateMedicalRecordDto } from './dto/create-medical-record.dto';
 import { CreatePrescriptionDto } from './dto/create-prescription.dto';
 import { OrderServicesDto } from './dto/order-services.dto';
@@ -29,8 +29,8 @@ import { SaveDiagnosisDto } from './dto/save-diagnosis.dto';
 import { SaveSymptomsDto } from './dto/save-symptoms.dto';
 import { CompleteSpecialistExamDto } from './dto/complete-specialist-exam.dto';
 import { MedicalRecordsService } from './medical-records.service';
-import { ResponseMessage } from '../../common/decorators/response-message.decorator';
-import { MessageCodes } from '../../common/constants/message-codes.const';
+import { ResponseMessage } from 'src/common/decorators/response-message.decorator';
+import { MessageCodes } from 'src/common/constants/message-codes.const';
 
 @ApiTags('Medical Records')
 @ApiBearerAuth('access-token')

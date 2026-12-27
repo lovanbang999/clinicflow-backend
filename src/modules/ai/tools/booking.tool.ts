@@ -1,14 +1,16 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { BookingSource, BookingPriority, Booking } from '@prisma/client';
-import { BookingsService } from '../../bookings/bookings.service';
-import { CreateBookingDto } from '../../bookings/dto/create-booking.dto';
+import { Booking, BookingPriority, BookingSource } from '@prisma/client';
+import { CreateBookingDto } from 'src/modules/bookings/dto/create-booking.dto';
+import { BookingCreationService } from 'src/modules/bookings/services/booking-creation.service';
 import { isValidUuid } from '../ai.provider';
 
 @Injectable()
 export class BookingTool {
   private readonly logger = new Logger(BookingTool.name);
 
-  constructor(private readonly bookingsService: BookingsService) {}
+  constructor(
+    private readonly bookingCreationService: BookingCreationService,
+  ) {}
 
   async execute(args: {
     patientProfileId: string;
@@ -62,7 +64,7 @@ export class BookingTool {
     } as unknown as CreateBookingDto;
 
     try {
-      const result = (await this.bookingsService.create(
+      const result = (await this.bookingCreationService.create(
         createDto,
         userId,
       )) as Booking;

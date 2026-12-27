@@ -1,11 +1,12 @@
-import { Test, TestingModule } from '@nestjs/testing';
-import { AnalyticsService } from './analytics.service';
-import { ApiException } from '../../common/exceptions/api.exception';
 import { HttpStatus } from '@nestjs/common';
-import { I_PROFILE_REPOSITORY } from '../database/interfaces/profile.repository.interface';
-import { I_CLINICAL_REPOSITORY } from '../database/interfaces/clinical.repository.interface';
-import { I_FINANCE_REPOSITORY } from '../database/interfaces/finance.repository.interface';
-import { I_BOOKING_REPOSITORY } from '../database/interfaces/booking.repository.interface';
+import { Test, TestingModule } from '@nestjs/testing';
+import { ApiException } from 'src/common/exceptions/api.exception';
+import { I_BOOKING_ANALYTICS_REPOSITORY } from 'src/core/database/interfaces/booking-analytics.repository.interface';
+import { I_BOOKING_REPOSITORY } from 'src/core/database/interfaces/booking.repository.interface';
+import { I_CLINICAL_REPOSITORY } from 'src/core/database/interfaces/clinical.repository.interface';
+import { I_FINANCE_ANALYTICS_REPOSITORY } from 'src/core/database/interfaces/finance-analytics.repository.interface';
+import { I_PROFILE_REPOSITORY } from 'src/core/database/interfaces/profile.repository.interface';
+import { AnalyticsService } from './analytics.service';
 
 describe('AnalyticsService', () => {
   let service: AnalyticsService;
@@ -43,8 +44,15 @@ describe('AnalyticsService', () => {
         AnalyticsService,
         { provide: I_PROFILE_REPOSITORY, useValue: profileRepositoryMock },
         { provide: I_CLINICAL_REPOSITORY, useValue: clinicalRepositoryMock },
-        { provide: I_FINANCE_REPOSITORY, useValue: financeRepositoryMock },
+        {
+          provide: I_FINANCE_ANALYTICS_REPOSITORY,
+          useValue: financeRepositoryMock,
+        },
         { provide: I_BOOKING_REPOSITORY, useValue: bookingRepositoryMock },
+        {
+          provide: I_BOOKING_ANALYTICS_REPOSITORY,
+          useValue: bookingRepositoryMock,
+        },
       ],
     }).compile();
 

@@ -1,36 +1,36 @@
 import {
-  IClinicalRepository,
-  I_CLINICAL_REPOSITORY,
-} from '../database/interfaces/clinical.repository.interface';
-import {
   BadRequestException,
   ConflictException,
-  Injectable,
-  NotFoundException,
   Inject,
+  Injectable,
   Logger,
+  NotFoundException,
 } from '@nestjs/common';
 import {
   NotificationType,
+  Prisma,
   ServiceOrderStatus,
   VisitServiceOrder,
-  Prisma,
 } from '@prisma/client';
 import {
   VisitServiceOrderDetail,
   VisitServiceOrderWorklistItem,
-} from '../database/types/prisma-payload.types';
+} from 'src/core/database/types/prisma-payload.types';
 
+import {
+  I_VISIT_SERVICE_ORDER_REPOSITORY,
+  IVisitServiceOrderRepository,
+} from 'src/core/database/interfaces/visit-service-order.repository.interface';
+import { NotificationsService } from 'src/modules/notifications/notifications.service';
 import { CompleteServiceOrderDto } from './dto/complete-service-order.dto';
-import { NotificationsService } from '../notifications/notifications.service';
 
 @Injectable()
 export class VisitServiceOrdersService {
   private readonly logger = new Logger(VisitServiceOrdersService.name);
 
   constructor(
-    @Inject(I_CLINICAL_REPOSITORY)
-    private readonly clinicalRepository: IClinicalRepository,
+    @Inject(I_VISIT_SERVICE_ORDER_REPOSITORY)
+    private readonly visitServiceOrderRepository: IVisitServiceOrderRepository,
     private readonly notificationsService: NotificationsService,
   ) {}
 
@@ -40,7 +40,9 @@ export class VisitServiceOrdersService {
     status?: ServiceOrderStatus,
   ): Promise<VisitServiceOrderWorklistItem[]> {
     const orders =
-      await this.clinicalRepository.findVisitServiceOrdersWorklist(status);
+      await this.visitServiceOrderRepository.findVisitServiceOrdersWorklist(
+        status,
+      );
     return orders;
   }
 
@@ -50,15 +52,16 @@ export class VisitServiceOrdersService {
     technicianId: string,
   ): Promise<VisitServiceOrder> {
     const order =
-      await this.clinicalRepository.findVisitServiceOrderById(orderId);
+      await this.visitServiceOrderRepository.findVisitServiceOrderById(orderId);
     if (!order) throw new NotFoundException('Service order not found');
     if (order.status !== ServiceOrderStatus.PENDING)
       throw new ConflictException(`Order is already ${order.status}`);
 
-    const updated = await this.clinicalRepository.startVisitServiceOrder(
-      orderId,
-      technicianId,
-    );
+    const updated =
+      await this.visitServiceOrderRepository.startVisitServiceOrder(
+        orderId,
+        technicianId,
+      );
 
     this.logger.log(
       `Technician ${technicianId} started service order ${orderId} successfully`,
@@ -74,7 +77,7 @@ export class VisitServiceOrdersService {
     technicianId: string,
   ): Promise<VisitServiceOrder> {
     const order =
-      await this.clinicalRepository.findVisitServiceOrderById(orderId);
+      await this.visitServiceOrderRepository.findVisitServiceOrderById(orderId);
     if (!order) throw new NotFoundException('Service order not found');
     if (order.status === ServiceOrderStatus.COMPLETED)
       throw new ConflictException('Order already completed');
@@ -82,7 +85,7 @@ export class VisitServiceOrdersService {
       throw new BadRequestException('Cannot complete a cancelled order');
 
     const result =
-      await this.clinicalRepository.completeVisitServiceOrderTransaction(
+      await this.visitServiceOrderRepository.completeVisitServiceOrderTransaction(
         orderId,
         technicianId,
         {
@@ -122,7 +125,9 @@ export class VisitServiceOrdersService {
   // Get detail of a single service order
   async getOrderDetail(orderId: string): Promise<VisitServiceOrderDetail> {
     const order =
-      await this.clinicalRepository.findVisitServiceOrderDetailById(orderId);
+      await this.visitServiceOrderRepository.findVisitServiceOrderDetailById(
+        orderId,
+      );
     if (!order) throw new NotFoundException('Service order not found');
     return order;
   }

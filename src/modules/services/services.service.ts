@@ -1,21 +1,21 @@
 import { Injectable, BadRequestException, Inject } from '@nestjs/common';
-import { UploadService } from '../upload/upload.service';
+import { UploadService } from 'src/modules/upload/upload.service';
 import {
   ICatalogRepository,
   I_CATALOG_REPOSITORY,
   ServiceDetailResult,
   ServiceWithFiltersResult,
-} from '../database/interfaces/catalog.repository.interface';
+} from 'src/core/database/interfaces/catalog.repository.interface';
 import {
   IBookingRepository,
   I_BOOKING_REPOSITORY,
-} from '../database/interfaces/booking.repository.interface';
+} from 'src/core/database/interfaces/booking.repository.interface';
 import { CreateServiceDto } from './dto/create-service.dto';
 import { UpdateServiceDto } from './dto/update-service.dto';
 
-import { MessageCodes } from '../../common/constants/message-codes.const';
-import { ApiException } from '../../common/exceptions/api.exception';
-import { RedisService } from '../database/services/redis.service';
+import { MessageCodes } from 'src/common/constants/message-codes.const';
+import { ApiException } from 'src/common/exceptions/api.exception';
+import { RedisService } from 'src/core/redis/redis.service';
 
 @Injectable()
 export class ServicesService {

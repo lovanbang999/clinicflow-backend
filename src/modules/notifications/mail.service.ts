@@ -2,11 +2,17 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createTransport, Transporter } from 'nodemailer';
 import { Resend } from 'resend';
-import * as fs from 'fs';
-import * as path from 'path';
-import * as Handlebars from 'handlebars';
+import { buildFrontendUrl } from 'src/config/frontend.config';
+import { EmailTemplateRenderer } from './utils/email-template.renderer';
 
 type MailProvider = 'nodemailer' | 'resend' | 'console';
+
+const TEMPLATE_NAMES = [
+  'verification',
+  'password-reset',
+  'welcome',
+  'welcome-temp-password',
+];
 
 @Injectable()
 export class MailService {
@@ -14,12 +20,13 @@ export class MailService {
   private provider: MailProvider = 'console';
   private transporter?: Transporter;
   private resend?: Resend;
-  private layoutTemplate: HandlebarsTemplateDelegate;
-  private templates: Record<string, HandlebarsTemplateDelegate> = {};
+  private readonly templates = new EmailTemplateRenderer(
+    TEMPLATE_NAMES,
+    this.logger,
+  );
 
   constructor(private configService: ConfigService) {
     this.initializeMailer();
-    this.loadTemplates();
   }
 
   /**
@@ -99,53 +106,6 @@ export class MailService {
   }
 
   /**
-   * Load and compile templates
-   */
-  private loadTemplates() {
-    try {
-      const templatesDir = path.join(__dirname, 'templates');
-
-      const layoutPath = path.join(templatesDir, 'layout.hbs');
-      if (fs.existsSync(layoutPath)) {
-        this.layoutTemplate = Handlebars.compile(
-          fs.readFileSync(layoutPath, 'utf-8'),
-        );
-      }
-
-      const authTemplates = [
-        'verification',
-        'password-reset',
-        'welcome',
-        'welcome-temp-password',
-      ];
-      for (const t of authTemplates) {
-        const tPath = path.join(templatesDir, `${t}.hbs`);
-        if (fs.existsSync(tPath)) {
-          this.templates[t] = Handlebars.compile(
-            fs.readFileSync(tPath, 'utf-8'),
-          );
-        }
-      }
-      this.logger.log('Auth email templates loaded successfully');
-    } catch (error) {
-      this.logger.error('Failed to load email templates:', error);
-    }
-  }
-
-  /**
-   * Helper to compile template with layout
-   */
-  private compile(templateName: string, data: any): string {
-    const bodyTemplate = this.templates[templateName];
-    if (!bodyTemplate || !this.layoutTemplate) {
-      this.logger.error(`Template ${templateName} or layout not found`);
-      return '';
-    }
-    const bodyHtml = bodyTemplate(data);
-    return this.layoutTemplate({ ...data, body: bodyHtml });
-  }
-
-  /**
    * Send verification email with OTP code
    */
   async sendVerificationEmail(
@@ -154,7 +114,7 @@ export class MailService {
     code: string,
   ): Promise<void> {
     const subject = 'Mã xác nhận đăng ký - Smart Clinic';
-    const html = this.compile('verification', {
+    const html = this.templates.render('verification', {
       fullName,
       code,
       subject,
@@ -173,7 +133,7 @@ export class MailService {
     code: string,
   ): Promise<void> {
     const subject = 'Yêu cầu khôi phục mật khẩu - Smart Clinic';
-    const html = this.compile('password-reset', {
+    const html = this.templates.render('password-reset', {
       fullName,
       code,
       subject,
@@ -188,8 +148,8 @@ export class MailService {
    */
   async sendWelcomeEmail(email: string, fullName: string): Promise<void> {
     const subject = 'Chào mừng bạn đến với Smart Clinic - Smart Clinic';
-    const loginUrl = `${this.configService.get('FRONTEND_URL')}/login`;
-    const html = this.compile('welcome', {
+    const loginUrl = this.buildUrl('/login');
+    const html = this.templates.render('welcome', {
       fullName,
       loginUrl,
       subject,
@@ -208,8 +168,8 @@ export class MailService {
     tempPassword: string,
   ): Promise<void> {
     const subject = 'Tài khoản Smart Clinic của bạn đã sẵn sàng - Smart Clinic';
-    const loginUrl = `${this.configService.get('FRONTEND_URL')}/login`;
-    const html = this.compile('welcome-temp-password', {
+    const loginUrl = this.buildUrl('/login');
+    const html = this.templates.render('welcome-temp-password', {
       fullName,
       email,
       tempPassword,
@@ -310,6 +270,10 @@ export class MailService {
     code?: string,
     mode = 'Console Mode',
   ): void {
+    const isProduction =
+      this.configService.get<string>('NODE_ENV') === 'production';
+    const safeCode = code ? (isProduction ? '[REDACTED]' : code) : undefined;
+
     this.logger.log(`
       ═══════════════════════════════════════
       📧 EMAIL (${mode})
@@ -317,8 +281,15 @@ export class MailService {
       To: ${to}
       Subject: ${subject}
       ${fullName ? `Name: ${fullName}` : ''}
-      ${code ? `OTP Code: ${code}` : ''}
+      ${safeCode ? `OTP/Temp Credential: ${safeCode}` : ''}
       ═══════════════════════════════════════
     `);
+  }
+
+  private buildUrl(path: string): string {
+    return buildFrontendUrl(
+      path,
+      this.configService.get<string>('FRONTEND_URL'),
+    );
   }
 }

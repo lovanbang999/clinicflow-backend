@@ -1,9 +1,10 @@
-import { Injectable, Inject } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import {
-  I_BOOKING_REPOSITORY,
-  IBookingRepository,
-} from '../../database/interfaces/booking.repository.interface';
+  I_SCHEDULE_REPOSITORY,
+  IScheduleRepository,
+} from 'src/core/database/interfaces/schedule.repository.interface';
 import { isValidUuid } from '../ai.provider';
+import { CLINIC_TIMEZONE } from 'src/common/utils/date.util';
 
 interface SlotWithRelations {
   id: string;
@@ -27,8 +28,8 @@ interface SlotWithRelations {
 @Injectable()
 export class ScheduleTool {
   constructor(
-    @Inject(I_BOOKING_REPOSITORY)
-    private readonly bookingRepository: IBookingRepository,
+    @Inject(I_SCHEDULE_REPOSITORY)
+    private readonly scheduleRepository: IScheduleRepository,
   ) {}
 
   async execute(args: {
@@ -52,7 +53,7 @@ export class ScheduleTool {
 
     const nowUTC = new Date();
     const todayVN = new Intl.DateTimeFormat('en-CA', {
-      timeZone: 'Asia/Ho_Chi_Minh',
+      timeZone: CLINIC_TIMEZONE,
     }).format(nowUTC);
     const todayStart = new Date(todayVN + 'T00:00:00.000Z');
 
@@ -80,7 +81,7 @@ export class ScheduleTool {
         whereClause.date = { gte: todayStart };
       }
 
-      const slots = (await this.bookingRepository.findManyDoctorScheduleSlot({
+      const slots = (await this.scheduleRepository.findManyDoctorScheduleSlot({
         where: whereClause,
         include: {
           doctor: {
@@ -105,7 +106,7 @@ export class ScheduleTool {
       })) as unknown as SlotWithRelations[];
 
       const slotDateFormatter = new Intl.DateTimeFormat('en-CA', {
-        timeZone: 'Asia/Ho_Chi_Minh',
+        timeZone: CLINIC_TIMEZONE,
       });
 
       return slots.filter((slot) => {
@@ -158,7 +159,7 @@ export class ScheduleTool {
           specialties: dp?.specialties,
           serviceId: defaultServiceId,
           date: new Intl.DateTimeFormat('en-CA', {
-            timeZone: 'Asia/Ho_Chi_Minh',
+            timeZone: CLINIC_TIMEZONE,
             year: 'numeric',
             month: '2-digit',
             day: '2-digit',

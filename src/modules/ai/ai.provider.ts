@@ -1,4 +1,6 @@
 import { GoogleGenAI, Type } from '@google/genai';
+import { CLINIC_TIMEZONE } from 'src/common/utils/date.util';
+import { ConfigService } from '@nestjs/config';
 
 // ─── Patient Context Type ─────────────────────────────────────────────────────
 export interface PatientContext {
@@ -45,7 +47,7 @@ function sanitizeForPrompt(value: string | null | undefined): string | null {
  */
 export function buildSystemPrompt(patient?: PatientContext): string {
   const now = new Date().toLocaleString('vi-VN', {
-    timeZone: 'Asia/Ho_Chi_Minh',
+    timeZone: CLINIC_TIMEZONE,
     weekday: 'long',
     year: 'numeric',
     month: 'long',
@@ -341,11 +343,12 @@ export const AI_PROVIDER = 'AI_PROVIDER';
 
 export const aiProvider = {
   provide: AI_PROVIDER,
-  useFactory: () => {
+  inject: [ConfigService],
+  useFactory: (config: ConfigService) => {
     const keys = [
-      process.env.GEMINI_API_KEY,
-      process.env.GEMINI_API_KEY_2,
-      process.env.GEMINI_API_KEY_3,
+      config.get<string>('GEMINI_API_KEY'),
+      config.get<string>('GEMINI_API_KEY_2'),
+      config.get<string>('GEMINI_API_KEY_3'),
     ].filter(Boolean) as string[];
 
     if (keys.length === 0) {

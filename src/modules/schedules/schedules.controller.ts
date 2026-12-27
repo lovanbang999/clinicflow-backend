@@ -1,44 +1,51 @@
 import {
-  Controller,
-  Get,
-  Post,
-  Delete,
   Body,
-  Param,
-  Query,
-  UseGuards,
+  Controller,
+  Delete,
+  Get,
   HttpCode,
   HttpStatus,
+  Param,
+  Post,
+  Query,
+  UseGuards,
 } from '@nestjs/common';
 import {
-  ApiTags,
-  ApiOperation,
-  ApiResponse,
   ApiBearerAuth,
+  ApiOperation,
   ApiQuery,
+  ApiResponse,
+  ApiTags,
 } from '@nestjs/swagger';
-import { SchedulesService } from './schedules.service';
-import { CreateWorkingHoursDto } from './dto/create-working-hours.dto';
+import { DayOfWeek, User, UserRole } from '@prisma/client';
+import { MessageCodes } from 'src/common/constants/message-codes.const';
+import { Authenticated } from 'src/common/decorators/authenticated.decorator';
+import { CurrentUser } from 'src/common/decorators/current-user.decorator';
+import { Public } from 'src/common/decorators/public.decorator';
+import { ResponseMessage } from 'src/common/decorators/response-message.decorator';
+import { Roles } from 'src/common/decorators/roles.decorator';
+import { JwtAuthGuard } from 'src/core/guards/jwt-auth.guard';
+import { RolesGuard } from 'src/core/guards/roles.guard';
+import { OffDaysService } from 'src/modules/schedules/services/off-days.service';
+import { SlotsService } from 'src/modules/schedules/services/slots.service';
+import { AvailableSlotsQueryDto } from './dto/available-slots-query.dto';
 import { BulkUpdateWorkingHoursDto } from './dto/bulk-update-working-hours.dto';
 import { CreateBreakTimeDto } from './dto/create-break-time.dto';
 import { CreateOffDayDto } from './dto/create-off-day.dto';
-import { AvailableSlotsQueryDto } from './dto/available-slots-query.dto';
-import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
-import { RolesGuard } from '../../common/guards/roles.guard';
-import { Roles } from '../../common/decorators/roles.decorator';
-import { Public } from '../../common/decorators/public.decorator';
-import { Authenticated } from '../../common/decorators/authenticated.decorator';
-import { UserRole, DayOfWeek, User } from '@prisma/client';
-import { CurrentUser } from '../../common/decorators/current-user.decorator';
-import { ResponseMessage } from '../../common/decorators/response-message.decorator';
-import { MessageCodes } from '../../common/constants/message-codes.const';
+import { CreateWorkingHoursDto } from './dto/create-working-hours.dto';
+import { SlotReservationDto } from './dto/slot-reservation.dto';
+import { SchedulesService } from './schedules.service';
 
 @ApiTags('schedules')
 @Controller('schedules')
 @UseGuards(JwtAuthGuard, RolesGuard)
 @ApiBearerAuth('JWT-auth')
 export class SchedulesController {
-  constructor(private readonly schedulesService: SchedulesService) {}
+  constructor(
+    private readonly schedulesService: SchedulesService,
+    private readonly offDaysService: OffDaysService,
+    private readonly slotsService: SlotsService,
+  ) {}
 
   @Post('working-hours')
   @Roles(UserRole.ADMIN, UserRole.DOCTOR)
@@ -232,7 +239,7 @@ export class SchedulesController {
   @ApiResponse({ status: 400, description: 'Invalid data or past date' })
   @ApiResponse({ status: 409, description: 'Off day already exists' })
   createOffDay(@Body() dto: CreateOffDayDto) {
-    return this.schedulesService.createOffDay(dto);
+    return this.offDaysService.createOffDay(dto);
   }
 
   @Get('off-days/preview')
@@ -254,7 +261,7 @@ export class SchedulesController {
     @Query('doctorId') doctorId: string,
     @Query('date') date: string,
   ) {
-    return this.schedulesService.previewOffDay(doctorId, date);
+    return this.offDaysService.previewOffDay(doctorId, date);
   }
 
   @Get('off-days/pending')
@@ -266,7 +273,7 @@ export class SchedulesController {
   @ApiOperation({ summary: 'Get all pending off days (ADMIN only)' })
   @ApiResponse({ status: 200, description: 'Pending off days list returned' })
   getPendingOffDays() {
-    return this.schedulesService.getPendingOffDays();
+    return this.offDaysService.getPendingOffDays();
   }
 
   @Post('off-days/:id/approve')
@@ -279,7 +286,7 @@ export class SchedulesController {
   @ApiOperation({ summary: 'Approve off day request (ADMIN only)' })
   @ApiResponse({ status: 200, description: 'Off day request approved' })
   approveOffDay(@Param('id') id: string, @CurrentUser() user: User) {
-    return this.schedulesService.approveOffDay(id, user.id);
+    return this.offDaysService.approveOffDay(id, user.id);
   }
 
   @Post('off-days/:id/reject')
@@ -292,7 +299,7 @@ export class SchedulesController {
   @ApiOperation({ summary: 'Reject off day request (ADMIN only)' })
   @ApiResponse({ status: 200, description: 'Off day request rejected' })
   rejectOffDay(@Param('id') id: string, @CurrentUser() user: User) {
-    return this.schedulesService.rejectOffDay(id, user.id);
+    return this.offDaysService.rejectOffDay(id, user.id);
   }
 
   @Get('off-days/:doctorId')
@@ -315,7 +322,7 @@ export class SchedulesController {
     @Query('startDate') startDate?: string,
     @Query('endDate') endDate?: string,
   ) {
-    return this.schedulesService.getOffDays(doctorId, startDate, endDate);
+    return this.offDaysService.getOffDays(doctorId, startDate, endDate);
   }
 
   @Delete('off-days/:doctorId/:date')
@@ -340,7 +347,7 @@ export class SchedulesController {
     @Param('doctorId') doctorId: string,
     @Param('date') date: string,
   ) {
-    return this.schedulesService.deleteOffDay(doctorId, date);
+    return this.offDaysService.deleteOffDay(doctorId, date);
   }
 
   @Get('available-slots')
@@ -384,24 +391,15 @@ export class SchedulesController {
     description: 'Doctor or service not found',
   })
   getAvailableSlots(@Query() queryDto: AvailableSlotsQueryDto) {
-    return this.schedulesService.getAvailableSlots(queryDto);
+    return this.slotsService.getAvailableSlots(queryDto);
   }
 
   @Post('reserve-slot')
   @Authenticated()
   @ResponseMessage(MessageCodes.SLOT_RESERVED, 'Slot reserved successfully')
   @ApiOperation({ summary: 'Temporarily lock a time slot for 5 minutes' })
-  reserveSlot(
-    @CurrentUser() user: User,
-    @Body()
-    dto: {
-      doctorId: string;
-      date: string;
-      startTime: string;
-      patientProfileId: string;
-    },
-  ) {
-    return this.schedulesService.reserveSlot(
+  reserveSlot(@CurrentUser() user: User, @Body() dto: SlotReservationDto) {
+    return this.slotsService.reserveSlot(
       dto.doctorId,
       dto.date,
       dto.startTime,
@@ -415,17 +413,8 @@ export class SchedulesController {
   @HttpCode(HttpStatus.OK)
   @ResponseMessage(MessageCodes.SLOT_RELEASED, 'Slot released successfully')
   @ApiOperation({ summary: 'Release a temporarily locked time slot' })
-  releaseSlot(
-    @CurrentUser() user: User,
-    @Body()
-    dto: {
-      doctorId: string;
-      date: string;
-      startTime: string;
-      patientProfileId: string;
-    },
-  ) {
-    return this.schedulesService.releaseSlot(
+  releaseSlot(@CurrentUser() user: User, @Body() dto: SlotReservationDto) {
+    return this.slotsService.releaseSlot(
       dto.doctorId,
       dto.date,
       dto.startTime,
@@ -447,7 +436,10 @@ export class SchedulesController {
     status: 200,
     description: 'Bulk working hours updated successfully',
   })
-  bulkUpdateWorkingHours(@Body() dto: BulkUpdateWorkingHoursDto) {
-    return this.schedulesService.bulkUpdateWorkingHours(dto);
+  bulkUpdateWorkingHours(
+    @Body() dto: BulkUpdateWorkingHoursDto,
+    @CurrentUser() user: User,
+  ) {
+    return this.schedulesService.bulkUpdateWorkingHours(dto, user);
   }
 }

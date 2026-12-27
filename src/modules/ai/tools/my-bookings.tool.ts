@@ -2,8 +2,9 @@ import { Injectable, Inject } from '@nestjs/common';
 import {
   I_BOOKING_REPOSITORY,
   IBookingRepository,
-} from '../../database/interfaces/booking.repository.interface';
+} from 'src/core/database/interfaces/booking.repository.interface';
 import { BookingStatus } from '@prisma/client';
+import { CLINIC_TIMEZONE } from 'src/common/utils/date.util';
 
 const ACTIVE_STATUSES: BookingStatus[] = [
   BookingStatus.PENDING,
@@ -64,7 +65,7 @@ export class MyBookingsTool {
         bookingId: b.id,
         bookingCode: b.bookingCode,
         date: new Intl.DateTimeFormat('vi-VN', {
-          timeZone: 'Asia/Ho_Chi_Minh',
+          timeZone: CLINIC_TIMEZONE,
           day: '2-digit',
           month: '2-digit',
           year: 'numeric',

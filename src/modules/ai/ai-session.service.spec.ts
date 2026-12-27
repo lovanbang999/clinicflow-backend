@@ -3,11 +3,11 @@ import { AiSessionService } from './ai-session.service';
 import {
   I_AI_REPOSITORY,
   IAiRepository,
-} from '../database/interfaces/ai.repository.interface';
+} from 'src/core/database/interfaces/ai.repository.interface';
 import {
   I_PROFILE_REPOSITORY,
   IProfileRepository,
-} from '../database/interfaces/profile.repository.interface';
+} from 'src/core/database/interfaces/profile.repository.interface';
 import { AiSessionOutcome, AiMessageRole } from '@prisma/client';
 
 type MockAiRepo = Partial<Record<keyof IAiRepository, jest.Mock>>;

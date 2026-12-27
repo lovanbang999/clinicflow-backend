@@ -1,18 +1,20 @@
+import { ConflictException, NotFoundException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
-import { UsersController } from './users.controller';
-import { UsersService } from './users.service';
-import { NotFoundException, ConflictException } from '@nestjs/common';
+import { Gender, UserRole } from '@prisma/client';
+import { PatientsService } from 'src/modules/users/services/patients.service';
+import { TechniciansService } from 'src/modules/users/services/technicians.service';
+import { ChangePasswordDto } from './dto/change-password.dto';
 import { CreateUserDto } from './dto/create-user.dto';
+import { FilterPatientDto } from './dto/filter-patient.dto';
+import { FilterUserDto } from './dto/filter-user.dto';
 import {
-  RegisterPatientDto,
   CreateGuestPatientDto,
+  RegisterPatientDto,
 } from './dto/quick-create-patient.dto';
 import { UpdatePatientProfileDto } from './dto/update-patient-profile.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
-import { ChangePasswordDto } from './dto/change-password.dto';
-import { FilterUserDto } from './dto/filter-user.dto';
-import { FilterPatientDto } from './dto/filter-patient.dto';
-import { UserRole, Gender } from '@prisma/client';
+import { UsersController } from './users.controller';
+import { UsersService } from './users.service';
 
 describe('UsersController', () => {
   let controller: UsersController;
@@ -44,6 +46,14 @@ describe('UsersController', () => {
       providers: [
         {
           provide: UsersService,
+          useValue: serviceMock,
+        },
+        {
+          provide: TechniciansService,
+          useValue: serviceMock,
+        },
+        {
+          provide: PatientsService,
           useValue: serviceMock,
         },
       ],

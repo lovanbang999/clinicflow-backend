@@ -48,7 +48,11 @@ describe('NotificationsGateway', () => {
   });
 
   describe('handleAuthenticate', () => {
-    let mockClient: { join: jest.Mock; id: string };
+    let mockClient: {
+      join: jest.Mock;
+      id: string;
+      data?: { user?: { id: string; role?: UserRole } };
+    };
 
     beforeEach(() => {
       mockClient = {
@@ -57,19 +61,16 @@ describe('NotificationsGateway', () => {
       };
     });
 
-    it('should return early if userId is empty', () => {
-      const result = gateway.handleAuthenticate(mockClient as never, {
-        userId: '',
-      });
+    it('should reject unauthenticated socket without verified user data', () => {
+      const result = gateway.handleAuthenticate(mockClient as never);
 
-      expect(result).toBeUndefined();
+      expect(result).toEqual({ event: 'error', data: 'Unauthorized' });
       expect(mockClient.join).not.toHaveBeenCalled();
     });
 
-    it('should join user room and return authenticated event', () => {
-      const result = gateway.handleAuthenticate(mockClient as never, {
-        userId: 'u-1',
-      });
+    it('should join verified user room and return authenticated event', () => {
+      mockClient.data = { user: { id: 'u-1' } };
+      const result = gateway.handleAuthenticate(mockClient as never);
 
       expect(mockClient.join).toHaveBeenCalledWith('user_u-1');
       expect(result).toEqual({
@@ -78,31 +79,15 @@ describe('NotificationsGateway', () => {
       });
     });
 
-    it('should join user room AND role room if role is provided', () => {
-      const result = gateway.handleAuthenticate(mockClient as never, {
-        userId: 'u-2',
-        role: UserRole.RECEPTIONIST,
-      });
+    it('should join verified user room AND role room', () => {
+      mockClient.data = { user: { id: 'u-2', role: UserRole.RECEPTIONIST } };
+      const result = gateway.handleAuthenticate(mockClient as never);
 
       expect(mockClient.join).toHaveBeenCalledWith('user_u-2');
       expect(mockClient.join).toHaveBeenCalledWith('role_RECEPTIONIST');
       expect(result).toEqual({
         event: 'authenticated',
         data: { userId: 'u-2', role: UserRole.RECEPTIONIST },
-      });
-    });
-
-    it('should handle string-form data by extracting userId', () => {
-      // When data is a plain string (legacy socket clients)
-      const result = gateway.handleAuthenticate(
-        mockClient as never,
-        'u-3' as never,
-      );
-
-      expect(mockClient.join).toHaveBeenCalledWith('user_u-3');
-      expect(result).toEqual({
-        event: 'authenticated',
-        data: { userId: 'u-3', role: undefined },
       });
     });
   });

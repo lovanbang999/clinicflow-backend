@@ -1,9 +1,10 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { format } from 'date-fns';
 import { vi } from 'date-fns/locale';
-import { NotificationsService } from '../../notifications/notifications.service';
-import { BookingWithRelations } from '../../database/types/prisma-payload.types';
+import { NotificationsService } from 'src/modules/notifications/notifications.service';
+import { BookingWithRelations } from 'src/core/database/types/prisma-payload.types';
 import { BookingStatus } from '@prisma/client';
+import { buildBookingEmailData } from 'src/modules/notifications/utils/booking-email.util';
 
 @Injectable()
 export class BookingNotificationService {
@@ -20,20 +21,7 @@ export class BookingNotificationService {
 
     try {
       await this.notificationsService.sendBookingConfirmation({
-        bookingId: booking.id,
-        patientId: booking.patientProfile.userId ?? undefined,
-        patientName: booking.patientProfile.fullName,
-        patientEmail: email,
-        doctorName: booking.doctor.fullName,
-        serviceName: booking.service?.name ?? 'Tư vấn (Chưa xác định)',
-        bookingDate: this.formatDate(booking.bookingDate),
-        startTime: booking.startTime ?? '',
-        endTime: booking.endTime ?? '',
-        duration: booking.service?.durationMinutes ?? 0,
-        status: booking.status,
-        price: booking.service?.price
-          ? Number(booking.service.price)
-          : undefined,
+        ...buildBookingEmailData(booking, email),
         patientNotes: booking.patientNotes ?? undefined,
       });
     } catch (error) {
@@ -54,22 +42,9 @@ export class BookingNotificationService {
     if (!email) return;
 
     try {
-      await this.notificationsService.sendBookingCancellation({
-        bookingId: booking.id,
-        patientId: booking.patientProfile.userId ?? undefined,
-        patientName: booking.patientProfile.fullName,
-        patientEmail: email,
-        doctorName: booking.doctor.fullName,
-        serviceName: booking.service?.name ?? 'Tư vấn (Chưa xác định)',
-        bookingDate: this.formatDate(booking.bookingDate),
-        startTime: booking.startTime ?? '',
-        endTime: booking.endTime ?? '',
-        duration: booking.service?.durationMinutes ?? 0,
-        status: booking.status,
-        price: booking.service?.price
-          ? Number(booking.service.price)
-          : undefined,
-      });
+      await this.notificationsService.sendBookingCancellation(
+        buildBookingEmailData(booking, email),
+      );
     } catch (error) {
       this.logger.error(
         'Failed to send cancellation notification',
@@ -158,14 +133,5 @@ export class BookingNotificationService {
         error instanceof Error ? error.stack : String(error),
       );
     }
-  }
-
-  private formatDate(date: Date): string {
-    return new Date(date).toLocaleDateString('en-US', {
-      weekday: 'long',
-      year: 'numeric',
-      month: 'long',
-      day: 'numeric',
-    });
   }
 }

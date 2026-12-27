@@ -3,11 +3,12 @@ import { AiSessionOutcome, AiMessageRole } from '@prisma/client';
 import {
   I_AI_REPOSITORY,
   IAiRepository,
-} from '../database/interfaces/ai.repository.interface';
+} from 'src/core/database/interfaces/ai.repository.interface';
 import {
   I_PROFILE_REPOSITORY,
   IProfileRepository,
-} from '../database/interfaces/profile.repository.interface';
+} from 'src/core/database/interfaces/profile.repository.interface';
+import { getSkip } from 'src/common/utils/pagination.util';
 
 export interface SessionListItem {
   id: string;
@@ -136,7 +137,7 @@ export class AiSessionService {
     page = 1,
     limit = 20,
   ): Promise<ListSessionsResponse> {
-    const skip = (page - 1) * limit;
+    const skip = getSkip(page, limit);
 
     const [sessions, total] = await Promise.all([
       this.aiRepository.findSessionsPaginated(userId, skip, limit),

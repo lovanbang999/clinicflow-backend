@@ -1,5 +1,5 @@
 import { NotificationsCleanupService } from './notifications-cleanup.service';
-import { I_SYSTEM_REPOSITORY } from '../database/interfaces/system.repository.interface';
+import { I_SYSTEM_REPOSITORY } from 'src/core/database/interfaces/system.repository.interface';
 
 describe('NotificationsCleanupService', () => {
   let service: NotificationsCleanupService;

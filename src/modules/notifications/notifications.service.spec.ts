@@ -3,8 +3,8 @@ import { NotificationsService } from './notifications.service';
 import { MailService } from './mail.service';
 import { ConfigService } from '@nestjs/config';
 import { NotificationsGateway } from './notifications.gateway';
-import { I_SYSTEM_REPOSITORY } from '../database/interfaces/system.repository.interface';
-import { I_USER_REPOSITORY } from '../database/interfaces/user.repository.interface';
+import { I_SYSTEM_REPOSITORY } from 'src/core/database/interfaces/system.repository.interface';
+import { I_USER_REPOSITORY } from 'src/core/database/interfaces/user.repository.interface';
 import { NotificationType, UserRole } from '@prisma/client';
 
 describe('NotificationsService', () => {

@@ -1,34 +1,40 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
+import { BookingStatus, UserRole } from '@prisma/client';
 import {
-  IBookingRepository,
-  I_BOOKING_REPOSITORY,
-} from '../../database/interfaces/booking.repository.interface';
+  I_BOOKING_ANALYTICS_REPOSITORY,
+  IBookingAnalyticsRepository,
+} from 'src/core/database/interfaces/booking-analytics.repository.interface';
 import {
-  IFinanceRepository,
-  I_FINANCE_REPOSITORY,
-} from '../../database/interfaces/finance.repository.interface';
+  I_FINANCE_ANALYTICS_REPOSITORY,
+  IFinanceAnalyticsRepository,
+} from 'src/core/database/interfaces/finance-analytics.repository.interface';
 import {
-  IProfileRepository,
   I_PROFILE_REPOSITORY,
-} from '../../database/interfaces/profile.repository.interface';
+  IProfileRepository,
+} from 'src/core/database/interfaces/profile.repository.interface';
 import {
-  IUserRepository,
+  I_STAFF_REPOSITORY,
+  IStaffRepository,
+} from 'src/core/database/interfaces/staff.repository.interface';
+import {
   I_USER_REPOSITORY,
-} from '../../database/interfaces/user.repository.interface';
-import { Inject } from '@nestjs/common';
-import { UserRole, BookingStatus } from '@prisma/client';
+  IUserRepository,
+} from 'src/core/database/interfaces/user.repository.interface';
 import { DateRangeQueryDto } from '../analytics/dto/date-range.query.dto';
+import { sumBy } from 'src/common/utils/collection.util';
 
 @Injectable()
 export class AdminDashboardService {
   constructor(
-    @Inject(I_BOOKING_REPOSITORY)
-    private readonly bookingRepository: IBookingRepository,
-    @Inject(I_FINANCE_REPOSITORY)
-    private readonly financeRepository: IFinanceRepository,
+    @Inject(I_BOOKING_ANALYTICS_REPOSITORY)
+    private readonly bookingAnalyticsRepository: IBookingAnalyticsRepository,
+    @Inject(I_FINANCE_ANALYTICS_REPOSITORY)
+    private readonly financeAnalyticsRepository: IFinanceAnalyticsRepository,
     @Inject(I_PROFILE_REPOSITORY)
     private readonly profileRepository: IProfileRepository,
     @Inject(I_USER_REPOSITORY) private readonly userRepository: IUserRepository,
+    @Inject(I_STAFF_REPOSITORY)
+    private readonly staffRepository: IStaffRepository,
   ) {}
 
   async getDashboardOverview(query: DateRangeQueryDto) {
@@ -51,8 +57,8 @@ export class AdminDashboardService {
       allPaid,
     ] = await Promise.all([
       this.profileRepository.countTotalPatients(),
-      this.userRepository.countActiveDoctors(),
-      this.bookingRepository.countTotalBookings(),
+      this.staffRepository.countActiveDoctors(),
+      this.bookingAnalyticsRepository.countTotalBookings(),
       this.profileRepository.countPatientsByDateRange(periodGte, filterLte),
       !from
         ? this.profileRepository.countPatientsByDateRange(
@@ -60,25 +66,22 @@ export class AdminDashboardService {
             new Date(startOfMonth.getTime() - 1),
           )
         : Promise.resolve(0),
-      this.financeRepository.findPaidInvoicesForAnalytics({
+      this.financeAnalyticsRepository.findPaidInvoicesForAnalytics({
         gte: periodGte,
         lte: filterLte,
       }),
-      this.financeRepository.findPaidInvoicesForAnalytics({}),
+      this.financeAnalyticsRepository.findPaidInvoicesForAnalytics({}),
     ]);
 
-    const totalRevenue = allPaid.reduce(
-      (sum, inv) => sum + Number(inv.totalAmount),
-      0,
-    );
+    const totalRevenue = sumBy(allPaid, (inv) => inv.totalAmount);
 
-    const periodRevenue = currentPeriodInvoices.reduce(
-      (sum, inv) => sum + Number(inv.totalAmount),
-      0,
+    const periodRevenue = sumBy(
+      currentPeriodInvoices,
+      (inv) => inv.totalAmount,
     );
 
     const periodBookings =
-      await this.bookingRepository.countBookingsByDateRange(
+      await this.bookingAnalyticsRepository.countBookingsByDateRange(
         periodGte,
         filterLte,
       );
@@ -99,7 +102,7 @@ export class AdminDashboardService {
             )
             .reduce((sum, inv) => sum + Number(inv.totalAmount), 0),
         ),
-        this.bookingRepository.countBookingsByDateRange(
+        this.bookingAnalyticsRepository.countBookingsByDateRange(
           startOfLastMonth,
           new Date(startOfMonth.getTime() - 1),
         ),
@@ -152,8 +155,8 @@ export class AdminDashboardService {
 
     const [bookingCount, completedCount, newPatients, paidInvoices] =
       await Promise.all([
-        this.bookingRepository.countBookingsByDateRange(start, end),
-        this.bookingRepository.countBookingsByStatusAndDateRange(
+        this.bookingAnalyticsRepository.countBookingsByDateRange(start, end),
+        this.bookingAnalyticsRepository.countBookingsByStatusAndDateRange(
           BookingStatus.COMPLETED,
           start,
           end,
@@ -163,16 +166,13 @@ export class AdminDashboardService {
           start,
           end,
         ),
-        this.financeRepository.findPaidInvoicesForAnalytics({
+        this.financeAnalyticsRepository.findPaidInvoicesForAnalytics({
           gte: start,
           lte: end,
         }),
       ]);
 
-    const revenue = paidInvoices.reduce(
-      (sum, inv) => sum + Number(inv.totalAmount),
-      0,
-    );
+    const revenue = sumBy(paidInvoices, (inv) => inv.totalAmount);
 
     const successRate =
       bookingCount > 0 ? Math.round((completedCount / bookingCount) * 100) : 0;

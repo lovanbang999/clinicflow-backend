@@ -1,10 +1,11 @@
-import { Test, TestingModule } from '@nestjs/testing';
-import { SuggestionsService } from './suggestions.service';
-import { I_USER_REPOSITORY } from '../database/interfaces/user.repository.interface';
-import { I_CATALOG_REPOSITORY } from '../database/interfaces/catalog.repository.interface';
-import { I_BOOKING_REPOSITORY } from '../database/interfaces/booking.repository.interface';
 import { BadRequestException } from '@nestjs/common';
+import { Test, TestingModule } from '@nestjs/testing';
 import { DayOfWeek } from '@prisma/client';
+import { I_BOOKING_REPOSITORY } from 'src/core/database/interfaces/booking.repository.interface';
+import { I_CATALOG_REPOSITORY } from 'src/core/database/interfaces/catalog.repository.interface';
+import { I_STAFF_REPOSITORY } from 'src/core/database/interfaces/staff.repository.interface';
+import { I_USER_REPOSITORY } from 'src/core/database/interfaces/user.repository.interface';
+import { SuggestionsService } from './suggestions.service';
 
 describe('SuggestionsService', () => {
   let service: SuggestionsService;
@@ -32,6 +33,7 @@ describe('SuggestionsService', () => {
       providers: [
         SuggestionsService,
         { provide: I_USER_REPOSITORY, useValue: userRepositoryMock },
+        { provide: I_STAFF_REPOSITORY, useValue: userRepositoryMock },
         { provide: I_CATALOG_REPOSITORY, useValue: catalogRepositoryMock },
         { provide: I_BOOKING_REPOSITORY, useValue: bookingRepositoryMock },
       ],

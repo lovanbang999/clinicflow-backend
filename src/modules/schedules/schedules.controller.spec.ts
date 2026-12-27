@@ -1,13 +1,15 @@
+import { BadRequestException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
-import { SchedulesController } from './schedules.controller';
-import { SchedulesService } from './schedules.service';
-import { CreateWorkingHoursDto } from './dto/create-working-hours.dto';
+import { DayOfWeek, User } from '@prisma/client';
+import { OffDaysService } from 'src/modules/schedules/services/off-days.service';
+import { SlotsService } from 'src/modules/schedules/services/slots.service';
+import { AvailableSlotsQueryDto } from './dto/available-slots-query.dto';
 import { BulkUpdateWorkingHoursDto } from './dto/bulk-update-working-hours.dto';
 import { CreateBreakTimeDto } from './dto/create-break-time.dto';
 import { CreateOffDayDto } from './dto/create-off-day.dto';
-import { AvailableSlotsQueryDto } from './dto/available-slots-query.dto';
-import { User, DayOfWeek } from '@prisma/client';
-import { BadRequestException } from '@nestjs/common';
+import { CreateWorkingHoursDto } from './dto/create-working-hours.dto';
+import { SchedulesController } from './schedules.controller';
+import { SchedulesService } from './schedules.service';
 
 describe('SchedulesController', () => {
   let controller: SchedulesController;
@@ -36,7 +38,11 @@ describe('SchedulesController', () => {
 
     const module: TestingModule = await Test.createTestingModule({
       controllers: [SchedulesController],
-      providers: [{ provide: SchedulesService, useValue: serviceMock }],
+      providers: [
+        { provide: SchedulesService, useValue: serviceMock },
+        { provide: OffDaysService, useValue: serviceMock },
+        { provide: SlotsService, useValue: serviceMock },
+      ],
     }).compile();
 
     controller = module.get<SchedulesController>(SchedulesController);
@@ -338,7 +344,8 @@ describe('SchedulesController', () => {
   });
 
   describe('bulkUpdateWorkingHours', () => {
-    it('should call bulkUpdateWorkingHours with DTO', async () => {
+    it('should call bulkUpdateWorkingHours with DTO and current user', async () => {
+      const mockUser = { id: 'doc-123' } as User;
       const dto: BulkUpdateWorkingHoursDto = {
         doctorId: 'doc-123',
         items: [
@@ -353,9 +360,12 @@ describe('SchedulesController', () => {
       const expected = { success: true };
       serviceMock.bulkUpdateWorkingHours.mockResolvedValue(expected);
 
-      const result = await controller.bulkUpdateWorkingHours(dto);
+      const result = await controller.bulkUpdateWorkingHours(dto, mockUser);
 
-      expect(serviceMock.bulkUpdateWorkingHours).toHaveBeenCalledWith(dto);
+      expect(serviceMock.bulkUpdateWorkingHours).toHaveBeenCalledWith(
+        dto,
+        mockUser,
+      );
       expect(result).toBe(expected);
     });
   });

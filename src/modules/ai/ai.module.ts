@@ -10,8 +10,8 @@ import { MyBookingsTool } from './tools/my-bookings.tool';
 import { CloudflareAdapter } from './cloudflare.adapter';
 import { GroqAdapter } from './groq.adapter';
 import { AiSessionService } from './ai-session.service';
-import { BookingsModule } from '../bookings/bookings.module';
-import { DatabaseModule } from '../database/database.module';
+import { BookingsModule } from 'src/modules/bookings/bookings.module';
+import { DatabaseModule } from 'src/core/database/database.module';
 
 @Module({
   imports: [DatabaseModule, BookingsModule],

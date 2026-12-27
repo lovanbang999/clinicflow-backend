@@ -2,7 +2,7 @@ import {
   ResponseMessage,
   RESPONSE_MESSAGE_METADATA,
 } from './response-message.decorator';
-import { MessageCodes } from '../constants/message-codes.const';
+import { MessageCodes } from 'src/common/constants/message-codes.const';
 
 interface ResponseMessageMeta {
   messageCode: string;

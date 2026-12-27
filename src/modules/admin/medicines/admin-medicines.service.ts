@@ -1,26 +1,27 @@
-import { Injectable, BadRequestException, Inject } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable } from '@nestjs/common';
+import { MessageCodes } from 'src/common/constants/message-codes.const';
+import { ApiException } from 'src/common/exceptions/api.exception';
 import {
-  I_CLINICAL_REPOSITORY,
-  IClinicalRepository,
-} from '../../database/interfaces/clinical.repository.interface';
-import { ApiException } from '../../../common/exceptions/api.exception';
-import { MessageCodes } from '../../../common/constants/message-codes.const';
+  I_MEDICINE_REPOSITORY,
+  IMedicineRepository,
+} from 'src/core/database/interfaces/medicine.repository.interface';
 import { AdminCreateMedicineDto } from './dto/admin-create-medicine.dto';
 import { AdminUpdateMedicineDto } from './dto/admin-update-medicine.dto';
 import { FilterMedicineDto } from './dto/filter-medicine.dto';
+import { buildPagination } from 'src/common/utils/pagination.util';
 
 @Injectable()
 export class AdminMedicinesService {
   constructor(
-    @Inject(I_CLINICAL_REPOSITORY)
-    private readonly clinicalRepository: IClinicalRepository,
+    @Inject(I_MEDICINE_REPOSITORY)
+    private readonly medicineRepository: IMedicineRepository,
   ) {}
 
   /**
    * GET /admin/medicines/statistics
    */
   async getMedicineStatistics() {
-    const stats = await this.clinicalRepository.getMedicineStatistics();
+    const stats = await this.medicineRepository.getMedicineStatistics();
 
     return {
       totalMedicines: stats.totalMedicines,
@@ -38,7 +39,7 @@ export class AdminMedicinesService {
     const { isActive, search, page = 1, limit = 10 } = filterDto;
 
     const [medicines, total] =
-      await this.clinicalRepository.findMedicinesWithPagination(
+      await this.medicineRepository.findMedicinesWithPagination(
         { isActive, search },
         page,
         limit,
@@ -46,12 +47,7 @@ export class AdminMedicinesService {
 
     return {
       medicines,
-      pagination: {
-        total,
-        page,
-        limit,
-        totalPages: Math.ceil(total / limit),
-      },
+      pagination: buildPagination(total, page, limit),
     };
   }
 
@@ -59,7 +55,7 @@ export class AdminMedicinesService {
    * GET /admin/medicines/:id
    */
   async findOneMedicine(id: string) {
-    const medicine = await this.clinicalRepository.findMedicineDetail(id);
+    const medicine = await this.medicineRepository.findMedicineDetail(id);
     if (!medicine) {
       throw new ApiException(
         MessageCodes.MEDICINE_NOT_FOUND,
@@ -76,7 +72,7 @@ export class AdminMedicinesService {
    */
   async createMedicine(dto: AdminCreateMedicineDto) {
     // Check if code already exists
-    const existing = await this.clinicalRepository.findMedicineByCode(dto.code);
+    const existing = await this.medicineRepository.findMedicineByCode(dto.code);
     if (existing) {
       throw new ApiException(
         MessageCodes.MEDICINE_CODE_EXISTS,
@@ -86,7 +82,7 @@ export class AdminMedicinesService {
       );
     }
 
-    const medicine = await this.clinicalRepository.createMedicinePlain({
+    const medicine = await this.medicineRepository.createMedicinePlain({
       code: dto.code,
       genericName: dto.genericName,
       brandName: dto.brandName,
@@ -115,7 +111,7 @@ export class AdminMedicinesService {
    * PATCH /admin/medicines/:id
    */
   async updateMedicine(id: string, dto: AdminUpdateMedicineDto) {
-    const medicine = await this.clinicalRepository.findMedicineDetail(id);
+    const medicine = await this.medicineRepository.findMedicineDetail(id);
     if (!medicine) {
       throw new ApiException(
         MessageCodes.MEDICINE_NOT_FOUND,
@@ -126,7 +122,7 @@ export class AdminMedicinesService {
     }
 
     if (dto.code) {
-      const existing = await this.clinicalRepository.findMedicineByCode(
+      const existing = await this.medicineRepository.findMedicineByCode(
         dto.code,
         id,
       );
@@ -140,7 +136,7 @@ export class AdminMedicinesService {
       }
     }
 
-    const updated = await this.clinicalRepository.updateMedicineById(id, {
+    const updated = await this.medicineRepository.updateMedicineById(id, {
       ...(dto.code !== undefined && { code: dto.code }),
       ...(dto.genericName !== undefined && { genericName: dto.genericName }),
       ...(dto.brandName !== undefined && { brandName: dto.brandName }),
@@ -180,7 +176,7 @@ export class AdminMedicinesService {
    * Soft-delete setting isActive = false.
    */
   async removeMedicine(id: string) {
-    const medicine = await this.clinicalRepository.findMedicineDetail(id);
+    const medicine = await this.medicineRepository.findMedicineDetail(id);
     if (!medicine) {
       throw new ApiException(
         MessageCodes.MEDICINE_NOT_FOUND,
@@ -190,7 +186,7 @@ export class AdminMedicinesService {
       );
     }
 
-    const deactivated = await this.clinicalRepository.updateMedicineById(id, {
+    const deactivated = await this.medicineRepository.updateMedicineById(id, {
       isActive: false,
     });
 
@@ -201,7 +197,7 @@ export class AdminMedicinesService {
    * PATCH /admin/medicines/:id/restore
    */
   async restoreMedicine(id: string) {
-    const medicine = await this.clinicalRepository.findMedicineDetail(id);
+    const medicine = await this.medicineRepository.findMedicineDetail(id);
     if (!medicine) {
       throw new ApiException(
         MessageCodes.MEDICINE_NOT_FOUND,
@@ -215,7 +211,7 @@ export class AdminMedicinesService {
       throw new BadRequestException('Medicine is already active');
     }
 
-    const restored = await this.clinicalRepository.updateMedicineById(id, {
+    const restored = await this.medicineRepository.updateMedicineById(id, {
       isActive: true,
     });
 

@@ -3,8 +3,9 @@ import { ConfigModule } from '@nestjs/config';
 import { ScheduleModule } from '@nestjs/schedule';
 import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
-import { TransformInterceptor } from './common/interceptors/transform.interceptor';
-import { PrismaModule } from './modules/prisma/prisma.module';
+import { TransformInterceptor } from './core/interceptors/transform.interceptor';
+import { LoggingInterceptor } from './core/interceptors/logging.interceptor';
+import { PrismaModule } from './core/database/prisma/prisma.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { UsersModule } from './modules/users/users.module';
 import { ServicesModule } from './modules/services/services.module';
@@ -13,7 +14,7 @@ import { BookingsModule } from './modules/bookings/bookings.module';
 import { QueueModule } from './modules/queue/queue.module';
 import { SuggestionsModule } from './modules/suggestions/suggestions.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
-import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
+import { JwtAuthGuard } from './core/guards/jwt-auth.guard';
 import { UploadModule } from './modules/upload/upload.module';
 import { AdminModule } from './modules/admin/admin.module';
 import { MedicalRecordsModule } from './modules/medical-records/medical-records.module';
@@ -26,6 +27,8 @@ import { AnalyticsModule } from './modules/analytics/analytics.module';
 import { AiModule } from './modules/ai/ai.module';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
+import { validateEnv } from './config/env.validation';
+import { throttlerConfig } from './config/throttler.config';
 
 @Module({
   controllers: [AppController],
@@ -34,11 +37,9 @@ import { AppService } from './app.service';
     ConfigModule.forRoot({
       isGlobal: true,
       envFilePath: '.env',
+      validate: validateEnv,
     }),
-    ThrottlerModule.forRoot([
-      { name: 'short', ttl: 1000, limit: 10 }, // max 10 req/sec per IP
-      { name: 'medium', ttl: 60000, limit: 100 }, // max 100 req/min per IP
-    ]),
+    ThrottlerModule.forRoot(throttlerConfig),
     ScheduleModule.forRoot(),
 
     // Global modules
@@ -75,6 +76,11 @@ import { AppService } from './app.service';
     {
       provide: APP_GUARD,
       useClass: JwtAuthGuard,
+    },
+    // Global interceptor for request logging
+    {
+      provide: APP_INTERCEPTOR,
+      useClass: LoggingInterceptor,
     },
     // Global interceptor for standard API responses mapping
     {

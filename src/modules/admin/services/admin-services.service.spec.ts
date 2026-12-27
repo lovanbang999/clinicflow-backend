@@ -1,9 +1,10 @@
-import { Test, TestingModule } from '@nestjs/testing';
-import { AdminServicesService } from './admin-services.service';
-import { I_CATALOG_REPOSITORY } from '../../database/interfaces/catalog.repository.interface';
-import { I_BOOKING_REPOSITORY } from '../../database/interfaces/booking.repository.interface';
-import { ApiException } from '../../../common/exceptions/api.exception';
 import { BadRequestException } from '@nestjs/common';
+import { Test, TestingModule } from '@nestjs/testing';
+import { ApiException } from 'src/common/exceptions/api.exception';
+import { I_BOOKING_ANALYTICS_REPOSITORY } from 'src/core/database/interfaces/booking-analytics.repository.interface';
+import { I_BOOKING_REPOSITORY } from 'src/core/database/interfaces/booking.repository.interface';
+import { I_CATALOG_REPOSITORY } from 'src/core/database/interfaces/catalog.repository.interface';
+import { AdminServicesService } from './admin-services.service';
 
 describe('AdminServicesService', () => {
   let service: AdminServicesService;
@@ -31,6 +32,10 @@ describe('AdminServicesService', () => {
         AdminServicesService,
         { provide: I_CATALOG_REPOSITORY, useValue: catalogRepositoryMock },
         { provide: I_BOOKING_REPOSITORY, useValue: bookingRepositoryMock },
+        {
+          provide: I_BOOKING_ANALYTICS_REPOSITORY,
+          useValue: bookingRepositoryMock,
+        },
       ],
     }).compile();
 

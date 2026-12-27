@@ -1,28 +1,32 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { BookingsService } from './bookings.service';
-import { I_BOOKING_REPOSITORY } from '../database/interfaces/booking.repository.interface';
-import { I_USER_REPOSITORY } from '../database/interfaces/user.repository.interface';
-import { I_CATALOG_REPOSITORY } from '../database/interfaces/catalog.repository.interface';
-import { I_PROFILE_REPOSITORY } from '../database/interfaces/profile.repository.interface';
-import { I_CLINICAL_REPOSITORY } from '../database/interfaces/clinical.repository.interface';
-import { BookingValidatorService } from './services/booking-validator.service';
-import { BookingNotificationService } from './services/booking-notification.service';
-import { QueueGateway } from '../queue/queue.gateway';
-import { QueueService } from '../queue/queue.service';
-import { BillingService } from '../billing/billing.service';
-import { NotificationsService } from '../notifications/notifications.service';
-import { SequenceService } from '../database/services/sequence.service';
-import { RedisService } from '../database/services/redis.service';
 import {
-  BookingStatus,
-  BookingSource,
   BookingPriority,
+  BookingSource,
+  BookingStatus,
   UserRole,
 } from '@prisma/client';
-import { ApiException } from '../../common/exceptions/api.exception';
+import { ApiException } from 'src/common/exceptions/api.exception';
+import { I_BOOKING_ANALYTICS_REPOSITORY } from 'src/core/database/interfaces/booking-analytics.repository.interface';
+import { I_BOOKING_REPOSITORY } from 'src/core/database/interfaces/booking.repository.interface';
+import { I_CATALOG_REPOSITORY } from 'src/core/database/interfaces/catalog.repository.interface';
+import { I_PROFILE_REPOSITORY } from 'src/core/database/interfaces/profile.repository.interface';
+import { I_SCHEDULE_REPOSITORY } from 'src/core/database/interfaces/schedule.repository.interface';
+import { I_USER_REPOSITORY } from 'src/core/database/interfaces/user.repository.interface';
+import { I_VISIT_SERVICE_ORDER_REPOSITORY } from 'src/core/database/interfaces/visit-service-order.repository.interface';
+import { SequenceService } from 'src/core/database/sequence.service';
+import { RedisService } from 'src/core/redis/redis.service';
+import { BillingService } from 'src/modules/billing/billing.service';
+import { NotificationsService } from 'src/modules/notifications/notifications.service';
+import { QueueGateway } from 'src/modules/queue/queue.gateway';
+import { QueueService } from 'src/modules/queue/queue.service';
+import { BookingsService } from './bookings.service';
+import { BookingCreationService } from './services/booking-creation.service';
+import { BookingNotificationService } from './services/booking-notification.service';
+import { BookingValidatorService } from './services/booking-validator.service';
 
 describe('BookingsService Unit Tests', () => {
   let service: BookingsService;
+  let bookingCreationService: BookingCreationService;
 
   // Mocked dependencies
   const mockBookingRepository = {
@@ -122,11 +126,20 @@ describe('BookingsService Unit Tests', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         BookingsService,
+        BookingCreationService,
         { provide: I_BOOKING_REPOSITORY, useValue: mockBookingRepository },
+        { provide: I_SCHEDULE_REPOSITORY, useValue: mockBookingRepository },
+        {
+          provide: I_BOOKING_ANALYTICS_REPOSITORY,
+          useValue: mockBookingRepository,
+        },
         { provide: I_USER_REPOSITORY, useValue: mockUserRepository },
         { provide: I_CATALOG_REPOSITORY, useValue: mockCatalogRepository },
         { provide: I_PROFILE_REPOSITORY, useValue: mockProfileRepository },
-        { provide: I_CLINICAL_REPOSITORY, useValue: mockClinicalRepository },
+        {
+          provide: I_VISIT_SERVICE_ORDER_REPOSITORY,
+          useValue: mockClinicalRepository,
+        },
         { provide: BookingValidatorService, useValue: mockValidator },
         {
           provide: BookingNotificationService,
@@ -142,6 +155,7 @@ describe('BookingsService Unit Tests', () => {
     }).compile();
 
     service = module.get<BookingsService>(BookingsService);
+    bookingCreationService = module.get(BookingCreationService);
   });
 
   it('should be defined', () => {
@@ -181,6 +195,10 @@ describe('BookingsService Unit Tests', () => {
         },
       };
 
+      mockProfileRepository.findPatientProfileById.mockResolvedValue({
+        id: 'patient-profile-id',
+        userId: 'created-by-user-id',
+      });
       mockValidator.validateBooking.mockResolvedValue(undefined);
       mockValidator.checkSlotAvailability.mockResolvedValue(true);
       mockCatalogRepository.findServiceById.mockResolvedValue({
@@ -193,13 +211,36 @@ describe('BookingsService Unit Tests', () => {
         mockCreatedBooking,
       );
 
-      const result = await service.create(mockDto, 'created-by-user-id');
+      const result = await bookingCreationService.create(
+        mockDto,
+        'created-by-user-id',
+      );
 
       expect(result).toEqual(mockCreatedBooking);
       expect(mockSequenceService.generateNextSequence).toHaveBeenCalled();
       expect(
         mockBookingRepository.createOnlinePreBookingTransaction,
       ).toHaveBeenCalled();
+    });
+
+    it('should throw FORBIDDEN if patient attempts to book for another patient profile', async () => {
+      mockProfileRepository.findPatientProfileById.mockResolvedValue({
+        id: 'other-patient-profile-id',
+        userId: 'other-user-id',
+      });
+
+      await expect(
+        bookingCreationService.create(
+          {
+            patientProfileId: 'other-patient-profile-id',
+            doctorId: 'doctor-id',
+            serviceId: 'service-id',
+            bookingDate: '2026-06-01',
+            startTime: '09:00',
+          },
+          'attacker-user-id',
+        ),
+      ).rejects.toThrow(ApiException);
     });
   });
 
@@ -212,7 +253,7 @@ describe('BookingsService Unit Tests', () => {
       mockBookingRepository.countActiveWalkInBookings.mockResolvedValue(5);
 
       await expect(
-        service.createByReceptionist(
+        bookingCreationService.createByReceptionist(
           {
             patientProfileId: 'patient-id',
             doctorId: 'doctor-id',
@@ -240,7 +281,7 @@ describe('BookingsService Unit Tests', () => {
         mockCreated,
       );
 
-      const result = await service.createByReceptionist(
+      const result = await bookingCreationService.createByReceptionist(
         {
           patientProfileId: 'patient-id',
           doctorId: 'doctor-id',
@@ -262,7 +303,7 @@ describe('BookingsService Unit Tests', () => {
       mockCatalogRepository.findActiveServicesWithDoctors.mockResolvedValue([]);
 
       await expect(
-        service.createDirectServiceBooking(
+        bookingCreationService.createDirectServiceBooking(
           {
             patientProfileId: 'patient-id',
             doctorId: 'doctor-id',
@@ -301,7 +342,7 @@ describe('BookingsService Unit Tests', () => {
         mockResult,
       );
 
-      const result = await service.createDirectServiceBooking(
+      const result = await bookingCreationService.createDirectServiceBooking(
         {
           patientProfileId: 'patient-id',
           doctorId: 'doctor-id',

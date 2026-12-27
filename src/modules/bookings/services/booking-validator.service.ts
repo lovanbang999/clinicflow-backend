@@ -1,31 +1,39 @@
-import { Injectable, Inject } from '@nestjs/common';
-import { BookingStatus, UserRole, DayOfWeek } from '@prisma/client';
-import { SlotReservation } from '../../database/types/prisma-payload.types';
-import { CreateBookingDto } from '../dto/create-booking.dto';
+import { Inject, Injectable } from '@nestjs/common';
+import { BookingStatus, UserRole } from '@prisma/client';
 import { MessageCodes } from 'src/common/constants/message-codes.const';
 import { ApiException } from 'src/common/exceptions/api.exception';
 import {
-  IBookingRepository,
   I_BOOKING_REPOSITORY,
-} from '../../database/interfaces/booking.repository.interface';
+  IBookingRepository,
+} from 'src/core/database/interfaces/booking.repository.interface';
 import {
-  IUserRepository,
-  I_USER_REPOSITORY,
-} from '../../database/interfaces/user.repository.interface';
-import {
-  ICatalogRepository,
   I_CATALOG_REPOSITORY,
-} from '../../database/interfaces/catalog.repository.interface';
+  ICatalogRepository,
+} from 'src/core/database/interfaces/catalog.repository.interface';
 import {
-  IProfileRepository,
   I_PROFILE_REPOSITORY,
-} from '../../database/interfaces/profile.repository.interface';
+  IProfileRepository,
+} from 'src/core/database/interfaces/profile.repository.interface';
+import {
+  I_SCHEDULE_REPOSITORY,
+  IScheduleRepository,
+} from 'src/core/database/interfaces/schedule.repository.interface';
+import {
+  I_USER_REPOSITORY,
+  IUserRepository,
+} from 'src/core/database/interfaces/user.repository.interface';
+import { SlotReservation } from 'src/core/database/types/prisma-payload.types';
+import { CreateBookingDto } from '../dto/create-booking.dto';
+import { CLINIC_TIMEZONE } from 'src/common/utils/date.util';
+import { getDayOfWeek } from 'src/common/utils/time.util';
 
 @Injectable()
 export class BookingValidatorService {
   constructor(
     @Inject(I_BOOKING_REPOSITORY)
     private readonly bookingRepository: IBookingRepository,
+    @Inject(I_SCHEDULE_REPOSITORY)
+    private readonly scheduleRepository: IScheduleRepository,
     @Inject(I_USER_REPOSITORY)
     private readonly userRepository: IUserRepository,
     @Inject(I_CATALOG_REPOSITORY)
@@ -50,7 +58,7 @@ export class BookingValidatorService {
     // 1. Check booking date is today or in the future
     const getVnDate = (date: Date) => {
       return new Date(
-        date.toLocaleString('en-US', { timeZone: 'Asia/Ho_Chi_Minh' }),
+        date.toLocaleString('en-US', { timeZone: CLINIC_TIMEZONE }),
       );
     };
 
@@ -141,8 +149,8 @@ export class BookingValidatorService {
     }
 
     // 5. Check doctor working hours
-    const dayOfWeek = this.getDayOfWeek(new Date(bookingDate));
-    const workingHours = await this.bookingRepository.findDoctorWorkingHours(
+    const dayOfWeek = getDayOfWeek(new Date(bookingDate));
+    const workingHours = await this.scheduleRepository.findDoctorWorkingHours(
       doctorId,
       dayOfWeek,
     );
@@ -206,7 +214,7 @@ export class BookingValidatorService {
         new Date(bookingDate),
         startTime,
       ),
-      this.bookingRepository.findSlotReservations(
+      this.scheduleRepository.findSlotReservations(
         doctorId,
         new Date(bookingDate),
       ),
@@ -231,22 +239,6 @@ export class BookingValidatorService {
     const endMinutes = totalMinutes % 60;
 
     return `${endHours.toString().padStart(2, '0')}:${endMinutes.toString().padStart(2, '0')}`;
-  }
-
-  /**
-   * Get day of week from date
-   */
-  getDayOfWeek(date: Date): DayOfWeek {
-    const days: DayOfWeek[] = [
-      DayOfWeek.SUNDAY,
-      DayOfWeek.MONDAY,
-      DayOfWeek.TUESDAY,
-      DayOfWeek.WEDNESDAY,
-      DayOfWeek.THURSDAY,
-      DayOfWeek.FRIDAY,
-      DayOfWeek.SATURDAY,
-    ];
-    return days[date.getDay()];
   }
 
   /**

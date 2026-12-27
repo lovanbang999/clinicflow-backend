@@ -1,29 +1,35 @@
 import {
-  Injectable,
-  Inject,
   BadRequestException,
+  Inject,
+  Injectable,
   Logger,
 } from '@nestjs/common';
+import { BookingStatus, Prisma, ServiceOrderStatus } from '@prisma/client';
+import { endOfDay, parseISO, startOfDay } from 'date-fns';
+import { MessageCodes } from 'src/common/constants/message-codes.const';
+import { ApiException } from 'src/common/exceptions/api.exception';
 import {
-  IBookingRepository,
   I_BOOKING_REPOSITORY,
-} from '../database/interfaces/booking.repository.interface';
+  IBookingRepository,
+} from 'src/core/database/interfaces/booking.repository.interface';
 import {
-  IClinicalRepository,
-  I_CLINICAL_REPOSITORY,
-} from '../database/interfaces/clinical.repository.interface';
-import { NotificationsService } from '../notifications/notifications.service';
+  I_QUEUE_REPOSITORY,
+  IQueueRepository,
+} from 'src/core/database/interfaces/queue.repository.interface';
+import {
+  I_VISIT_SERVICE_ORDER_REPOSITORY,
+  IVisitServiceOrderRepository,
+} from 'src/core/database/interfaces/visit-service-order.repository.interface';
+import {
+  BookingWithRelations,
+  QueueRecordWithRelations,
+} from 'src/core/database/types/prisma-payload.types';
+import { NotificationsService } from 'src/modules/notifications/notifications.service';
 import { PromoteQueueDto } from './dto/promote-queue.dto';
 import { QueueFilterDto } from './dto/queue-filter.dto';
 import { QueueGateway } from './queue.gateway';
-import { BookingStatus, ServiceOrderStatus, Prisma } from '@prisma/client';
-import {
-  QueueRecordWithRelations,
-  BookingWithRelations,
-} from '../database/types/prisma-payload.types';
-import { MessageCodes } from '../../common/constants/message-codes.const';
-import { ApiException } from '../../common/exceptions/api.exception';
-import { startOfDay, endOfDay, parseISO } from 'date-fns';
+import { buildPagination } from 'src/common/utils/pagination.util';
+import { buildBookingEmailData } from 'src/modules/notifications/utils/booking-email.util';
 
 export interface QueueRecordMixed {
   id: string;
@@ -90,8 +96,10 @@ export class QueueService {
   constructor(
     @Inject(I_BOOKING_REPOSITORY)
     private readonly bookingRepository: IBookingRepository,
-    @Inject(I_CLINICAL_REPOSITORY)
-    private readonly clinicalRepository: IClinicalRepository,
+    @Inject(I_QUEUE_REPOSITORY)
+    private readonly queueRepository: IQueueRepository,
+    @Inject(I_VISIT_SERVICE_ORDER_REPOSITORY)
+    private readonly visitServiceOrderRepository: IVisitServiceOrderRepository,
     private readonly notificationsService: NotificationsService,
     private readonly queueGateway: QueueGateway,
   ) {}
@@ -101,7 +109,7 @@ export class QueueService {
    * This logic is extracted from BookingsService to allow shared use.
    */
   async addToQueue(bookingId: string, userId: string) {
-    const booking = await this.bookingRepository.findBookingForQueue(bookingId);
+    const booking = await this.queueRepository.findBookingForQueue(bookingId);
 
     if (!booking) {
       throw new ApiException(
@@ -123,7 +131,7 @@ export class QueueService {
 
     // Check if it already has a queue record
     const existingQueue =
-      await this.bookingRepository.findQueueByBookingId(bookingId);
+      await this.queueRepository.findQueueByBookingId(bookingId);
 
     if (existingQueue) {
       throw new ApiException(
@@ -135,7 +143,7 @@ export class QueueService {
     }
 
     // Find the latest queue position for the doctor on that date
-    const latestPosition = await this.bookingRepository.findLatestQueuePosition(
+    const latestPosition = await this.queueRepository.findLatestQueuePosition(
       booking.doctorId,
       booking.bookingDate,
     );
@@ -143,14 +151,14 @@ export class QueueService {
     const currentPosition = latestPosition + 1;
 
     // Estimate wait time (naive estimate: active queue size * 30 min)
-    const checkedInCount = await this.bookingRepository.countCheckedInQueue(
+    const checkedInCount = await this.queueRepository.countCheckedInQueue(
       booking.doctorId,
       booking.bookingDate,
     );
 
     const estWaitMinutes = checkedInCount * 30;
 
-    const result = await this.bookingRepository.checkInTransaction(
+    const result = await this.queueRepository.checkInTransaction(
       bookingId,
       booking.doctorId,
       booking.bookingDate,
@@ -158,7 +166,6 @@ export class QueueService {
       booking.startTime ?? null,
       userId,
       estWaitMinutes,
-      currentPosition,
     );
 
     this.logger.log(
@@ -239,7 +246,7 @@ export class QueueService {
     const { doctorId, date, timeSlot, page = 1, limit = 10 } = filterDto;
 
     const [queueRecords, total] =
-      await this.bookingRepository.findQueueRecordsPaginated(
+      await this.queueRepository.findQueueRecordsPaginated(
         doctorId,
         date,
         timeSlot,
@@ -265,11 +272,12 @@ export class QueueService {
       const startDate = date ? startOfDay(parseISO(date)) : undefined;
       const endDate = date ? endOfDay(parseISO(date)) : undefined;
 
-      const vsoOrders = await this.clinicalRepository.findDoctorSpecialistQueue(
-        doctorId,
-        startDate,
-        endDate,
-      );
+      const vsoOrders =
+        await this.visitServiceOrderRepository.findDoctorSpecialistQueue(
+          doctorId,
+          startDate,
+          endDate,
+        );
 
       // Map each VSO into the same shape as a QueueRecord
       for (const vso of vsoOrders) {
@@ -337,12 +345,7 @@ export class QueueService {
 
     return {
       queueRecords: sortedRecords,
-      pagination: {
-        total,
-        page,
-        limit,
-        totalPages: Math.ceil(total / limit),
-      },
+      pagination: buildPagination(total, page, limit),
     };
   }
 
@@ -351,7 +354,7 @@ export class QueueService {
    */
   async findByBookingId(bookingId: string): Promise<QueueRecordWithRelations> {
     const queueRecord =
-      await this.bookingRepository.findQueueByBookingId(bookingId);
+      await this.queueRepository.findQueueByBookingId(bookingId);
 
     if (!queueRecord) {
       // Fallback: If no BookingQueue record exists (e.g. for direct-service walk-ins that bypassed checkIn),
@@ -393,7 +396,7 @@ export class QueueService {
    * Get queue statistics
    */
   async getStatistics(doctorId?: string, date?: string) {
-    const stats = await this.bookingRepository.getQueueStatistics(
+    const stats = await this.queueRepository.getQueueStatistics(
       doctorId,
       date ? new Date(date) : undefined,
     );
@@ -448,7 +451,7 @@ export class QueueService {
     }
 
     // Promote booking
-    const resultBooking = await this.bookingRepository.promoteQueueTransaction(
+    const resultBooking = await this.queueRepository.promoteQueueTransaction(
       bookingId,
       promotedBy,
       reason || 'Manual promotion by staff',
@@ -493,7 +496,7 @@ export class QueueService {
     timeSlot: string,
   ): Promise<boolean> {
     // Find first booking in queue for this slot
-    const firstInQueue = await this.bookingRepository.findFirstInQueue(
+    const firstInQueue = await this.queueRepository.findFirstInQueue(
       doctorId,
       new Date(bookingDate),
       timeSlot,
@@ -518,7 +521,7 @@ export class QueueService {
     }
 
     // Promote the first booking in queue
-    const resultBooking = await this.bookingRepository.promoteQueueTransaction(
+    const resultBooking = await this.queueRepository.promoteQueueTransaction(
       firstInQueue.bookingId,
       'system',
       'Auto-promoted from queue',
@@ -550,13 +553,13 @@ export class QueueService {
    */
   async removeFromQueue(bookingId: string) {
     const queueRecord =
-      await this.bookingRepository.findQueueByBookingId(bookingId);
+      await this.queueRepository.findQueueByBookingId(bookingId);
 
     if (!queueRecord) {
       return; // Not in queue, nothing to do
     }
 
-    await this.bookingRepository.removeFromQueueAndShiftTransaction(bookingId);
+    await this.queueRepository.removeFromQueueAndShiftTransaction(bookingId);
 
     this.logger.log(`Successfully removed booking ${bookingId} from queue`);
 
@@ -586,22 +589,9 @@ export class QueueService {
     try {
       const email = booking.patientProfile?.email;
       if (!email) return;
-      await this.notificationsService.sendQueuePromotion({
-        bookingId: booking.id,
-        patientId: booking.patientProfile?.userId ?? undefined,
-        patientName: booking.patientProfile?.fullName ?? 'Bệnh nhân',
-        patientEmail: email,
-        doctorName: booking.doctor?.fullName ?? 'Bác sĩ',
-        serviceName: booking.service?.name ?? 'Tư vấn (Chưa xác định)',
-        bookingDate: this.formatDate(booking.bookingDate),
-        startTime: booking.startTime ?? '',
-        endTime: booking.endTime ?? '',
-        duration: booking.service?.durationMinutes ?? 0,
-        status: booking.status,
-        price: booking.service?.price
-          ? Number(booking.service.price)
-          : undefined,
-      });
+      await this.notificationsService.sendQueuePromotion(
+        buildBookingEmailData(booking, email),
+      );
     } catch (error) {
       this.logger.error(
         'Failed to send queue promotion notification:',
@@ -622,14 +612,14 @@ export class QueueService {
 
     // Fetch all pre-bookings still active today (to find gaps)
     const preBookings =
-      await this.bookingRepository.findActivePreBookingsForRecalculation(
+      await this.queueRepository.findActivePreBookingsForRecalculation(
         doctorId,
         parsedDate,
       );
 
     // Fetch walk-in queue records for this doctor today
     const walkInQueues =
-      await this.bookingRepository.findActiveWalkInQueueForRecalculation(
+      await this.queueRepository.findActiveWalkInQueueForRecalculation(
         doctorId,
         parsedDate,
       );
@@ -656,17 +646,5 @@ export class QueueService {
 
       cursor = new Date(cursor.getTime() + duration * 60 * 1000);
     }
-  }
-
-  /**
-   * Format date to readable string
-   */
-  private formatDate(date: Date): string {
-    return new Date(date).toLocaleDateString('en-US', {
-      weekday: 'long',
-      year: 'numeric',
-      month: 'long',
-      day: 'numeric',
-    });
   }
 }

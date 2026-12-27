@@ -21,14 +21,14 @@ import {
   ApiResponse,
 } from '@nestjs/swagger';
 import { UserRole, User } from '@prisma/client';
-import { UsersService } from '../../users/users.service';
+import { UsersService } from 'src/modules/users/users.service';
 import { AdminCreateUserDto } from './dto/admin-create-user.dto';
-import { FilterUserDto } from '../../users/dto/filter-user.dto';
+import { FilterUserDto } from 'src/modules/users/dto/filter-user.dto';
 import { AdminSuspendUserDto } from './dto/admin-suspend-user.dto';
 import { Roles } from 'src/common/decorators/roles.decorator';
 import { CurrentUser } from 'src/common/decorators/current-user.decorator';
-import { JwtAuthGuard } from 'src/common/guards/jwt-auth.guard';
-import { RolesGuard } from 'src/common/guards/roles.guard';
+import { JwtAuthGuard } from 'src/core/guards/jwt-auth.guard';
+import { RolesGuard } from 'src/core/guards/roles.guard';
 import { UpdateUserDto } from 'src/modules/users/dto/update-user.dto';
 import { ResponseMessage } from 'src/common/decorators/response-message.decorator';
 import { MessageCodes } from 'src/common/constants/message-codes.const';

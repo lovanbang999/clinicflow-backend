@@ -1,35 +1,23 @@
-import {
-  IUserRepository,
-  I_USER_REPOSITORY,
-  PublicDoctorResult,
-  TechnicianSpecializationDetail,
-} from '../database/interfaces/user.repository.interface';
-import {
-  IProfileRepository,
-  I_PROFILE_REPOSITORY,
-} from '../database/interfaces/profile.repository.interface';
-import {
-  IBookingRepository,
-  I_BOOKING_REPOSITORY,
-} from '../database/interfaces/booking.repository.interface';
-import {
-  RegisterPatientDto,
-  CreateGuestPatientDto,
-} from './dto/quick-create-patient.dto';
-import { Injectable, Inject, Logger } from '@nestjs/common';
-import { SequenceService } from '../database/services/sequence.service';
-import { CreateUserDto } from './dto/create-user.dto';
-import { UpdateUserDto } from './dto/update-user.dto';
-import { ChangePasswordDto } from './dto/change-password.dto';
-import { FilterUserDto } from './dto/filter-user.dto';
-import { FilterPatientDto } from './dto/filter-patient.dto';
-import { UpdatePatientProfileDto } from './dto/update-patient-profile.dto';
-import { UserRole, Prisma } from '@prisma/client';
+import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Prisma, UserRole } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
-import { MessageCodes } from '../../common/constants/message-codes.const';
-import { ApiException } from '../../common/exceptions/api.exception';
-import { RedisService } from '../database/services/redis.service';
-import { MailService } from '../notifications/mail.service';
+import { MessageCodes } from 'src/common/constants/message-codes.const';
+import { ApiException } from 'src/common/exceptions/api.exception';
+import { buildPagination } from 'src/common/utils/pagination.util';
+import {
+  I_STAFF_REPOSITORY,
+  IStaffRepository,
+} from 'src/core/database/interfaces/staff.repository.interface';
+import {
+  I_USER_REPOSITORY,
+  IUserRepository,
+  PublicDoctorResult,
+} from 'src/core/database/interfaces/user.repository.interface';
+import { RedisService } from 'src/core/redis/redis.service';
+import { ChangePasswordDto } from './dto/change-password.dto';
+import { CreateUserDto } from './dto/create-user.dto';
+import { FilterUserDto } from './dto/filter-user.dto';
+import { UpdateUserDto } from './dto/update-user.dto';
 
 @Injectable()
 export class UsersService {
@@ -37,13 +25,9 @@ export class UsersService {
 
   constructor(
     @Inject(I_USER_REPOSITORY) private readonly userRepository: IUserRepository,
-    @Inject(I_PROFILE_REPOSITORY)
-    private readonly profileRepository: IProfileRepository,
-    @Inject(I_BOOKING_REPOSITORY)
-    private readonly bookingRepository: IBookingRepository,
-    private readonly sequenceService: SequenceService,
+    @Inject(I_STAFF_REPOSITORY)
+    private readonly staffRepository: IStaffRepository,
     private readonly redisService: RedisService,
-    private readonly mailService: MailService,
   ) {}
 
   private async clearPublicDoctorsCache() {
@@ -142,381 +126,6 @@ export class UsersService {
   }
 
   /**
-   * Internal helper to generate a unique patient code (BN-YYYY-NNNN)
-   */
-  private async generatePatientCode(): Promise<string> {
-    const year = new Date().getFullYear();
-    const prefix = `BN-${year}-`;
-    const count = await this.sequenceService.generateNextSequence(prefix);
-    return `${prefix}${String(count).padStart(4, '0')}`;
-  }
-
-  /**
-   * Create or find a patient with a system account
-   */
-  async registerPatient(dto: RegisterPatientDto) {
-    const {
-      fullName,
-      phone,
-      email,
-      dateOfBirth,
-      gender,
-      address,
-      nationalId,
-      bloodType,
-    } = dto;
-
-    // 1. Check if User with this phone or email exists
-    const existingUser = await this.userRepository.findByPhoneOrEmail(
-      phone,
-      email,
-    );
-
-    if (existingUser) {
-      return existingUser;
-    }
-
-    // 2. Check if Guest PatientProfile with this phone exists
-    const existingGuest =
-      await this.profileRepository.findGuestPatientByPhone(phone);
-
-    if (existingGuest) {
-      // Upgrade Guest to User
-      const tempPassword = Math.random().toString(36).substring(2, 10);
-      const hashedPassword = await bcrypt.hash(tempPassword, 10);
-
-      const userData = {
-        email,
-        password: hashedPassword,
-        fullName,
-        phone,
-        role: UserRole.PATIENT,
-        isActive: true,
-        isVerified: true,
-        isPasswordTemp: true,
-        ...(dateOfBirth && { dateOfBirth: new Date(dateOfBirth) }),
-        ...(gender && { gender }),
-        ...(address && { address }),
-      };
-
-      const profileData = {
-        fullName,
-        ...(dateOfBirth && { dateOfBirth: new Date(dateOfBirth) }),
-        ...(gender && { gender }),
-        ...(address && { address }),
-        ...(nationalId && { nationalId }),
-        ...(bloodType && { bloodType }),
-      };
-
-      const upgradedUserWithProfile =
-        await this.userRepository.createGuestAsUserTransaction(
-          existingGuest.id,
-          userData,
-          profileData,
-        );
-
-      this.logger.log(
-        `Successfully upgraded guest patient profile ${existingGuest.id} to user account ${upgradedUserWithProfile.id}. Temp password: ${tempPassword}`,
-      );
-
-      // Send welcome email with temporary password asynchronously
-      void this.mailService
-        .sendTemporaryPasswordEmail(email, fullName, tempPassword)
-        .catch((err: unknown) => {
-          const errMsg = err instanceof Error ? err.message : String(err);
-          this.logger.error(
-            `Failed to send temp password email to upgraded guest: ${errMsg}`,
-          );
-        });
-
-      return {
-        ...upgradedUserWithProfile,
-        tempPassword,
-      };
-    }
-
-    // 3. Create fresh User and PatientProfile
-    const tempPassword = Math.random().toString(36).substring(2, 10);
-    const hashedPassword = await bcrypt.hash(tempPassword, 10);
-    const patientCode = await this.generatePatientCode();
-
-    const userData = {
-      email,
-      password: hashedPassword,
-      fullName,
-      phone,
-      role: UserRole.PATIENT,
-      isActive: true,
-      isVerified: true,
-      isPasswordTemp: true,
-      ...(dateOfBirth && { dateOfBirth: new Date(dateOfBirth) }),
-      ...(gender && { gender }),
-      ...(address && { address }),
-    };
-
-    const profileData = {
-      patientCode,
-      fullName,
-      phone,
-      email,
-      ...(dateOfBirth && { dateOfBirth: new Date(dateOfBirth) }),
-      ...(gender && { gender }),
-      ...(address && { address }),
-      ...(nationalId && { nationalId }),
-      ...(bloodType && { bloodType }),
-      isGuest: false,
-    };
-
-    const result = await this.userRepository.createRegisteredPatient(
-      userData,
-      profileData,
-    );
-
-    this.logger.log(
-      `Successfully registered new patient ${result.id} with patient code ${patientCode}. Temp password: ${tempPassword}`,
-    );
-
-    // Send welcome email with temporary password asynchronously
-    void this.mailService
-      .sendTemporaryPasswordEmail(email, fullName, tempPassword)
-      .catch((err: unknown) => {
-        const errMsg = err instanceof Error ? err.message : String(err);
-        this.logger.error(
-          `Failed to send temp password email to new patient: ${errMsg}`,
-        );
-      });
-
-    return {
-      ...result,
-      tempPassword,
-    };
-  }
-
-  /**
-   * Create or find a guest patient (profile only)
-   */
-  async createGuestPatient(dto: CreateGuestPatientDto) {
-    const {
-      fullName,
-      phone,
-      dateOfBirth,
-      gender,
-      address,
-      nationalId,
-      bloodType,
-    } = dto;
-
-    // 1. Check if User with this phone exists (registered patients)
-    const existingUser = await this.userRepository.findByPhone(phone);
-
-    if (existingUser) {
-      return {
-        id: existingUser.id,
-        fullName: existingUser.fullName,
-        phone: existingUser.phone,
-        dateOfBirth: existingUser.dateOfBirth,
-        gender: existingUser.gender,
-        address: existingUser.address,
-        role: UserRole.PATIENT,
-        patientProfile: existingUser.patientProfile,
-      };
-    }
-
-    // 2. Check if Guest PatientProfile with this phone exists
-    const existingGuest =
-      await this.profileRepository.findGuestPatientByPhone(phone);
-
-    if (existingGuest) {
-      return {
-        id: existingGuest.id,
-        fullName: existingGuest.fullName,
-        phone: existingGuest.phone,
-        dateOfBirth: existingGuest.dateOfBirth,
-        gender: existingGuest.gender,
-        address: existingGuest.address,
-        role: UserRole.PATIENT,
-        patientProfile: {
-          id: existingGuest.id,
-          patientCode: existingGuest.patientCode,
-        },
-      };
-    }
-
-    // 3. Create new Guest Profile
-    const patientCode = await this.generatePatientCode();
-    const guestData = {
-      patientCode,
-      fullName,
-      phone,
-      dateOfBirth: dateOfBirth ? new Date(dateOfBirth) : null,
-      gender,
-      address,
-      nationalId,
-      bloodType,
-      isGuest: true,
-    };
-
-    const guestProfile = await this.profileRepository.createGuestPatientProfile(
-      { data: guestData },
-    );
-
-    this.logger.log(
-      `Successfully created guest patient profile ${guestProfile.id} with patient code ${patientCode}`,
-    );
-
-    return {
-      id: guestProfile.id,
-      fullName: guestProfile.fullName,
-      phone: guestProfile.phone,
-      dateOfBirth: guestProfile.dateOfBirth,
-      gender: guestProfile.gender,
-      address: guestProfile.address,
-      role: UserRole.PATIENT,
-      patientProfile: {
-        id: guestProfile.id,
-        patientCode: guestProfile.patientCode,
-      },
-    };
-  }
-
-  /**
-   * Find all patient profiles with filters and pagination (ADMIN/RECEPTIONIST only)
-   * Includes both guests and registered patients
-   */
-  async findAllPatients(filterDto: FilterPatientDto) {
-    const pPage = parseInt(String(filterDto.page), 10) || 1;
-    const pLimit = parseInt(String(filterDto.limit), 10) || 10;
-
-    const [profiles, total] =
-      await this.profileRepository.findPatientProfilesWithPagination(filterDto);
-
-    // Map profiles to a format the frontend expects (User-like objects)
-    const users = profiles.map((profile) => {
-      if (profile.user) {
-        return {
-          ...profile.user,
-          patientProfile: {
-            id: profile.id,
-            patientCode: profile.patientCode,
-          },
-        };
-      }
-      // Guest profile mapping to User-like object
-      return {
-        id: profile.id, // Use profile ID as ID for guest
-        fullName: profile.fullName,
-        phone: profile.phone,
-        email: profile.email,
-        role: UserRole.PATIENT,
-        isActive: true,
-        patientProfile: {
-          id: profile.id,
-          patientCode: profile.patientCode,
-        },
-      };
-    });
-
-    return {
-      items: users,
-      total,
-      page: pPage,
-      limit: pLimit,
-    };
-  }
-
-  /**
-   * Get patient statistics for receptionist dashboard
-   */
-  async getPatientsStats() {
-    const now = new Date();
-    const startOfToday = new Date(now);
-    startOfToday.setUTCHours(0, 0, 0, 0);
-
-    const [totalPatients, newToday, activeAppointments] = await Promise.all([
-      this.profileRepository.countTotalPatients(),
-      this.profileRepository.countPatientsCreatedAfter(startOfToday),
-      this.bookingRepository.countActiveAppointmentsGroup(startOfToday),
-    ]);
-
-    return {
-      totalPatients,
-      newToday,
-      activeAppointments,
-    };
-  }
-
-  /**
-   * Update patient profile (RECEPTIONIST/ADMIN)
-   */
-  async updatePatientProfile(id: string, dto: UpdatePatientProfileDto) {
-    const {
-      email,
-      fullName,
-      phone,
-      gender,
-      dateOfBirth,
-      address,
-      bloodType,
-      ...profileData
-    } = dto;
-
-    const profileUpdateData = {
-      fullName:
-        fullName !== undefined ? fullName?.trim() || undefined : undefined,
-      phone: phone !== undefined ? phone?.trim() || null : undefined,
-      email: email !== undefined ? email?.trim() || null : undefined,
-      gender,
-      dateOfBirth:
-        dateOfBirth !== undefined
-          ? dateOfBirth?.trim()
-            ? new Date(dateOfBirth)
-            : null
-          : undefined,
-      address: address !== undefined ? address?.trim() || null : undefined,
-      bloodType:
-        bloodType !== undefined ? bloodType?.trim() || null : undefined,
-      nationalId: profileData.nationalId?.trim() || undefined,
-      insuranceNumber: profileData.insuranceNumber?.trim() || undefined,
-      insuranceProvider: profileData.insuranceProvider?.trim() || undefined,
-      insuranceExpiry: profileData.insuranceExpiry?.trim()
-        ? new Date(profileData.insuranceExpiry)
-        : undefined,
-      allergies: profileData.allergies?.trim() || undefined,
-      chronicConditions: profileData.chronicConditions?.trim() || undefined,
-      familyHistory: profileData.familyHistory?.trim() || undefined,
-    };
-
-    const userUpdateData = {
-      email,
-      fullName,
-      phone,
-      gender,
-      dateOfBirth: dateOfBirth ? new Date(dateOfBirth) : undefined,
-      address,
-    };
-
-    const result = await this.profileRepository.updatePatientProfileTransaction(
-      id,
-      profileUpdateData,
-      userUpdateData,
-    );
-
-    if (!result) {
-      throw new ApiException(
-        MessageCodes.PATIENT_NOT_FOUND,
-        'Patient profile not found',
-        404,
-      );
-    }
-
-    this.logger.log(
-      `Successfully updated patient profile ${id} and its associated user account (if any)`,
-    );
-
-    return result;
-  }
-
-  /**
    * Find all users with filters and pagination
    */
   async findAll(filterDto: FilterUserDto) {
@@ -527,12 +136,7 @@ export class UsersService {
 
     return {
       users,
-      pagination: {
-        total,
-        page,
-        limit,
-        totalPages: Math.ceil(total / limit),
-      },
+      pagination: buildPagination(total, page, limit),
     };
   }
 
@@ -565,7 +169,7 @@ export class UsersService {
       }
     }
 
-    const [users, total] = await this.userRepository.findPublicDoctors(
+    const [users, total] = await this.staffRepository.findPublicDoctors(
       serviceId,
       page,
       limit,
@@ -573,12 +177,7 @@ export class UsersService {
 
     const result = {
       users,
-      pagination: {
-        total,
-        page,
-        limit,
-        totalPages: Math.ceil(total / limit),
-      },
+      pagination: buildPagination(total, page, limit),
     };
 
     // Save to Redis cache (TTL: 2 hours = 7200 seconds)
@@ -600,7 +199,7 @@ export class UsersService {
    * Find public doctor by ID
    */
   async findPublicDoctor(id: string) {
-    const user = await this.userRepository.findPublicDoctorById(id);
+    const user = await this.staffRepository.findPublicDoctorById(id);
 
     if (!user) {
       throw new ApiException(
@@ -898,63 +497,5 @@ export class UsersService {
     const stats = await this.userRepository.getUserStatistics();
 
     return stats;
-  }
-
-  /**
-   * Get all active technicians with their specializations
-   * Optional filter: categoryId — returns only technicians who have that specialization
-   */
-  async getTechnicians(categoryId?: string) {
-    return this.userRepository.findTechnicians(categoryId);
-  }
-
-  /**
-   * Add a specialization category to a technician (admin only)
-   */
-  async addTechnicianSpecialization(
-    technicianId: string,
-    categoryId: string,
-  ): Promise<TechnicianSpecializationDetail> {
-    // Verify user exists and is a TECHNICIAN
-    const user = await this.userRepository.findById(technicianId);
-    if (!user || user.role !== UserRole.TECHNICIAN) {
-      throw new ApiException(
-        MessageCodes.USER_NOT_FOUND,
-        'Technician not found',
-        404,
-        'TechnicianSpecialization.add',
-      );
-    }
-
-    // Upsert — ignore duplicate (unique constraint)
-    const spec = await this.userRepository.addTechnicianSpecialization(
-      technicianId,
-      categoryId,
-    );
-
-    this.logger.log(
-      `Added specialization categoryId=${categoryId} to technician ${technicianId}`,
-    );
-
-    return spec;
-  }
-
-  /**
-   * Remove a specialization from a technician (admin only)
-   */
-  async removeTechnicianSpecialization(
-    technicianId: string,
-    categoryId: string,
-  ) {
-    await this.userRepository.removeTechnicianSpecialization(
-      technicianId,
-      categoryId,
-    );
-
-    this.logger.log(
-      `Removed specialization categoryId=${categoryId} from technician ${technicianId}`,
-    );
-
-    return null;
   }
 }

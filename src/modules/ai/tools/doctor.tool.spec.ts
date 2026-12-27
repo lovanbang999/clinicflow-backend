@@ -1,5 +1,5 @@
 import { DoctorTool } from './doctor.tool';
-import { I_USER_REPOSITORY } from '../../database/interfaces/user.repository.interface';
+import { I_USER_REPOSITORY } from 'src/core/database/interfaces/user.repository.interface';
 
 describe('DoctorTool', () => {
   let tool: DoctorTool;

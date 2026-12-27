@@ -3,27 +3,58 @@ import {
   WebSocketServer,
   OnGatewayConnection,
   OnGatewayDisconnect,
+  OnGatewayInit,
   SubscribeMessage,
   ConnectedSocket,
   MessageBody,
 } from '@nestjs/websockets';
 import { Server, Socket } from 'socket.io';
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
+import { UserRole } from '@prisma/client';
+import { AuthService } from 'src/modules/auth/auth.service';
+import {
+  AuthenticatedSocket,
+  attachSocketAuthMiddleware,
+} from 'src/modules/auth/utils/socket-auth.util';
+import { getWebSocketCorsOptions } from 'src/config/cors.config';
 
 const LAB_ROOM = 'lab_technicians';
+const ALLOWED_LAB_STAFF_ROLES = new Set<UserRole>([
+  UserRole.TECHNICIAN,
+  UserRole.DOCTOR,
+  UserRole.ADMIN,
+  UserRole.RECEPTIONIST,
+]);
 
 @WebSocketGateway({
-  cors: { origin: '*' },
+  cors: getWebSocketCorsOptions(),
   namespace: '/lab-orders',
 })
 @Injectable()
 export class LabOrdersGateway
-  implements OnGatewayConnection, OnGatewayDisconnect
+  implements OnGatewayConnection, OnGatewayDisconnect, OnGatewayInit
 {
   @WebSocketServer()
   server: Server;
 
   private readonly logger = new Logger(LabOrdersGateway.name);
+
+  constructor(@Optional() private readonly authService?: AuthService) {}
+
+  afterInit(server: Server) {
+    if (!this.authService) {
+      this.logger.warn(
+        'AuthService not provided to LabOrdersGateway; skipping auth middleware.',
+      );
+      return;
+    }
+    attachSocketAuthMiddleware(
+      server,
+      this.authService,
+      this.logger,
+      'LabOrdersGateway',
+    );
+  }
 
   handleConnection(client: Socket) {
     this.logger.debug(`Lab client connected: ${client.id}`);
@@ -36,6 +67,14 @@ export class LabOrdersGateway
   /** KTV joins the shared lab room to receive all new lab order events */
   @SubscribeMessage('joinLabRoom')
   handleJoinLabRoom(@ConnectedSocket() client: Socket) {
+    const user = (client as AuthenticatedSocket).data?.user;
+    if (!user || !ALLOWED_LAB_STAFF_ROLES.has(user.role)) {
+      this.logger.warn(
+        `Unauthorized joinLabRoom attempt by client ${client.id}`,
+      );
+      return { event: 'error', data: 'Forbidden' };
+    }
+
     void client.join(LAB_ROOM);
     this.logger.debug(`Client ${client.id} joined ${LAB_ROOM}`);
     return { event: 'labRoomJoined', data: LAB_ROOM };
@@ -47,6 +86,14 @@ export class LabOrdersGateway
     @ConnectedSocket() client: Socket,
     @MessageBody() bookingId: string,
   ) {
+    const user = (client as AuthenticatedSocket).data?.user;
+    if (!user || !ALLOWED_LAB_STAFF_ROLES.has(user.role)) {
+      this.logger.warn(
+        `Unauthorized joinBookingLabRoom attempt by client ${client.id}`,
+      );
+      return { event: 'error', data: 'Forbidden' };
+    }
+
     if (!bookingId) return;
     const room = `lab_booking_${bookingId}`;
     void client.join(room);

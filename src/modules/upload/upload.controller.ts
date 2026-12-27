@@ -15,13 +15,14 @@ import {
   ApiBody,
 } from '@nestjs/swagger';
 import { UploadService } from './upload.service';
-import { UsersService } from '../users/users.service';
+import { UsersService } from 'src/modules/users/users.service';
 import { UserRole } from '@prisma/client';
 import { CurrentUser } from 'src/common/decorators/current-user.decorator';
 import { MessageCodes } from 'src/common/constants/message-codes.const';
 import { Roles } from 'src/common/decorators/roles.decorator';
-import { JwtAuthGuard } from 'src/common/guards/jwt-auth.guard';
-import { RolesGuard } from 'src/common/guards/roles.guard';
+import { Authenticated } from 'src/common/decorators/authenticated.decorator';
+import { JwtAuthGuard } from 'src/core/guards/jwt-auth.guard';
+import { RolesGuard } from 'src/core/guards/roles.guard';
 import { ResponseMessage } from 'src/common/decorators/response-message.decorator';
 
 @ApiTags('upload')
@@ -36,7 +37,9 @@ export class UploadController {
 
   @Post('icon')
   @Roles(UserRole.ADMIN)
-  @UseInterceptors(FileInterceptor('file'))
+  @UseInterceptors(
+    FileInterceptor('file', { limits: { fileSize: 5 * 1024 * 1024 } }),
+  )
   @ResponseMessage(MessageCodes.SERVICE_CREATED, 'Icon uploaded successfully')
   @ApiOperation({
     summary: 'Upload service icon (ADMIN only)',
@@ -83,7 +86,10 @@ export class UploadController {
   }
 
   @Post('avatar')
-  @UseInterceptors(FileInterceptor('file'))
+  @Authenticated()
+  @UseInterceptors(
+    FileInterceptor('file', { limits: { fileSize: 5 * 1024 * 1024 } }),
+  )
   @ResponseMessage(MessageCodes.USER_UPDATED, 'Avatar uploaded successfully')
   @ApiOperation({
     summary: 'Upload user avatar',
@@ -139,7 +145,9 @@ export class UploadController {
   }
 
   @Post('lab-result')
-  @UseInterceptors(FileInterceptor('file'))
+  @UseInterceptors(
+    FileInterceptor('file', { limits: { fileSize: 10 * 1024 * 1024 } }),
+  )
   @Roles(
     UserRole.ADMIN,
     UserRole.RECEPTIONIST,

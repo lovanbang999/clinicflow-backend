@@ -1,10 +1,10 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { CategoriesService } from './categories.service';
-import { I_CATALOG_REPOSITORY } from '../database/interfaces/catalog.repository.interface';
-import { RedisService } from '../database/services/redis.service';
-import { ApiException } from '../../common/exceptions/api.exception';
+import { I_CATALOG_REPOSITORY } from 'src/core/database/interfaces/catalog.repository.interface';
+import { RedisService } from 'src/core/redis/redis.service';
+import { ApiException } from 'src/common/exceptions/api.exception';
 import { HttpStatus } from '@nestjs/common';
-import { MessageCodes } from '../../common/constants/message-codes.const';
+import { MessageCodes } from 'src/common/constants/message-codes.const';
 
 describe('CategoriesService', () => {
   let service: CategoriesService;

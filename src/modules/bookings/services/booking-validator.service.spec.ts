@@ -1,26 +1,32 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { BookingValidatorService } from './booking-validator.service';
+import { BookingStatus, UserRole } from '@prisma/client';
+import { MessageCodes } from 'src/common/constants/message-codes.const';
+import { ApiException } from 'src/common/exceptions/api.exception';
 import {
   I_BOOKING_REPOSITORY,
   IBookingRepository,
-} from '../../database/interfaces/booking.repository.interface';
-import {
-  I_USER_REPOSITORY,
-  IUserRepository,
-} from '../../database/interfaces/user.repository.interface';
+} from 'src/core/database/interfaces/booking.repository.interface';
 import {
   I_CATALOG_REPOSITORY,
   ICatalogRepository,
-} from '../../database/interfaces/catalog.repository.interface';
+} from 'src/core/database/interfaces/catalog.repository.interface';
 import {
   I_PROFILE_REPOSITORY,
   IProfileRepository,
-} from '../../database/interfaces/profile.repository.interface';
-import { DayOfWeek, UserRole, BookingStatus } from '@prisma/client';
-import { ApiException } from 'src/common/exceptions/api.exception';
-import { MessageCodes } from 'src/common/constants/message-codes.const';
+} from 'src/core/database/interfaces/profile.repository.interface';
+import {
+  I_SCHEDULE_REPOSITORY,
+  IScheduleRepository,
+} from 'src/core/database/interfaces/schedule.repository.interface';
+import {
+  I_USER_REPOSITORY,
+  IUserRepository,
+} from 'src/core/database/interfaces/user.repository.interface';
+import { BookingValidatorService } from './booking-validator.service';
 
-type MockBookingRepo = Partial<Record<keyof IBookingRepository, jest.Mock>>;
+type MockBookingRepo = Partial<
+  Record<keyof (IBookingRepository & IScheduleRepository), jest.Mock>
+>;
 type MockUserRepo = Partial<Record<keyof IUserRepository, jest.Mock>>;
 type MockCatalogRepo = Partial<Record<keyof ICatalogRepository, jest.Mock>>;
 type MockProfileRepo = Partial<Record<keyof IProfileRepository, jest.Mock>>;
@@ -56,6 +62,7 @@ describe('BookingValidatorService', () => {
       providers: [
         BookingValidatorService,
         { provide: I_BOOKING_REPOSITORY, useValue: bookingRepository },
+        { provide: I_SCHEDULE_REPOSITORY, useValue: bookingRepository },
         { provide: I_USER_REPOSITORY, useValue: userRepository },
         { provide: I_CATALOG_REPOSITORY, useValue: catalogRepository },
         { provide: I_PROFILE_REPOSITORY, useValue: profileRepository },
@@ -358,13 +365,6 @@ describe('BookingValidatorService', () => {
     it('should calculate end time correctly', () => {
       expect(service.calculateEndTime('09:00', 30)).toBe('09:30');
       expect(service.calculateEndTime('23:45', 30)).toBe('24:15');
-    });
-  });
-
-  describe('getDayOfWeek', () => {
-    it('should return DayOfWeek enum value correctly', () => {
-      const sunday = new Date('2026-05-31'); // Sunday
-      expect(service.getDayOfWeek(sunday)).toBe(DayOfWeek.SUNDAY);
     });
   });
 

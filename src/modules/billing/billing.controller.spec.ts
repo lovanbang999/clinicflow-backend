@@ -1,21 +1,23 @@
+import { BillingWorkspaceService } from 'src/modules/billing/services/billing-workspace.service';
+import { InvoiceExportService } from 'src/modules/billing/services/invoice-export.service';
 /* eslint-disable @typescript-eslint/unbound-method */
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
-import { BillingController } from './billing.controller';
-import { BillingService } from './billing.service';
-import { NotFoundException, BadRequestException } from '@nestjs/common';
 import {
-  CreateInvoiceDto,
-  AddInvoiceItemDto,
-  ConfirmPaymentDto,
-} from './dto/billing.dto';
-import {
-  User,
-  UserRole,
   InvoiceStatus,
   InvoiceType,
   PaymentMethod,
+  User,
+  UserRole,
 } from '@prisma/client';
 import { Response } from 'express';
+import { BillingController } from './billing.controller';
+import { BillingService } from './billing.service';
+import {
+  AddInvoiceItemDto,
+  ConfirmPaymentDto,
+  CreateInvoiceDto,
+} from './dto/billing.dto';
 
 describe('BillingController', () => {
   let controller: BillingController;
@@ -49,6 +51,14 @@ describe('BillingController', () => {
       providers: [
         {
           provide: BillingService,
+          useValue: serviceMock,
+        },
+        {
+          provide: BillingWorkspaceService,
+          useValue: serviceMock,
+        },
+        {
+          provide: InvoiceExportService,
           useValue: serviceMock,
         },
       ],

@@ -1,45 +1,49 @@
 import {
-  Controller,
-  Get,
-  Post,
   Body,
-  Patch,
-  Param,
+  Controller,
   Delete,
-  Query,
-  UseGuards,
+  Get,
   HttpCode,
   HttpStatus,
+  Param,
   ParseUUIDPipe,
+  Patch,
+  Post,
+  Query,
+  UseGuards,
 } from '@nestjs/common';
 import {
-  ApiTags,
-  ApiOperation,
-  ApiResponse,
   ApiBearerAuth,
+  ApiOperation,
   ApiQuery,
+  ApiResponse,
+  ApiTags,
 } from '@nestjs/swagger';
+import { User, UserRole } from '@prisma/client';
+import { MessageCodes } from 'src/common/constants/message-codes.const';
+import { CurrentUser } from 'src/common/decorators/current-user.decorator';
+import { ResponseMessage } from 'src/common/decorators/response-message.decorator';
+import { Roles } from 'src/common/decorators/roles.decorator';
+import { JwtAuthGuard } from 'src/core/guards/jwt-auth.guard';
+import { RolesGuard } from 'src/core/guards/roles.guard';
+import { BookingCreationService } from 'src/modules/bookings/services/booking-creation.service';
 import { BookingsService } from './bookings.service';
+import { CancelBookingDto } from './dto/cancel-booking.dto';
 import { CreateBookingDto } from './dto/create-booking.dto';
 import { CreateDirectServiceBookingDto } from './dto/create-direct-service-booking.dto';
-import { UpdateBookingStatusDto } from './dto/update-booking-status.dto';
 import { FilterBookingDto } from './dto/filter-booking.dto';
-import { CancelBookingDto } from './dto/cancel-booking.dto';
 import { UpdateBookingServiceDto } from './dto/update-booking-service.dto';
-import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
-import { RolesGuard } from '../../common/guards/roles.guard';
-import { Roles } from '../../common/decorators/roles.decorator';
-import { CurrentUser } from '../../common/decorators/current-user.decorator';
-import { UserRole, User } from '@prisma/client';
-import { ResponseMessage } from '../../common/decorators/response-message.decorator';
-import { MessageCodes } from '../../common/constants/message-codes.const';
+import { UpdateBookingStatusDto } from './dto/update-booking-status.dto';
 
 @ApiTags('bookings')
 @Controller('bookings')
 @UseGuards(JwtAuthGuard, RolesGuard)
 @ApiBearerAuth('JWT-auth')
 export class BookingsController {
-  constructor(private readonly bookingsService: BookingsService) {}
+  constructor(
+    private readonly bookingsService: BookingsService,
+    private readonly bookingCreationService: BookingCreationService,
+  ) {}
 
   @Post()
   @Roles(UserRole.PATIENT)
@@ -88,7 +92,7 @@ export class BookingsController {
     @Body() createBookingDto: CreateBookingDto,
     @CurrentUser('id') userId: string,
   ) {
-    return this.bookingsService.create(createBookingDto, userId);
+    return this.bookingCreationService.create(createBookingDto, userId);
   }
 
   @Post('receptionist')
@@ -125,7 +129,10 @@ export class BookingsController {
     @Body() createBookingDto: CreateBookingDto,
     @CurrentUser('id') userId: string,
   ) {
-    return this.bookingsService.createByReceptionist(createBookingDto, userId);
+    return this.bookingCreationService.createByReceptionist(
+      createBookingDto,
+      userId,
+    );
   }
 
   @Post('receptionist/direct-service')
@@ -148,7 +155,7 @@ export class BookingsController {
     @Body() dto: CreateDirectServiceBookingDto,
     @CurrentUser('id') userId: string,
   ) {
-    return this.bookingsService.createDirectServiceBooking(dto, userId);
+    return this.bookingCreationService.createDirectServiceBooking(dto, userId);
   }
 
   @Patch(':id/service')

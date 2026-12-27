@@ -1,29 +1,30 @@
+import { Inject, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { Injectable, Inject } from '@nestjs/common';
+import { MessageCodes } from 'src/common/constants/message-codes.const';
+import { ApiException } from 'src/common/exceptions/api.exception';
 import {
-  IBookingRepository,
-  I_BOOKING_REPOSITORY,
-} from '../../database/interfaces/booking.repository.interface';
-import {
-  IUserRepository,
-  I_USER_REPOSITORY,
-} from '../../database/interfaces/user.repository.interface';
-import {
-  ICatalogRepository,
   I_CATALOG_REPOSITORY,
-} from '../../database/interfaces/catalog.repository.interface';
+  ICatalogRepository,
+} from 'src/core/database/interfaces/catalog.repository.interface';
+import {
+  I_SCHEDULE_REPOSITORY,
+  IScheduleRepository,
+} from 'src/core/database/interfaces/schedule.repository.interface';
+import {
+  I_STAFF_REPOSITORY,
+  IStaffRepository,
+} from 'src/core/database/interfaces/staff.repository.interface';
 import { CreateScheduleDto } from './dto/create-schedule.dto';
-import { UpdateScheduleDto } from './dto/update-schedule.dto';
 import { FilterScheduleDto } from './dto/filter-schedule.dto';
-import { MessageCodes } from '../../../common/constants/message-codes.const';
-import { ApiException } from '../../../common/exceptions/api.exception';
+import { UpdateScheduleDto } from './dto/update-schedule.dto';
 
 @Injectable()
 export class AdminSchedulesService {
   constructor(
-    @Inject(I_BOOKING_REPOSITORY)
-    private readonly bookingRepository: IBookingRepository,
-    @Inject(I_USER_REPOSITORY) private readonly userRepository: IUserRepository,
+    @Inject(I_SCHEDULE_REPOSITORY)
+    private readonly scheduleRepository: IScheduleRepository,
+    @Inject(I_STAFF_REPOSITORY)
+    private readonly staffRepository: IStaffRepository,
     @Inject(I_CATALOG_REPOSITORY)
     private readonly catalogRepository: ICatalogRepository,
   ) {}
@@ -40,7 +41,7 @@ export class AdminSchedulesService {
     const endOfToday = new Date();
     endOfToday.setHours(23, 59, 59, 999);
 
-    const stats = await this.bookingRepository.getScheduleDashboardStats(
+    const stats = await this.scheduleRepository.getScheduleDashboardStats(
       today,
       endOfToday,
     );
@@ -49,7 +50,7 @@ export class AdminSchedulesService {
   }
 
   async findAll(filters: FilterScheduleDto) {
-    const slots = await this.bookingRepository.findAdminScheduleSlots(filters);
+    const slots = await this.scheduleRepository.findAdminScheduleSlots(filters);
 
     return {
       data: slots,
@@ -60,7 +61,7 @@ export class AdminSchedulesService {
   }
 
   private async findById(id: string) {
-    const slot = await this.bookingRepository.findAdminScheduleSlotDetail(id);
+    const slot = await this.scheduleRepository.findAdminScheduleSlotDetail(id);
 
     if (!slot) {
       throw new ApiException(
@@ -81,7 +82,7 @@ export class AdminSchedulesService {
   }
 
   async create(createDto: CreateScheduleDto) {
-    const doctor = await this.userRepository.findDoctorWithProfile(
+    const doctor = await this.staffRepository.findDoctorWithProfile(
       createDto.doctorId,
     );
 
@@ -99,7 +100,7 @@ export class AdminSchedulesService {
         ? createDto.roomId
         : doctor.doctorProfile?.roomId || undefined;
 
-    const newSlot = await this.bookingRepository.createScheduleSlot({
+    const newSlot = await this.scheduleRepository.createScheduleSlot({
       ...createDto,
       roomId,
       date: new Date(createDto.date),
@@ -117,7 +118,7 @@ export class AdminSchedulesService {
       date: updateDto.date ? new Date(updateDto.date) : undefined,
     };
 
-    const updatedSlot = await this.bookingRepository.updateScheduleSlot(
+    const updatedSlot = await this.scheduleRepository.updateScheduleSlot(
       id,
       updateData,
     );
@@ -128,7 +129,7 @@ export class AdminSchedulesService {
   async remove(id: string) {
     await this.findById(id);
 
-    const deletedSlot = await this.bookingRepository.updateScheduleSlot(id, {
+    const deletedSlot = await this.scheduleRepository.updateScheduleSlot(id, {
       isActive: false,
     });
 
@@ -137,7 +138,7 @@ export class AdminSchedulesService {
 
   async restore(id: string) {
     await this.findById(id);
-    const restoredSlot = await this.bookingRepository.updateScheduleSlot(id, {
+    const restoredSlot = await this.scheduleRepository.updateScheduleSlot(id, {
       isActive: true,
     });
 
