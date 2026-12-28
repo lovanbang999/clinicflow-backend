@@ -1,4 +1,4 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, PickType } from '@nestjs/swagger';
 import {
   IsUUID,
   IsDateString,
@@ -46,3 +46,8 @@ export class CreateOffDayDto {
   @IsBoolean()
   cancelAffected?: boolean;
 }
+
+export class PreviewOffDayDto extends PickType(CreateOffDayDto, [
+  'doctorId',
+  'date',
+]) {}

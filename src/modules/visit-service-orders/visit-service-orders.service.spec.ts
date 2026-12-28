@@ -1,7 +1,8 @@
+import { fakeAccess } from 'src/modules/access/testing/fake-access';
+import { staffUser } from 'src/common/testing/auth-user';
 import {
   BadRequestException,
   ConflictException,
-  ForbiddenException,
   NotFoundException,
 } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
@@ -10,7 +11,6 @@ import {
   ServiceOrderStatus,
   VisitServiceOrder,
 } from '@prisma/client';
-import { I_BOOKING_REPOSITORY } from 'src/core/database/interfaces/booking.repository.interface';
 import { IClinicalRepository } from 'src/core/database/interfaces/clinical.repository.interface';
 import {
   I_VISIT_SERVICE_ORDER_REPOSITORY,
@@ -51,7 +51,7 @@ describe('VisitServiceOrdersService', () => {
   let service: VisitServiceOrdersService;
   let clinicalRepository: MockClinicalRepo;
   let notificationsService: { createInAppNotification: jest.Mock };
-  let bookingRepository: { hasTreatmentRelationship: jest.Mock };
+  let access: ReturnType<typeof fakeAccess>;
 
   beforeEach(async () => {
     clinicalRepository = {
@@ -66,9 +66,7 @@ describe('VisitServiceOrdersService', () => {
       createInAppNotification: jest.fn().mockResolvedValue(undefined),
     };
 
-    bookingRepository = {
-      hasTreatmentRelationship: jest.fn().mockResolvedValue(false),
-    };
+    access = fakeAccess();
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -77,7 +75,7 @@ describe('VisitServiceOrdersService', () => {
           provide: I_VISIT_SERVICE_ORDER_REPOSITORY,
           useValue: clinicalRepository,
         },
-        { provide: I_BOOKING_REPOSITORY, useValue: bookingRepository },
+        ...access.providers,
         { provide: NotificationsService, useValue: notificationsService },
       ],
     }).compile();
@@ -97,7 +95,9 @@ describe('VisitServiceOrdersService', () => {
       ).mockResolvedValue(mockWorklist);
 
       // Act
-      const result = await service.getWorklist('tech-1');
+      const result = await service.getWorklist(
+        staffUser('TECHNICIAN', { id: 'tech-1' }),
+      );
 
       // Assert
       expect(result).toEqual(mockWorklist);
@@ -113,7 +113,10 @@ describe('VisitServiceOrdersService', () => {
       ).mockResolvedValue([]);
 
       // Act
-      await service.getWorklist('tech-1', ServiceOrderStatus.PAID);
+      await service.getWorklist(
+        staffUser('TECHNICIAN', { id: 'tech-1' }),
+        ServiceOrderStatus.PAID,
+      );
 
       // Assert
       expect(
@@ -138,7 +141,10 @@ describe('VisitServiceOrdersService', () => {
       ).mockResolvedValue(updatedOrder);
 
       // Act
-      const result = await service.startOrder('order-1', 'tech-1');
+      const result = await service.startOrder(
+        'order-1',
+        staffUser('TECHNICIAN', { id: 'tech-1' }),
+      );
 
       // Assert
       expect(result.status).toBe(ServiceOrderStatus.IN_PROGRESS);
@@ -156,7 +162,10 @@ describe('VisitServiceOrdersService', () => {
 
       // Act & Assert
       await expect(
-        service.startOrder('missing-order', 'tech-1'),
+        service.startOrder(
+          'missing-order',
+          staffUser('TECHNICIAN', { id: 'tech-1' }),
+        ),
       ).rejects.toThrow(NotFoundException);
     });
 
@@ -168,9 +177,12 @@ describe('VisitServiceOrdersService', () => {
       ).mockResolvedValue(order);
 
       // Act & Assert
-      await expect(service.startOrder('order-1', 'tech-1')).rejects.toThrow(
-        ConflictException,
-      );
+      await expect(
+        service.startOrder(
+          'order-1',
+          staffUser('TECHNICIAN', { id: 'tech-1' }),
+        ),
+      ).rejects.toThrow(ConflictException);
     });
 
     it('should call clinical repository with domain-level parameters (no Prisma objects)', async () => {
@@ -187,7 +199,10 @@ describe('VisitServiceOrdersService', () => {
       ).mockResolvedValue(updatedOrder);
 
       // Act
-      await service.startOrder('order-1', 'tech-42');
+      await service.startOrder(
+        'order-1',
+        staffUser('TECHNICIAN', { id: 'tech-42' }),
+      );
 
       // Assert — the call must use plain string IDs, not Prisma-shaped objects
       expect(clinicalRepository.startVisitServiceOrder).toHaveBeenCalledWith(
@@ -232,7 +247,11 @@ describe('VisitServiceOrdersService', () => {
       ).mockResolvedValue(result);
 
       // Act
-      const response = await service.completeOrder('order-1', dto, 'tech-1');
+      const response = await service.completeOrder(
+        'order-1',
+        dto,
+        staffUser('TECHNICIAN', { id: 'tech-1' }),
+      );
 
       // Assert
       expect(response.status).toBe(ServiceOrderStatus.COMPLETED);
@@ -266,7 +285,11 @@ describe('VisitServiceOrdersService', () => {
       });
 
       // Act
-      await service.completeOrder('order-1', dto, 'tech-1');
+      await service.completeOrder(
+        'order-1',
+        dto,
+        staffUser('TECHNICIAN', { id: 'tech-1' }),
+      );
 
       // Assert
       await new Promise((r) => setTimeout(r, 0));
@@ -283,7 +306,11 @@ describe('VisitServiceOrdersService', () => {
 
       // Act & Assert
       await expect(
-        service.completeOrder('missing', {}, 'tech-1'),
+        service.completeOrder(
+          'missing',
+          {},
+          staffUser('TECHNICIAN', { id: 'tech-1' }),
+        ),
       ).rejects.toThrow(NotFoundException);
     });
 
@@ -296,7 +323,11 @@ describe('VisitServiceOrdersService', () => {
 
       // Act & Assert
       await expect(
-        service.completeOrder('order-1', {}, 'tech-1'),
+        service.completeOrder(
+          'order-1',
+          {},
+          staffUser('TECHNICIAN', { id: 'tech-1' }),
+        ),
       ).rejects.toThrow(ConflictException);
     });
 
@@ -309,7 +340,11 @@ describe('VisitServiceOrdersService', () => {
 
       // Act & Assert
       await expect(
-        service.completeOrder('order-1', {}, 'tech-1'),
+        service.completeOrder(
+          'order-1',
+          {},
+          staffUser('TECHNICIAN', { id: 'tech-1' }),
+        ),
       ).rejects.toThrow(BadRequestException);
     });
 
@@ -339,7 +374,11 @@ describe('VisitServiceOrdersService', () => {
       });
 
       // Act
-      await service.completeOrder('order-1', dto, 'tech-1');
+      await service.completeOrder(
+        'order-1',
+        dto,
+        staffUser('TECHNICIAN', { id: 'tech-1' }),
+      );
 
       // Assert — verify the findings object was passed through
       expect(
@@ -368,10 +407,10 @@ describe('VisitServiceOrdersService', () => {
       ).mockResolvedValue(detail);
 
       // Act
-      const result = await service.getOrderDetail('order-1', {
-        id: 'tech-1',
-        role: 'TECHNICIAN',
-      });
+      const result = await service.getOrderDetail(
+        'order-1',
+        staffUser('TECHNICIAN', { id: 'tech-1' }),
+      );
 
       // Assert
       expect(result).toEqual(detail);
@@ -388,7 +427,10 @@ describe('VisitServiceOrdersService', () => {
 
       // Act & Assert
       await expect(
-        service.getOrderDetail('missing', { id: 'tech-1', role: 'TECHNICIAN' }),
+        service.getOrderDetail(
+          'missing',
+          staffUser('TECHNICIAN', { id: 'tech-1' }),
+        ),
       ).rejects.toThrow(NotFoundException);
     });
 
@@ -407,22 +449,16 @@ describe('VisitServiceOrdersService', () => {
         ).mockResolvedValue(detail);
       });
 
-      it.each(['doctor-in-charge', 'doctor-ordering', 'doctor-specialist'])(
-        'should return the order to %s',
-        async (id) => {
-          await expect(
-            service.getOrderDetail('order-1', { id, role: 'DOCTOR' }),
-          ).resolves.toEqual(detail);
-        },
-      );
-
       it('should return the order to a doctor who treats the patient', async () => {
-        bookingRepository.hasTreatmentRelationship.mockResolvedValue(true);
+        access.repository.isInCareOf.mockResolvedValue(true);
 
         await expect(
-          service.getOrderDetail('order-1', { id: 'doctor-2', role: 'DOCTOR' }),
+          service.getOrderDetail(
+            'order-1',
+            staffUser('DOCTOR', { id: 'doctor-2' }),
+          ),
         ).resolves.toEqual(detail);
-        expect(bookingRepository.hasTreatmentRelationship).toHaveBeenCalledWith(
+        expect(access.repository.isInCareOf).toHaveBeenCalledWith(
           'doctor-2',
           'patient-1',
         );
@@ -430,8 +466,11 @@ describe('VisitServiceOrdersService', () => {
 
       it('should refuse an unrelated doctor', async () => {
         await expect(
-          service.getOrderDetail('order-1', { id: 'doctor-2', role: 'DOCTOR' }),
-        ).rejects.toThrow(ForbiddenException);
+          service.getOrderDetail(
+            'order-1',
+            staffUser('DOCTOR', { id: 'doctor-2' }),
+          ),
+        ).rejects.toMatchObject({ status: 403 });
       });
     });
   });

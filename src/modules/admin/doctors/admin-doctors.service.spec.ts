@@ -1,15 +1,15 @@
+import { staffUser } from 'src/common/testing/auth-user';
 import { Test, TestingModule } from '@nestjs/testing';
-import { UserRole } from '@prisma/client';
 import { ApiException } from 'src/common/exceptions/api.exception';
 import { I_STAFF_REPOSITORY } from 'src/core/database/interfaces/staff.repository.interface';
 import { I_USER_REPOSITORY } from 'src/core/database/interfaces/user.repository.interface';
-import { UsersService } from 'src/modules/users/users.service';
+import { StaffService } from 'src/modules/users/services/staff.service';
 import { AdminDoctorsService } from './admin-doctors.service';
 
 describe('AdminDoctorsService', () => {
   let service: AdminDoctorsService;
   let userRepositoryMock: Record<string, jest.Mock>;
-  let usersServiceMock: Record<string, jest.Mock>;
+  let staffServiceMock: Record<string, jest.Mock>;
 
   beforeEach(async () => {
     userRepositoryMock = {
@@ -22,8 +22,9 @@ describe('AdminDoctorsService', () => {
       update: jest.fn(),
     };
 
-    usersServiceMock = {
+    staffServiceMock = {
       create: jest.fn(),
+      setActive: jest.fn(),
     };
 
     const module: TestingModule = await Test.createTestingModule({
@@ -31,7 +32,7 @@ describe('AdminDoctorsService', () => {
         AdminDoctorsService,
         { provide: I_USER_REPOSITORY, useValue: userRepositoryMock },
         { provide: I_STAFF_REPOSITORY, useValue: userRepositoryMock },
-        { provide: UsersService, useValue: usersServiceMock },
+        { provide: StaffService, useValue: staffServiceMock },
       ],
     }).compile();
 
@@ -144,39 +145,46 @@ describe('AdminDoctorsService', () => {
 
     it('should toggle status successfully', async () => {
       userRepositoryMock.findDoctorById.mockResolvedValue({ id: 'doc-1' });
-      userRepositoryMock.update.mockResolvedValue({
+      staffServiceMock.setActive.mockResolvedValue({
         id: 'doc-1',
         isActive: false,
       });
 
       const result = await service.toggleDoctorActive('doc-1', {
         isActive: false,
+        reason: 'Left',
       });
 
-      expect(userRepositoryMock.update).toHaveBeenCalledWith('doc-1', {
-        isActive: false,
-      });
+      expect(staffServiceMock.setActive).toHaveBeenCalledWith(
+        'doc-1',
+        false,
+        'Left',
+      );
       expect(result.isActive).toBe(false);
     });
   });
 
   describe('createDoctor', () => {
-    it('should delegate creation to UsersService with DOCTOR role', async () => {
+    it('should delegate creation to StaffService with the DOCTOR role', async () => {
+      const owner = staffUser('OWNER');
       const createDto = {
         email: 'doctor@example.com',
         fullName: 'Dr. House',
-        password: 'securePassword123',
+        username: 'house',
+        licenseNumber: '000001/HNO-GPHN',
+        licenseIssuedAt: '2020-01-15',
       };
-      usersServiceMock.create.mockResolvedValue({
+      staffServiceMock.create.mockResolvedValue({
         id: 'doc-1',
-        role: UserRole.DOCTOR,
+        accountType: 'STAFF',
+        roles: ['DOCTOR'],
       });
 
-      const result = await service.createDoctor(createDto);
+      const result = await service.createDoctor(owner, createDto);
 
-      expect(usersServiceMock.create).toHaveBeenCalledWith({
+      expect(staffServiceMock.create).toHaveBeenCalledWith(owner, {
         ...createDto,
-        role: UserRole.DOCTOR,
+        roles: ['DOCTOR'],
       });
       expect(result.id).toBe('doc-1');
     });

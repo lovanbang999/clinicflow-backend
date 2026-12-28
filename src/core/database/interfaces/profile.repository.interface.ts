@@ -17,7 +17,9 @@ export interface IProfileRepository {
     id: string,
     profileData: Prisma.PatientProfileUpdateInput,
     userData?: Prisma.UserUpdateInput,
-  ): Promise<Prisma.PatientProfileGetPayload<{ include: { user: true } }>>;
+  ): Promise<Prisma.PatientProfileGetPayload<{
+    include: { user: true };
+  }> | null>;
   findPatientProfilesWithPagination(
     filters: PatientFilterInput,
   ): Promise<
@@ -79,7 +81,7 @@ export interface IProfileRepository {
           isActive: true;
           isVerified: true;
           avatar: true;
-          role: true;
+          accountType: true;
         };
       };
     };

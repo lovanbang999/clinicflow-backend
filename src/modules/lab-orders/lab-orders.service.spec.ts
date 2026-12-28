@@ -1,5 +1,7 @@
+import { fakeAccess } from 'src/modules/access/testing/fake-access';
+import { patientUser, staffUser } from 'src/common/testing/auth-user';
 import { Test, TestingModule } from '@nestjs/testing';
-import { InvoiceStatus, LabOrderStatus, User, UserRole } from '@prisma/client';
+import { InvoiceStatus, LabOrderStatus } from '@prisma/client';
 import { ApiException } from 'src/common/exceptions/api.exception';
 import { I_BOOKING_REPOSITORY } from 'src/core/database/interfaces/booking.repository.interface';
 import { I_CLINICAL_REPOSITORY } from 'src/core/database/interfaces/clinical.repository.interface';
@@ -11,6 +13,8 @@ import { MedicalRecordsService } from 'src/modules/medical-records/medical-recor
 import { LabOrdersGateway } from './lab-orders.gateway';
 import { LabOrdersService } from './lab-orders.service';
 
+const user = staffUser('CLINICAL_LEAD');
+
 describe('LabOrdersService', () => {
   let service: LabOrdersService;
   let clinicalRepositoryMock: Record<string, jest.Mock>;
@@ -21,7 +25,10 @@ describe('LabOrdersService', () => {
   let billingServiceMock: Record<string, jest.Mock>;
   let medicalRecordsServiceMock: Record<string, jest.Mock>;
 
+  let access: ReturnType<typeof fakeAccess>;
+
   beforeEach(async () => {
+    access = fakeAccess();
     clinicalRepositoryMock = {
       findMedicalRecordByBookingId: jest.fn(),
       createMedicalRecordForBooking: jest.fn(),
@@ -42,7 +49,6 @@ describe('LabOrdersService', () => {
 
     bookingRepositoryMock = {
       findBookingById: jest.fn(),
-      hasTreatmentRelationship: jest.fn(),
     };
 
     profileRepositoryMock = {
@@ -69,6 +75,7 @@ describe('LabOrdersService', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         LabOrdersService,
+        ...access.providers,
         {
           provide: I_CLINICAL_REPOSITORY,
           useValue: clinicalRepositoryMock,
@@ -118,9 +125,9 @@ describe('LabOrdersService', () => {
     it('should throw NOT_FOUND if booking not found', async () => {
       bookingRepositoryMock.findBookingById.mockResolvedValue(null);
 
-      await expect(service.createOrder('doctor-1', mockDto)).rejects.toThrow(
-        ApiException,
-      );
+      await expect(
+        service.createOrder(staffUser('DOCTOR', { id: 'doctor-1' }), mockDto),
+      ).rejects.toThrow(ApiException);
     });
 
     it('should throw FORBIDDEN if user is DOCTOR but booking doctor does not match', async () => {
@@ -129,14 +136,11 @@ describe('LabOrdersService', () => {
         doctorId: 'doctor-2',
       });
 
-      const currentUser = {
-        id: 'doctor-1',
-        role: UserRole.DOCTOR,
-      } as Express.User;
+      const currentUser = staffUser('DOCTOR', { id: 'doctor-1' });
 
-      await expect(
-        service.createOrder('doctor-2', mockDto, currentUser),
-      ).rejects.toThrow(ApiException);
+      await expect(service.createOrder(currentUser, mockDto)).rejects.toThrow(
+        ApiException,
+      );
     });
 
     it('should create lab order successfully', async () => {
@@ -153,7 +157,10 @@ describe('LabOrdersService', () => {
         id: 'lab-order-1',
       });
 
-      const result = await service.createOrder('doctor-1', mockDto);
+      const result = await service.createOrder(
+        staffUser('DOCTOR', { id: 'doctor-1' }),
+        mockDto,
+      );
       expect(result).toEqual({ id: 'lab-order-1' });
       expect(billingServiceMock.syncLabInvoice).toHaveBeenCalledWith(
         'booking-1',
@@ -177,7 +184,10 @@ describe('LabOrdersService', () => {
         id: 'lab-order-1',
       });
 
-      const result = await service.createOrder('doctor-1', mockDto);
+      const result = await service.createOrder(
+        staffUser('DOCTOR', { id: 'doctor-1' }),
+        mockDto,
+      );
       expect(result).toEqual({ id: 'lab-order-1' });
       expect(
         clinicalRepositoryMock.createMedicalRecordForBooking,
@@ -189,9 +199,9 @@ describe('LabOrdersService', () => {
     it('should throw NOT_FOUND if booking not found', async () => {
       bookingRepositoryMock.findBookingById.mockResolvedValue(null);
 
-      await expect(service.getOrdersByBooking('booking-1')).rejects.toThrow(
-        ApiException,
-      );
+      await expect(
+        service.getOrdersByBooking('booking-1', user),
+      ).rejects.toThrow(ApiException);
     });
 
     it('should return list of orders', async () => {
@@ -204,7 +214,7 @@ describe('LabOrdersService', () => {
         { id: 'lab-1' },
       ]);
 
-      const result = await service.getOrdersByBooking('booking-1');
+      const result = await service.getOrdersByBooking('booking-1', user);
       expect(result).toEqual([{ id: 'lab-1' }]);
     });
   });
@@ -218,7 +228,7 @@ describe('LabOrdersService', () => {
       });
       clinicalRepositoryMock.findLabOrdersByBookingId.mockResolvedValue([]);
 
-      const user = { id: 'tech-1', role: UserRole.TECHNICIAN } as Express.User;
+      const user = staffUser('TECHNICIAN', { id: 'tech-1' });
       await expect(
         service.getOrdersByBooking('booking-1', user),
       ).resolves.toEqual([]);
@@ -230,12 +240,10 @@ describe('LabOrdersService', () => {
         patientProfileId: 'patient-1',
         doctorId: 'doctor-1',
       });
-      profileRepositoryMock.findPatientProfileByUserId.mockResolvedValue({
-        id: 'patient-1',
-      });
+      access.repository.findPatientProfileId.mockResolvedValue('patient-1');
       clinicalRepositoryMock.findLabOrdersByBookingId.mockResolvedValue([]);
 
-      const user = { id: 'user-1', role: UserRole.PATIENT } as Express.User;
+      const user = patientUser({ id: 'user-1' });
       await expect(
         service.getOrdersByBooking('booking-1', user),
       ).resolves.toEqual([]);
@@ -247,11 +255,9 @@ describe('LabOrdersService', () => {
         patientProfileId: 'patient-1',
         doctorId: 'doctor-1',
       });
-      profileRepositoryMock.findPatientProfileByUserId.mockResolvedValue({
-        id: 'patient-2',
-      });
+      access.repository.findPatientProfileId.mockResolvedValue('patient-2');
 
-      const user = { id: 'user-1', role: UserRole.PATIENT } as Express.User;
+      const user = patientUser({ id: 'user-1' });
       await expect(
         service.getOrdersByBooking('booking-1', user),
       ).rejects.toThrow(ApiException);
@@ -263,10 +269,10 @@ describe('LabOrdersService', () => {
         patientProfileId: 'patient-1',
         doctorId: 'doctor-1',
       });
-      bookingRepositoryMock.hasTreatmentRelationship.mockResolvedValue(true);
+      access.repository.isInCareOf.mockResolvedValue(true);
       clinicalRepositoryMock.findLabOrdersByBookingId.mockResolvedValue([]);
 
-      const user = { id: 'doctor-2', role: UserRole.DOCTOR } as Express.User;
+      const user = staffUser('DOCTOR', { id: 'doctor-2' });
       await expect(
         service.getOrdersByBooking('booking-1', user),
       ).resolves.toEqual([]);
@@ -278,9 +284,9 @@ describe('LabOrdersService', () => {
         patientProfileId: 'patient-1',
         doctorId: 'doctor-1',
       });
-      bookingRepositoryMock.hasTreatmentRelationship.mockResolvedValue(false);
+      access.repository.isInCareOf.mockResolvedValue(false);
 
-      const user = { id: 'doctor-2', role: UserRole.DOCTOR } as Express.User;
+      const user = staffUser('DOCTOR', { id: 'doctor-2' });
       await expect(
         service.getOrdersByBooking('booking-1', user),
       ).rejects.toThrow(ApiException);
@@ -298,7 +304,7 @@ describe('LabOrdersService', () => {
         { id: 'lab-1' },
       ]);
 
-      const result = await service.getPendingUnbilledOrders('booking-1');
+      const result = await service.getPendingUnbilledOrders('booking-1', user);
       expect(result).toEqual([{ id: 'lab-1' }]);
     });
   });
@@ -316,7 +322,7 @@ describe('LabOrdersService', () => {
         },
       ]);
 
-      const result = (await service.getPendingOrders()) as Array<{
+      const result = (await service.getPendingOrders(user)) as Array<{
         booking: { bookingCode: string };
       }>;
       expect(result[0].booking.bookingCode).toBe('BK-1');
@@ -327,7 +333,9 @@ describe('LabOrdersService', () => {
     it('should throw NOT_FOUND if order not found', async () => {
       clinicalRepositoryMock.findLabOrderWithRelations.mockResolvedValue(null);
 
-      await expect(service.getOrderById('lab-1')).rejects.toThrow(ApiException);
+      await expect(service.getOrderById('lab-1', user)).rejects.toThrow(
+        ApiException,
+      );
     });
 
     it('should return order detail with recent results', async () => {
@@ -349,7 +357,7 @@ describe('LabOrdersService', () => {
         { id: 'lab-old' },
       ]);
 
-      const result = await service.getOrderById('lab-1');
+      const result = await service.getOrderById('lab-1', user);
       expect(result.recentResults).toEqual([{ id: 'lab-old' }]);
       expect(result.booking?.doctor.specialties).toEqual(['Cardiology']);
     });
@@ -364,7 +372,7 @@ describe('LabOrdersService', () => {
         { id: 'lab-1', booking: { bookingCode: 'BK-1', doctor: {} } },
       ]);
 
-      const user = { id: 'tech-1', role: UserRole.TECHNICIAN } as Express.User;
+      const user = staffUser('TECHNICIAN', { id: 'tech-1' });
       const result = await service.getReadyToPerformOrders(user);
       expect(result.length).toBe(1);
       expect(
@@ -387,7 +395,7 @@ describe('LabOrdersService', () => {
       ]);
 
       const result = await service.getTechnicianHistory(
-        { id: 'tech-1', role: UserRole.TECHNICIAN } as unknown as User,
+        staffUser('TECHNICIAN', { id: 'tech-1' }),
         { page: 1, limit: 10 },
       );
       expect(result.items.length).toBe(1);
@@ -404,23 +412,23 @@ describe('LabOrdersService', () => {
     };
 
     it('should throw FORBIDDEN if not technician or admin', async () => {
-      const user = { id: 'patient-1', role: UserRole.PATIENT } as Express.User;
-      await expect(
-        service.addResult('patient-1', 'lab-1', uploadDto, user),
-      ).rejects.toThrow(ApiException);
+      const user = patientUser({ id: 'patient-1' });
+      await expect(service.addResult(user, 'lab-1', uploadDto)).rejects.toThrow(
+        ApiException,
+      );
     });
 
     it('should throw NOT_FOUND if order not found', async () => {
-      const user = { id: 'tech-1', role: UserRole.TECHNICIAN } as Express.User;
+      const user = staffUser('TECHNICIAN', { id: 'tech-1' });
       clinicalRepositoryMock.findLabOrderWithRelations.mockResolvedValue(null);
 
-      await expect(
-        service.addResult('tech-1', 'lab-1', uploadDto, user),
-      ).rejects.toThrow(ApiException);
+      await expect(service.addResult(user, 'lab-1', uploadDto)).rejects.toThrow(
+        ApiException,
+      );
     });
 
     it('should upload result and advance medical record step', async () => {
-      const user = { id: 'tech-1', role: UserRole.TECHNICIAN } as Express.User;
+      const user = staffUser('TECHNICIAN', { id: 'tech-1' });
       clinicalRepositoryMock.findLabOrderWithRelations.mockResolvedValue({
         id: 'lab-1',
         bookingId: 'booking-1',
@@ -432,12 +440,7 @@ describe('LabOrdersService', () => {
         status: LabOrderStatus.COMPLETED,
       });
 
-      const result = await service.addResult(
-        'tech-1',
-        'lab-1',
-        uploadDto,
-        user,
-      );
+      const result = await service.addResult(user, 'lab-1', uploadDto);
       expect(result.status).toBe(LabOrderStatus.COMPLETED);
       expect(
         labOrdersGatewayMock.broadcastLabResultCompleted,
@@ -450,20 +453,14 @@ describe('LabOrdersService', () => {
 
   describe('updateStatus', () => {
     it('should throw FORBIDDEN if not receptionist, technician or admin', async () => {
-      const user = {
-        id: 'patient-1',
-        role: UserRole.PATIENT,
-      } as unknown as User;
+      const user = patientUser({ id: 'patient-1' });
       await expect(
         service.updateStatus('lab-1', LabOrderStatus.IN_PROGRESS, user),
       ).rejects.toThrow(ApiException);
     });
 
     it('should throw PAYMENT_REQUIRED if trying to mark unpaid order to IN_PROGRESS', async () => {
-      const user = {
-        id: 'tech-1',
-        role: UserRole.TECHNICIAN,
-      } as unknown as User;
+      const user = staffUser('TECHNICIAN', { id: 'tech-1' });
       clinicalRepositoryMock.findLabOrderWithRelations.mockResolvedValue({
         id: 'lab-1',
         status: LabOrderStatus.PENDING, // PENDING is unpaid
@@ -475,10 +472,7 @@ describe('LabOrdersService', () => {
     });
 
     it('should successfully update status', async () => {
-      const user = {
-        id: 'tech-1',
-        role: UserRole.TECHNICIAN,
-      } as unknown as User;
+      const user = staffUser('TECHNICIAN', { id: 'tech-1' });
       clinicalRepositoryMock.findLabOrderWithRelations.mockResolvedValue({
         id: 'lab-1',
         status: LabOrderStatus.PAID,
@@ -505,9 +499,9 @@ describe('LabOrdersService', () => {
     it('should throw NOT_FOUND if order not found', async () => {
       clinicalRepositoryMock.findLabOrderForDeletion.mockResolvedValue(null);
 
-      await expect(service.deleteOrder('doctor-1', 'lab-1')).rejects.toThrow(
-        ApiException,
-      );
+      await expect(
+        service.deleteOrder(staffUser('DOCTOR', { id: 'doctor-1' }), 'lab-1'),
+      ).rejects.toThrow(ApiException);
     });
 
     it('should throw FORBIDDEN if doctor is not the creator', async () => {
@@ -516,10 +510,10 @@ describe('LabOrdersService', () => {
         doctorId: 'doctor-2',
       });
 
-      const user = { id: 'doctor-1', role: UserRole.DOCTOR } as Express.User;
-      await expect(
-        service.deleteOrder('doctor-1', 'lab-1', user),
-      ).rejects.toThrow(ApiException);
+      const user = staffUser('DOCTOR', { id: 'doctor-1' });
+      await expect(service.deleteOrder(user, 'lab-1')).rejects.toThrow(
+        ApiException,
+      );
     });
 
     it('should throw BAD_REQUEST if order status is COMPLETED', async () => {
@@ -529,9 +523,9 @@ describe('LabOrdersService', () => {
         status: LabOrderStatus.COMPLETED,
       });
 
-      await expect(service.deleteOrder('doctor-1', 'lab-1')).rejects.toThrow(
-        ApiException,
-      );
+      await expect(
+        service.deleteOrder(staffUser('DOCTOR', { id: 'doctor-1' }), 'lab-1'),
+      ).rejects.toThrow(ApiException);
     });
 
     it('should throw CONFLICT if invoice status is not DRAFT', async () => {
@@ -546,9 +540,9 @@ describe('LabOrdersService', () => {
         },
       });
 
-      await expect(service.deleteOrder('doctor-1', 'lab-1')).rejects.toThrow(
-        ApiException,
-      );
+      await expect(
+        service.deleteOrder(staffUser('DOCTOR', { id: 'doctor-1' }), 'lab-1'),
+      ).rejects.toThrow(ApiException);
     });
 
     it('should delete order successfully', async () => {
@@ -567,7 +561,10 @@ describe('LabOrdersService', () => {
         },
       });
 
-      const result = await service.deleteOrder('doctor-1', 'lab-1');
+      const result = await service.deleteOrder(
+        staffUser('DOCTOR', { id: 'doctor-1' }),
+        'lab-1',
+      );
       expect(result).toBeNull();
       expect(billingServiceMock.removeInvoiceItem).toHaveBeenCalledWith(
         'inv-1',

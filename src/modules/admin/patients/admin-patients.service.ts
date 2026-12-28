@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { Gender, Prisma, UserRole } from '@prisma/client';
+import { AccountType, Gender, Prisma } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import { Workbook } from 'exceljs';
 import { MessageCodes } from 'src/common/constants/message-codes.const';
@@ -26,6 +26,10 @@ import { AdminCreatePatientDto } from './dto/create-patient.dto';
 import { PatientSearchQueryDto } from './dto/patient-query.dto';
 import { AdminUpdatePatientDto } from './dto/update-patient.dto';
 import { buildPagination } from 'src/common/utils/pagination.util';
+import {
+  startOfClinicDay,
+  startOfClinicMonth,
+} from 'src/common/utils/date.util';
 
 @Injectable()
 export class AdminPatientsService {
@@ -114,7 +118,7 @@ export class AdminPatientsService {
         address: address?.trim() || null,
         password: hashedPassword,
         isPasswordTemp: true,
-        role: UserRole.PATIENT,
+        accountType: AccountType.PATIENT,
         isActive: true,
         isVerified: true,
       },
@@ -219,7 +223,7 @@ export class AdminPatientsService {
           address: profile.address,
           password: hashedPassword,
           isPasswordTemp,
-          role: UserRole.PATIENT,
+          accountType: AccountType.PATIENT,
           isActive: true,
           isVerified: false,
         },
@@ -366,24 +370,12 @@ export class AdminPatientsService {
   async getStats() {
     const now = new Date();
 
-    const startOfToday = new Date(now);
-    startOfToday.setUTCHours(0, 0, 0, 0);
-    const startOfTomorrow = new Date(startOfToday);
-    startOfTomorrow.setUTCDate(startOfTomorrow.getUTCDate() + 1);
-
-    const startOfSameLastWeek = new Date(startOfToday);
-    startOfSameLastWeek.setUTCDate(startOfSameLastWeek.getUTCDate() - 7);
-    const startOfDayAfterLastWeek = new Date(startOfSameLastWeek);
-    startOfDayAfterLastWeek.setUTCDate(
-      startOfDayAfterLastWeek.getUTCDate() + 1,
-    );
-
-    const startOfMonth = new Date(
-      Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1),
-    );
-    const startOfLastMonth = new Date(
-      Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1),
-    );
+    const startOfToday = startOfClinicDay(now);
+    const startOfTomorrow = startOfClinicDay(now, 1);
+    const startOfSameLastWeek = startOfClinicDay(now, -7);
+    const startOfDayAfterLastWeek = startOfClinicDay(now, -6);
+    const startOfMonth = startOfClinicMonth(now);
+    const startOfLastMonth = startOfClinicMonth(now, -1);
 
     const [patientStats, bookingStats] = await Promise.all([
       this.profileRepository.getPatientDashboardStats({

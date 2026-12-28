@@ -1,3 +1,4 @@
+import type { Request } from 'express';
 import { Test, TestingModule } from '@nestjs/testing';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
@@ -6,7 +7,6 @@ import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
 import { VerifyEmailDto } from './dto/verify-email.dto';
 import { ResendOtpDto } from './dto/resend-otp.dto';
-import { RefreshTokenDto } from './dto/refresh-token.dto';
 import { ForgotPasswordDto } from './dto/forgot-password.dto';
 import { VerifyOtpDto } from './dto/verify-otp.dto';
 import { ResetPasswordDto } from './dto/reset-password.dto';
@@ -14,8 +14,24 @@ import { ResetPasswordDto } from './dto/reset-password.dto';
 describe('AuthController', () => {
   let controller: AuthController;
   let serviceMock: Record<string, jest.Mock>;
+  const res = { cookie: jest.fn(), clearCookie: jest.fn() };
+  const req = {
+    headers: { cookie: 'lang=vi; sclinic_refresh=old-refresh' },
+  } as Request;
+  const tokens = { accessToken: 'access', refreshToken: 'refresh' };
+
+  /** No script may see the refresh token, so it is never in the answer. */
+  function expectOnlyCookie(result: unknown) {
+    expect(result).toEqual({ accessToken: 'access' });
+    expect(res.cookie).toHaveBeenCalledWith(
+      'sclinic_refresh',
+      'refresh',
+      expect.objectContaining({ httpOnly: true, sameSite: 'lax' }),
+    );
+  }
 
   beforeEach(async () => {
+    jest.clearAllMocks();
     serviceMock = {
       register: jest.fn(),
       verifyEmail: jest.fn(),
@@ -24,6 +40,7 @@ describe('AuthController', () => {
       verifyResetOtp: jest.fn(),
       resetPassword: jest.fn(),
       login: jest.fn(),
+      staffLogin: jest.fn(),
       refreshToken: jest.fn(),
       logout: jest.fn(),
       getProfile: jest.fn(),
@@ -57,9 +74,9 @@ describe('AuthController', () => {
 
   it('verifyEmail should delegate to AuthService.verifyEmail with verifyEmailDto', async () => {
     const dto: VerifyEmailDto = { email: 'test@example.com', code: '123456' };
-    serviceMock.verifyEmail.mockResolvedValue({ accessToken: 'access' });
-    const result = await controller.verifyEmail(dto);
-    expect(result).toEqual({ accessToken: 'access' });
+    serviceMock.verifyEmail.mockResolvedValue(tokens);
+    const result = await controller.verifyEmail(dto, res as never);
+    expectOnlyCookie(result);
     expect(serviceMock.verifyEmail).toHaveBeenCalledWith(dto);
   });
 
@@ -104,26 +121,33 @@ describe('AuthController', () => {
       email: 'test@example.com',
       password: 'password123',
     };
-    serviceMock.login.mockResolvedValue({ accessToken: 'token' });
-    const result = await controller.login(dto);
-    expect(result).toEqual({ accessToken: 'token' });
+    serviceMock.login.mockResolvedValue(tokens);
+    const result = await controller.login(dto, res as never);
+    expectOnlyCookie(result);
     expect(serviceMock.login).toHaveBeenCalledWith(dto);
   });
 
-  it('refreshToken should delegate to AuthService.refreshToken', async () => {
-    const dto: RefreshTokenDto = { refreshToken: 'refresh' };
-    serviceMock.refreshToken.mockResolvedValue({ accessToken: 'newAccess' });
-    const result = await controller.refreshToken(dto);
-    expect(result).toEqual({ accessToken: 'newAccess' });
-    expect(serviceMock.refreshToken).toHaveBeenCalledWith(dto);
+  it('refreshToken reads the cookie and replaces it', async () => {
+    serviceMock.refreshToken.mockResolvedValue(tokens);
+    expectOnlyCookie(await controller.refreshToken(req, res as never));
+    expect(serviceMock.refreshToken).toHaveBeenCalledWith('old-refresh');
   });
 
-  it('logout should delegate to AuthService.logout', async () => {
-    const dto: RefreshTokenDto = { refreshToken: 'refresh' };
-    serviceMock.logout.mockResolvedValue({ message: 'Logged out' });
-    const result = await controller.logout(dto);
-    expect(result).toEqual({ message: 'Logged out' });
-    expect(serviceMock.logout).toHaveBeenCalledWith('refresh');
+  it('logout ends the session and clears the cookie', async () => {
+    serviceMock.logout.mockResolvedValue(null);
+    await controller.logout(req, res as never);
+    expect(serviceMock.logout).toHaveBeenCalledWith('old-refresh');
+    expect(res.clearCookie).toHaveBeenCalledWith(
+      'sclinic_refresh',
+      expect.objectContaining({ path: '/api/auth' }),
+    );
+  });
+
+  it('staffLogin uses the staff sign-in', async () => {
+    const dto = { username: 'an.nv', password: 'x' };
+    serviceMock.staffLogin.mockResolvedValue(tokens);
+    expectOnlyCookie(await controller.staffLogin(dto, res as never));
+    expect(serviceMock.staffLogin).toHaveBeenCalledWith(dto);
   });
 
   it('getProfile should delegate to AuthService.getProfile using current user id', async () => {
@@ -141,7 +165,9 @@ describe('AuthController', () => {
     serviceMock.login.mockRejectedValue(
       new UnauthorizedException('Invalid credentials'),
     );
-    await expect(controller.login(dto)).rejects.toThrow(UnauthorizedException);
+    await expect(controller.login(dto, res as never)).rejects.toThrow(
+      UnauthorizedException,
+    );
   });
 
   it('should propagate BadRequestException from verify-email service', async () => {
@@ -149,7 +175,7 @@ describe('AuthController', () => {
     serviceMock.verifyEmail.mockRejectedValue(
       new BadRequestException('Invalid OTP'),
     );
-    await expect(controller.verifyEmail(dto)).rejects.toThrow(
+    await expect(controller.verifyEmail(dto, res as never)).rejects.toThrow(
       BadRequestException,
     );
   });

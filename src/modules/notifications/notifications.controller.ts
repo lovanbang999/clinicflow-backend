@@ -9,9 +9,11 @@ import {
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Request } from 'express';
 import { NotificationsService } from './notifications.service';
+import { RequirePermission } from 'src/common/permissions/require-permission.decorator';
 
 @ApiTags('Notifications')
 @ApiBearerAuth()
+@RequirePermission('account.self')
 @Controller('notifications')
 export class NotificationsController {
   constructor(private readonly notificationsService: NotificationsService) {}

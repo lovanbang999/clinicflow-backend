@@ -10,8 +10,7 @@ function makeMockNotificationsService(): MockNotificationsService {
   return {
     sendBookingConfirmation: jest.fn().mockResolvedValue(undefined),
     sendBookingCancellation: jest.fn().mockResolvedValue(undefined),
-    notifyAdmins: jest.fn().mockResolvedValue(undefined),
-    notifyReceptionists: jest.fn().mockResolvedValue(undefined),
+    notifyRole: jest.fn().mockResolvedValue(undefined),
   } as unknown as MockNotificationsService;
 }
 
@@ -150,40 +149,41 @@ describe('BookingNotificationService', () => {
     });
   });
 
-  describe('notifyAdminsOfBooking', () => {
-    it('should notify admins with CREATED action', async () => {
+  describe('notifyFrontDeskOfBooking', () => {
+    it('should notify the front desk with CREATED action', async () => {
       const booking = makeBooking();
 
-      await service.notifyAdminsOfBooking(booking as never, 'CREATED');
+      await service.notifyFrontDeskOfBooking(booking as never, 'CREATED');
 
-      expect(mockNotifications.notifyAdmins).toHaveBeenCalledWith(
+      expect(mockNotifications.notifyRole).toHaveBeenCalledWith(
         expect.objectContaining({
+          role: 'RECEPTIONIST',
           title: 'Lịch hẹn mới',
           metadata: { bookingId: 'booking-1', status: BookingStatus.CONFIRMED },
         }),
       );
     });
 
-    it('should notify admins with UPDATED action', async () => {
+    it('should notify the front desk with UPDATED action', async () => {
       const booking = makeBooking({ status: BookingStatus.IN_PROGRESS });
 
-      await service.notifyAdminsOfBooking(booking as never, 'UPDATED');
+      await service.notifyFrontDeskOfBooking(booking as never, 'UPDATED');
 
-      expect(mockNotifications.notifyAdmins).toHaveBeenCalledWith(
+      expect(mockNotifications.notifyRole).toHaveBeenCalledWith(
         expect.objectContaining({ title: 'Cập nhật lịch hẹn' }),
       );
     });
 
-    it('should notify admins with CANCELLED action and extraInfo', async () => {
+    it('should notify the front desk with CANCELLED action and extraInfo', async () => {
       const booking = makeBooking({ status: BookingStatus.CANCELLED });
 
-      await service.notifyAdminsOfBooking(
+      await service.notifyFrontDeskOfBooking(
         booking as never,
         'CANCELLED',
         'Patient no-show',
       );
 
-      expect(mockNotifications.notifyAdmins).toHaveBeenCalledWith(
+      expect(mockNotifications.notifyRole).toHaveBeenCalledWith(
         expect.objectContaining({
           title: 'Lịch hẹn đã hủy',
           content: expect.stringContaining('Patient no-show') as string,
@@ -192,14 +192,15 @@ describe('BookingNotificationService', () => {
     });
   });
 
-  describe('notifyReceptionistsOfPayment', () => {
-    it('should call notifyReceptionists with correct payload', async () => {
+  describe('notifyCashiersOfPayment', () => {
+    it('should notify the cashiers with correct payload', async () => {
       const booking = makeBooking();
 
-      await service.notifyReceptionistsOfPayment(booking as never, 'X-Ray');
+      await service.notifyCashiersOfPayment(booking as never, 'X-Ray');
 
-      expect(mockNotifications.notifyReceptionists).toHaveBeenCalledWith(
+      expect(mockNotifications.notifyRole).toHaveBeenCalledWith(
         expect.objectContaining({
+          role: 'CASHIER',
           title: 'Chờ thanh toán & Khám chuyên khoa',
           content: expect.stringContaining('X-Ray') as string,
           metadata: expect.objectContaining({

@@ -12,6 +12,7 @@ import {
   QueueRecordDetail,
   QueueRecordWithRelations,
   BookingInclude,
+  PatientProfileSelect,
 } from '../types/prisma-payload.types';
 import { getSkip } from 'src/common/utils/pagination.util';
 import { lockDoctor } from '../row-lock';
@@ -175,9 +176,21 @@ export class PrismaQueueRepository implements IQueueRepository {
           booking: {
             include: {
               ...BookingInclude,
+              // What the doctor's queue card shows; roles without the
+              // permission do not receive the medical part
+              patientProfile: {
+                select: {
+                  ...PatientProfileSelect.select,
+                  gender: true,
+                  dateOfBirth: true,
+                  allergies: true,
+                  chronicConditions: true,
+                },
+              },
               medicalRecord: {
                 select: {
                   id: true,
+                  visitStep: true,
                   isFinalized: true,
                   chiefComplaint: true,
                   clinicalFindings: true,
@@ -272,6 +285,7 @@ export class PrismaQueueRepository implements IQueueRepository {
             patientProfile: true,
             doctor: true,
             service: true,
+            invoices: BookingInclude.invoices,
           },
         },
       } as never,

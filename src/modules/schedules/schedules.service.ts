@@ -5,7 +5,7 @@ import {
   Injectable,
   Logger,
 } from '@nestjs/common';
-import { DayOfWeek, DoctorWorkingHours, User, UserRole } from '@prisma/client';
+import { DayOfWeek, DoctorWorkingHours, StaffRole } from '@prisma/client';
 import { BulkUpdateWorkingHoursDto } from './dto/bulk-update-working-hours.dto';
 import { CreateBreakTimeDto } from './dto/create-break-time.dto';
 import { CreateWorkingHoursDto } from './dto/create-working-hours.dto';
@@ -42,7 +42,7 @@ export class SchedulesService {
     const { doctorId, dayOfWeek, startTime, endTime } = dto;
 
     const doctor = await this.userRepository.findById(doctorId);
-    if (!doctor || doctor.role !== 'DOCTOR') {
+    if (!doctor?.roles.includes(StaffRole.DOCTOR)) {
       throw new ApiException(
         MessageCodes.USER_NOT_FOUND,
         'Doctor not found',
@@ -131,7 +131,7 @@ export class SchedulesService {
     const { doctorId, date, startTime, endTime, reason } = dto;
 
     const doctor = await this.userRepository.findById(doctorId);
-    if (!doctor || doctor.role !== 'DOCTOR') {
+    if (!doctor?.roles.includes(StaffRole.DOCTOR)) {
       throw new ApiException(
         MessageCodes.USER_NOT_FOUND,
         'Doctor not found',
@@ -181,13 +181,11 @@ export class SchedulesService {
     return breakTimes;
   }
 
-  /**
-   * Delete break time
-   */
-  async deleteBreakTime(id: string) {
+  /** With `doctorId`, only a break of that doctor. */
+  async deleteBreakTime(id: string, doctorId?: string) {
     // Ideally check existence, but keeping logic consistent
     const deletedBreakTime = await this.scheduleRepository
-      .deleteDoctorBreakTime(id)
+      .deleteDoctorBreakTime(id, doctorId)
       .catch(() => {
         throw new ApiException(
           MessageCodes.SCHEDULE_NOT_FOUND,
@@ -213,22 +211,11 @@ export class SchedulesService {
 
   // PRIVATE HELPER METHODS
 
-  async bulkUpdateWorkingHours(
-    dto: BulkUpdateWorkingHoursDto,
-    currentUser?: User,
-  ) {
+  async bulkUpdateWorkingHours(dto: BulkUpdateWorkingHoursDto) {
     const { doctorId, items } = dto;
 
-    if (currentUser?.role === UserRole.DOCTOR && doctorId !== currentUser.id) {
-      throw new ApiException(
-        'SCHEDULE.FORBIDDEN',
-        'Doctors can only update their own working hours',
-        HttpStatus.FORBIDDEN,
-      );
-    }
-
     const doctor = await this.userRepository.findById(doctorId);
-    if (!doctor || doctor.role !== UserRole.DOCTOR) {
+    if (!doctor?.roles.includes(StaffRole.DOCTOR)) {
       throw new ApiException(
         MessageCodes.USER_NOT_FOUND,
         'Doctor not found',

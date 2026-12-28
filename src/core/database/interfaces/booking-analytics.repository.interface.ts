@@ -1,4 +1,5 @@
 import { Booking, Prisma } from '@prisma/client';
+import { UnbilledOrdersInclude } from 'src/core/database/types/prisma-payload.types';
 
 export const I_BOOKING_ANALYTICS_REPOSITORY = 'IBookingAnalyticsRepository';
 
@@ -28,6 +29,7 @@ export interface IBookingAnalyticsRepository {
     today: Date,
     tomorrow: Date,
   ): Promise<{
+    total: number;
     pending: number;
     confirmed: number;
     completed: number;
@@ -40,7 +42,7 @@ export interface IBookingAnalyticsRepository {
     Prisma.BookingGetPayload<{
       include: {
         invoices: true;
-      };
+      } & typeof UnbilledOrdersInclude;
     }>[]
   >;
   getDoctorBookingStats(

@@ -1,6 +1,7 @@
+import { patientUser, staffUser } from 'src/common/testing/auth-user';
+import type { AuthUser } from 'src/common/types/express';
 import { QueueGateway } from './queue.gateway';
 import { AuthService } from 'src/modules/auth/auth.service';
-import { UserRole } from '@prisma/client';
 
 describe('QueueGateway', () => {
   let gateway: QueueGateway;
@@ -50,7 +51,7 @@ describe('QueueGateway', () => {
   });
 
   describe('handleJoinDoctorRoom', () => {
-    function makeClient(user?: { id: string; role: UserRole; email: string }) {
+    function makeClient(user?: AuthUser) {
       return {
         id: 'socket-1',
         join: jest.fn().mockResolvedValue(undefined),
@@ -59,11 +60,7 @@ describe('QueueGateway', () => {
     }
 
     it('should return error if doctorId is missing', () => {
-      const client = makeClient({
-        id: 'u-1',
-        role: UserRole.RECEPTIONIST,
-        email: 'r@c.com',
-      });
+      const client = makeClient(staffUser('RECEPTIONIST', { id: 'u-1' }));
 
       const result = gateway.handleJoinDoctorRoom(client as never, {});
       expect(result).toEqual({ event: 'error', data: 'Missing doctor ID' });
@@ -80,43 +77,31 @@ describe('QueueGateway', () => {
     });
 
     it('should deny DOCTOR trying to join another doctor room', () => {
-      const client = makeClient({
-        id: 'my-doc-id',
-        role: UserRole.DOCTOR,
-        email: 'doc@c.com',
-      });
+      const client = makeClient(staffUser('DOCTOR', { id: 'my-doc-id' }));
 
       const result = gateway.handleJoinDoctorRoom(client as never, {
         doctorId: 'other-doc-id',
       });
       expect(result).toEqual({
         event: 'error',
-        data: 'Forbidden: You can only join your own queue',
+        data: 'Forbidden: not your queue',
       });
     });
 
     it('should deny PATIENT from joining any doctor room', () => {
-      const client = makeClient({
-        id: 'p-1',
-        role: UserRole.PATIENT,
-        email: 'p@c.com',
-      });
+      const client = makeClient(patientUser({ id: 'p-1' }));
 
       const result = gateway.handleJoinDoctorRoom(client as never, {
         doctorId: 'doc-1',
       });
       expect(result).toEqual({
         event: 'error',
-        data: 'Forbidden: Patients cannot join doctor queue room',
+        data: 'Forbidden: not your queue',
       });
     });
 
     it('should allow RECEPTIONIST to join any doctor room', () => {
-      const client = makeClient({
-        id: 'r-1',
-        role: UserRole.RECEPTIONIST,
-        email: 'r@c.com',
-      });
+      const client = makeClient(staffUser('RECEPTIONIST', { id: 'r-1' }));
 
       const result = gateway.handleJoinDoctorRoom(client as never, {
         doctorId: 'doc-42',
@@ -126,11 +111,7 @@ describe('QueueGateway', () => {
     });
 
     it('should allow DOCTOR to join their own room', () => {
-      const client = makeClient({
-        id: 'my-doc',
-        role: UserRole.DOCTOR,
-        email: 'doc@c.com',
-      });
+      const client = makeClient(staffUser('DOCTOR', { id: 'my-doc' }));
 
       const result = gateway.handleJoinDoctorRoom(client as never, {
         doctorId: 'my-doc',
@@ -140,11 +121,7 @@ describe('QueueGateway', () => {
     });
 
     it('should parse doctorId from a plain string body', () => {
-      const client = makeClient({
-        id: 'r-2',
-        role: UserRole.RECEPTIONIST,
-        email: 'r@c.com',
-      });
+      const client = makeClient(staffUser('RECEPTIONIST', { id: 'r-2' }));
 
       const result = gateway.handleJoinDoctorRoom(
         client as never,
@@ -186,7 +163,7 @@ describe('QueueGateway', () => {
       expect(() =>
         gateway.handleConnection({
           id: 'c-1',
-          data: { user: { id: 'u', email: 'u@c', role: 'DOCTOR' } },
+          data: { user: staffUser('DOCTOR') },
         } as never),
       ).not.toThrow();
     });

@@ -7,7 +7,6 @@ import {
   Body,
   Param,
   Query,
-  UseGuards,
   HttpCode,
   HttpStatus,
 } from '@nestjs/common';
@@ -19,23 +18,19 @@ import {
   ApiQuery,
   ApiResponse,
 } from '@nestjs/swagger';
-import { UserRole } from '@prisma/client';
 
 import { AdminServicesService } from './admin-services.service';
 import { AdminCreateServiceDto } from './dto/admin-create-service.dto';
 import { AdminUpdateServiceDto } from './dto/admin-update-service.dto';
 import { FilterServiceDto } from './dto/filter-service.dto';
 import { ServiceStatsResponseDto } from './dto/service-stats.response.dto';
-import { Roles } from 'src/common/decorators/roles.decorator';
-import { JwtAuthGuard } from 'src/core/guards/jwt-auth.guard';
-import { RolesGuard } from 'src/core/guards/roles.guard';
 import { ResponseMessage } from 'src/common/decorators/response-message.decorator';
 import { MessageCodes } from 'src/common/constants/message-codes.const';
+import { RequirePermission } from 'src/common/permissions/require-permission.decorator';
 
 @ApiTags('admin - services')
 @ApiBearerAuth('JWT-auth')
-@UseGuards(JwtAuthGuard, RolesGuard)
-@Roles(UserRole.ADMIN)
+@RequirePermission('catalog.edit')
 @Controller('admin')
 export class AdminServicesController {
   constructor(private readonly servicesService: AdminServicesService) {}
@@ -50,7 +45,7 @@ export class AdminServicesController {
     'Service statistics retrieved successfully',
   )
   @ApiOperation({
-    summary: 'Service statistics (ADMIN only)',
+    summary: 'Service statistics',
     description:
       'Returns totalServices, activeServices, inactiveServices, newThisMonth ' +
       'and mostBooked service. Used to populate the stat cards on the Service Management page.',
@@ -60,7 +55,7 @@ export class AdminServicesController {
     description: 'Statistics retrieved successfully',
     type: ServiceStatsResponseDto,
   })
-  @ApiResponse({ status: 403, description: 'Forbidden — ADMIN role required' })
+  @ApiResponse({ status: 403, description: 'Forbidden, permission missing' })
   getServiceStatistics() {
     return this.servicesService.getServiceStatistics();
   }
@@ -75,7 +70,7 @@ export class AdminServicesController {
     'Services retrieved successfully',
   )
   @ApiOperation({
-    summary: 'List all services (ADMIN only)',
+    summary: 'List all services',
     description:
       'Returns all services. Supports filtering by isActive and free-text search.',
   })
@@ -92,7 +87,7 @@ export class AdminServicesController {
     description: 'Search by name or description',
   })
   @ApiResponse({ status: 200, description: 'Services retrieved successfully' })
-  @ApiResponse({ status: 403, description: 'Forbidden — ADMIN role required' })
+  @ApiResponse({ status: 403, description: 'Forbidden, permission missing' })
   getServices(@Query() filterDto: FilterServiceDto) {
     return this.servicesService.findAllServices(filterDto);
   }
@@ -106,11 +101,11 @@ export class AdminServicesController {
     MessageCodes.SERVICE_RETRIEVED,
     'Service retrieved successfully',
   )
-  @ApiOperation({ summary: 'Get service by ID (ADMIN only)' })
+  @ApiOperation({ summary: 'Get service by ID' })
   @ApiParam({ name: 'id', description: 'Service UUID' })
   @ApiResponse({ status: 200, description: 'Service retrieved successfully' })
   @ApiResponse({ status: 404, description: 'Service not found' })
-  @ApiResponse({ status: 403, description: 'Forbidden — ADMIN role required' })
+  @ApiResponse({ status: 403, description: 'Forbidden, permission missing' })
   getServiceById(@Param('id') id: string) {
     return this.servicesService.findOneService(id);
   }
@@ -122,10 +117,10 @@ export class AdminServicesController {
   @Post('services')
   @HttpCode(HttpStatus.CREATED)
   @ResponseMessage(MessageCodes.SERVICE_CREATED, 'Service created successfully')
-  @ApiOperation({ summary: 'Create a new service (ADMIN only)' })
+  @ApiOperation({ summary: 'Create a new service' })
   @ApiResponse({ status: 201, description: 'Service created successfully' })
   @ApiResponse({ status: 409, description: 'Service name already exists' })
-  @ApiResponse({ status: 403, description: 'Forbidden — ADMIN role required' })
+  @ApiResponse({ status: 403, description: 'Forbidden, permission missing' })
   createService(@Body() dto: AdminCreateServiceDto) {
     return this.servicesService.createService(dto);
   }
@@ -136,12 +131,12 @@ export class AdminServicesController {
    */
   @Patch('services/:id')
   @ResponseMessage(MessageCodes.SERVICE_UPDATED, 'Service updated successfully')
-  @ApiOperation({ summary: 'Update service (ADMIN only)' })
+  @ApiOperation({ summary: 'Update service' })
   @ApiParam({ name: 'id', description: 'Service UUID' })
   @ApiResponse({ status: 200, description: 'Service updated successfully' })
   @ApiResponse({ status: 404, description: 'Service not found' })
   @ApiResponse({ status: 409, description: 'Service name already exists' })
-  @ApiResponse({ status: 403, description: 'Forbidden — ADMIN role required' })
+  @ApiResponse({ status: 403, description: 'Forbidden, permission missing' })
   updateService(@Param('id') id: string, @Body() dto: AdminUpdateServiceDto) {
     return this.servicesService.updateService(id, dto);
   }
@@ -154,7 +149,7 @@ export class AdminServicesController {
   @HttpCode(HttpStatus.OK)
   @ResponseMessage(MessageCodes.SERVICE_DELETED, 'Service deleted successfully')
   @ApiOperation({
-    summary: 'Soft-delete a service (ADMIN only)',
+    summary: 'Soft-delete a service',
     description: 'Sets isActive=false. Blocked if service has active bookings.',
   })
   @ApiParam({ name: 'id', description: 'Service UUID' })
@@ -164,7 +159,7 @@ export class AdminServicesController {
     description: 'Cannot delete — service has active bookings',
   })
   @ApiResponse({ status: 404, description: 'Service not found' })
-  @ApiResponse({ status: 403, description: 'Forbidden — ADMIN role required' })
+  @ApiResponse({ status: 403, description: 'Forbidden, permission missing' })
   deleteService(@Param('id') id: string) {
     return this.servicesService.removeService(id);
   }
@@ -178,12 +173,12 @@ export class AdminServicesController {
     MessageCodes.SERVICE_RESTORED,
     'Service restored successfully',
   )
-  @ApiOperation({ summary: 'Restore a deleted service (ADMIN only)' })
+  @ApiOperation({ summary: 'Restore a deleted service' })
   @ApiParam({ name: 'id', description: 'Service UUID' })
   @ApiResponse({ status: 200, description: 'Service restored successfully' })
   @ApiResponse({ status: 400, description: 'Service is already active' })
   @ApiResponse({ status: 404, description: 'Service not found' })
-  @ApiResponse({ status: 403, description: 'Forbidden — ADMIN role required' })
+  @ApiResponse({ status: 403, description: 'Forbidden, permission missing' })
   restoreService(@Param('id') id: string) {
     return this.servicesService.restoreService(id);
   }

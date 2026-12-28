@@ -91,21 +91,17 @@ describe('ReceptionistAnalyticsService', () => {
       jest.useFakeTimers();
       jest.setSystemTime(now);
 
-      const since = new Date(now);
-      since.setDate(now.getDate() - 6);
-      since.setHours(0, 0, 0, 0);
-      const lastDate = new Date(since);
-      lastDate.setDate(since.getDate() + 6);
+      // 06:30 on the 4th in the clinic, still the 3rd in UTC
+      const paidAt = new Date('2028-12-03T23:30:00.000Z');
 
       financeRepositoryMock.findPaidInvoicesForAnalytics.mockResolvedValue([
-        { totalAmount: 1500, paidAt: lastDate },
+        { totalAmount: 1500, paidAt },
       ]);
 
       const result = await service.getRevenueTrend({});
 
       expect(result.chart.length).toBe(7);
-      const lastDateKey = lastDate.toISOString().split('T')[0];
-      const match = result.chart.find((c) => c.date === lastDateKey);
+      const match = result.chart.find((c) => c.date === '2028-12-04');
       expect(match?.revenue).toBe(1500);
 
       jest.useRealTimers();

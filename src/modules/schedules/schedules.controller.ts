@@ -8,7 +8,6 @@ import {
   Param,
   Post,
   Query,
-  UseGuards,
 } from '@nestjs/common';
 import {
   ApiBearerAuth,
@@ -17,28 +16,28 @@ import {
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
-import { DayOfWeek, User, UserRole } from '@prisma/client';
+import { DayOfWeek } from '@prisma/client';
 import { MessageCodes } from 'src/common/constants/message-codes.const';
-import { Authenticated } from 'src/common/decorators/authenticated.decorator';
 import { CurrentUser } from 'src/common/decorators/current-user.decorator';
 import { Public } from 'src/common/decorators/public.decorator';
 import { ResponseMessage } from 'src/common/decorators/response-message.decorator';
-import { Roles } from 'src/common/decorators/roles.decorator';
-import { JwtAuthGuard } from 'src/core/guards/jwt-auth.guard';
-import { RolesGuard } from 'src/core/guards/roles.guard';
 import { OffDaysService } from 'src/modules/schedules/services/off-days.service';
 import { SlotsService } from 'src/modules/schedules/services/slots.service';
 import { AvailableSlotsQueryDto } from './dto/available-slots-query.dto';
 import { BulkUpdateWorkingHoursDto } from './dto/bulk-update-working-hours.dto';
 import { CreateBreakTimeDto } from './dto/create-break-time.dto';
-import { CreateOffDayDto } from './dto/create-off-day.dto';
+import { CreateOffDayDto, PreviewOffDayDto } from './dto/create-off-day.dto';
 import { CreateWorkingHoursDto } from './dto/create-working-hours.dto';
 import { SlotReservationDto } from './dto/slot-reservation.dto';
 import { SchedulesService } from './schedules.service';
+import {
+  assertMayChangeSchedule,
+  mayChangeAnySchedule,
+} from './utils/own-schedule.util';
+import { RequirePermission } from 'src/common/permissions/require-permission.decorator';
 
 @ApiTags('schedules')
 @Controller('schedules')
-@UseGuards(JwtAuthGuard, RolesGuard)
 @ApiBearerAuth('JWT-auth')
 export class SchedulesController {
   constructor(
@@ -48,13 +47,13 @@ export class SchedulesController {
   ) {}
 
   @Post('working-hours')
-  @Roles(UserRole.ADMIN, UserRole.DOCTOR)
+  @RequirePermission('schedule.manage', 'schedule.own')
   @ResponseMessage(
     MessageCodes.SCHEDULE_CREATED,
     'Working hours saved successfully',
   )
   @ApiOperation({
-    summary: 'Create or update working hours (ADMIN/DOCTOR only)',
+    summary: 'Create or update working hours',
   })
   @ApiResponse({
     status: 201,
@@ -81,7 +80,11 @@ export class SchedulesController {
     status: 400,
     description: 'Invalid time format or start time after end time',
   })
-  createWorkingHours(@Body() dto: CreateWorkingHoursDto) {
+  createWorkingHours(
+    @CurrentUser() user: Express.User,
+    @Body() dto: CreateWorkingHoursDto,
+  ) {
+    assertMayChangeSchedule(user, dto.doctorId);
     return this.schedulesService.createWorkingHours(dto);
   }
 
@@ -118,14 +121,14 @@ export class SchedulesController {
   }
 
   @Delete('working-hours/:doctorId/:dayOfWeek')
-  @Roles(UserRole.ADMIN, UserRole.DOCTOR)
+  @RequirePermission('schedule.manage', 'schedule.own')
   @HttpCode(HttpStatus.OK)
   @ResponseMessage(
     MessageCodes.SCHEDULE_DELETED,
     'Working hours deleted successfully',
   )
   @ApiOperation({
-    summary: 'Delete working hours (ADMIN/DOCTOR only)',
+    summary: 'Delete working hours',
   })
   @ApiResponse({
     status: 200,
@@ -136,20 +139,22 @@ export class SchedulesController {
     description: 'Working hours not found',
   })
   deleteWorkingHours(
+    @CurrentUser() user: Express.User,
     @Param('doctorId') doctorId: string,
     @Param('dayOfWeek') dayOfWeek: DayOfWeek,
   ) {
+    assertMayChangeSchedule(user, doctorId);
     return this.schedulesService.deleteWorkingHours(doctorId, dayOfWeek);
   }
 
   @Post('break-times')
-  @Roles(UserRole.ADMIN, UserRole.DOCTOR, UserRole.RECEPTIONIST)
+  @RequirePermission('schedule.manage', 'schedule.own', 'appointment.manage')
   @ResponseMessage(
     MessageCodes.SCHEDULE_CREATED,
     'Break time created successfully',
   )
   @ApiOperation({
-    summary: 'Create break time (ADMIN/DOCTOR/RECEPTIONIST only)',
+    summary: 'Create break time',
   })
   @ApiResponse({
     status: 201,
@@ -175,18 +180,22 @@ export class SchedulesController {
     status: 400,
     description: 'Invalid data or past date',
   })
-  createBreakTime(@Body() dto: CreateBreakTimeDto) {
+  createBreakTime(
+    @CurrentUser() user: Express.User,
+    @Body() dto: CreateBreakTimeDto,
+  ) {
+    assertMayChangeSchedule(user, dto.doctorId, 'appointment.manage');
     return this.schedulesService.createBreakTime(dto);
   }
 
   @Get('break-times/:doctorId')
-  @Roles(UserRole.ADMIN, UserRole.DOCTOR, UserRole.RECEPTIONIST)
+  @RequirePermission('schedule.read')
   @ResponseMessage(
     MessageCodes.SCHEDULE_LIST_RETRIEVED,
     'Break times retrieved successfully',
   )
   @ApiOperation({
-    summary: 'Get break times for a doctor (ADMIN/DOCTOR/RECEPTIONIST only)',
+    summary: 'Get break times for a doctor',
   })
   @ApiQuery({ name: 'startDate', required: false, example: '2024-12-26' })
   @ApiQuery({ name: 'endDate', required: false, example: '2024-12-31' })
@@ -203,14 +212,14 @@ export class SchedulesController {
   }
 
   @Delete('break-times/:id')
-  @Roles(UserRole.ADMIN, UserRole.DOCTOR, UserRole.RECEPTIONIST)
+  @RequirePermission('schedule.manage', 'schedule.own', 'appointment.manage')
   @HttpCode(HttpStatus.OK)
   @ResponseMessage(
     MessageCodes.SCHEDULE_DELETED,
     'Break time deleted successfully',
   )
   @ApiOperation({
-    summary: 'Delete break time (ADMIN/DOCTOR/RECEPTIONIST only)',
+    summary: 'Delete break time',
   })
   @ApiResponse({
     status: 200,
@@ -220,17 +229,20 @@ export class SchedulesController {
     status: 404,
     description: 'Break time not found',
   })
-  deleteBreakTime(@Param('id') id: string) {
-    return this.schedulesService.deleteBreakTime(id);
+  deleteBreakTime(@CurrentUser() user: Express.User, @Param('id') id: string) {
+    return this.schedulesService.deleteBreakTime(
+      id,
+      mayChangeAnySchedule(user, 'appointment.manage') ? undefined : user.id,
+    );
   }
 
   @Post('off-days')
-  @Roles(UserRole.ADMIN, UserRole.DOCTOR)
+  @RequirePermission('schedule.manage', 'schedule.own')
   @ResponseMessage(
     MessageCodes.SCHEDULE_CREATED,
     'Off day created successfully',
   )
-  @ApiOperation({ summary: 'Create off day (ADMIN/DOCTOR only)' })
+  @ApiOperation({ summary: 'Create off day' })
   @ApiResponse({
     status: 201,
     description:
@@ -238,78 +250,80 @@ export class SchedulesController {
   })
   @ApiResponse({ status: 400, description: 'Invalid data or past date' })
   @ApiResponse({ status: 409, description: 'Off day already exists' })
-  createOffDay(@Body() dto: CreateOffDayDto) {
+  createOffDay(
+    @CurrentUser() user: Express.User,
+    @Body() dto: CreateOffDayDto,
+  ) {
+    assertMayChangeSchedule(user, dto.doctorId);
     return this.offDaysService.createOffDay(dto);
   }
 
   @Get('off-days/preview')
-  @Roles(UserRole.ADMIN, UserRole.DOCTOR)
+  @RequirePermission('schedule.manage', 'schedule.own')
   @ResponseMessage(
     MessageCodes.SCHEDULE_LIST_RETRIEVED,
     'Preview retrieved successfully',
   )
   @ApiOperation({
-    summary:
-      'Preview affected appointments for a potential off day (ADMIN/DOCTOR only).',
+    summary: 'Preview affected appointments for a potential off day.',
     description:
       'Returns all active appointments that would be affected. Does NOT create an off day.',
   })
-  @ApiQuery({ name: 'doctorId', required: true })
-  @ApiQuery({ name: 'date', required: true, example: '2024-12-26' })
   @ApiResponse({ status: 200, description: 'Affected appointments returned' })
   previewOffDay(
-    @Query('doctorId') doctorId: string,
-    @Query('date') date: string,
+    @CurrentUser() user: Express.User,
+    @Query() query: PreviewOffDayDto,
   ) {
-    return this.offDaysService.previewOffDay(doctorId, date);
+    assertMayChangeSchedule(user, query.doctorId);
+    return this.offDaysService.previewOffDay(query.doctorId, query.date);
   }
 
   @Get('off-days/pending')
-  @Roles(UserRole.ADMIN)
+  @RequirePermission('timeoff.approve')
   @ResponseMessage(
     MessageCodes.SCHEDULE_LIST_RETRIEVED,
     'Pending off days retrieved successfully',
   )
-  @ApiOperation({ summary: 'Get all pending off days (ADMIN only)' })
+  @ApiOperation({ summary: 'Get all pending off days' })
   @ApiResponse({ status: 200, description: 'Pending off days list returned' })
   getPendingOffDays() {
     return this.offDaysService.getPendingOffDays();
   }
 
   @Post('off-days/:id/approve')
-  @Roles(UserRole.ADMIN)
+  @RequirePermission('timeoff.approve')
   @HttpCode(HttpStatus.OK)
   @ResponseMessage(
     MessageCodes.SCHEDULE_UPDATED,
     'Off day request approved successfully',
   )
-  @ApiOperation({ summary: 'Approve off day request (ADMIN only)' })
+  @ApiOperation({ summary: 'Approve off day request' })
   @ApiResponse({ status: 200, description: 'Off day request approved' })
-  approveOffDay(@Param('id') id: string, @CurrentUser() user: User) {
+  approveOffDay(@Param('id') id: string, @CurrentUser() user: Express.User) {
     return this.offDaysService.approveOffDay(id, user.id);
   }
 
   @Post('off-days/:id/reject')
-  @Roles(UserRole.ADMIN)
+  @RequirePermission('timeoff.approve')
   @HttpCode(HttpStatus.OK)
   @ResponseMessage(
     MessageCodes.SCHEDULE_UPDATED,
     'Off day request rejected successfully',
   )
-  @ApiOperation({ summary: 'Reject off day request (ADMIN only)' })
+  @ApiOperation({ summary: 'Reject off day request' })
   @ApiResponse({ status: 200, description: 'Off day request rejected' })
-  rejectOffDay(@Param('id') id: string, @CurrentUser() user: User) {
+  rejectOffDay(@Param('id') id: string, @CurrentUser() user: Express.User) {
     return this.offDaysService.rejectOffDay(id, user.id);
   }
 
   @Get('off-days/:doctorId')
-  @Roles(UserRole.ADMIN, UserRole.DOCTOR, UserRole.RECEPTIONIST)
+  @RequirePermission('schedule.read')
   @ResponseMessage(
     MessageCodes.SCHEDULE_LIST_RETRIEVED,
     'Off days retrieved successfully',
   )
   @ApiOperation({
-    summary: 'Get off days for a doctor (ADMIN/DOCTOR/RECEPTIONIST only)',
+    summary: 'Get off days for a doctor',
   })
   @ApiQuery({ name: 'startDate', required: false, example: '2024-12-26' })
   @ApiQuery({ name: 'endDate', required: false, example: '2024-12-31' })
@@ -326,14 +340,14 @@ export class SchedulesController {
   }
 
   @Delete('off-days/:doctorId/:date')
-  @Roles(UserRole.ADMIN, UserRole.DOCTOR)
+  @RequirePermission('schedule.manage', 'schedule.own')
   @HttpCode(HttpStatus.OK)
   @ResponseMessage(
     MessageCodes.SCHEDULE_DELETED,
     'Off day deleted successfully',
   )
   @ApiOperation({
-    summary: 'Delete off day (ADMIN/DOCTOR only)',
+    summary: 'Delete off day',
   })
   @ApiResponse({
     status: 200,
@@ -344,9 +358,11 @@ export class SchedulesController {
     description: 'Off day not found',
   })
   deleteOffDay(
+    @CurrentUser() user: Express.User,
     @Param('doctorId') doctorId: string,
     @Param('date') date: string,
   ) {
+    assertMayChangeSchedule(user, doctorId);
     return this.offDaysService.deleteOffDay(doctorId, date);
   }
 
@@ -395,10 +411,13 @@ export class SchedulesController {
   }
 
   @Post('reserve-slot')
-  @Authenticated()
+  @RequirePermission('care.self', 'appointment.manage')
   @ResponseMessage(MessageCodes.SLOT_RESERVED, 'Slot reserved successfully')
   @ApiOperation({ summary: 'Temporarily lock a time slot for 5 minutes' })
-  reserveSlot(@CurrentUser() user: User, @Body() dto: SlotReservationDto) {
+  reserveSlot(
+    @CurrentUser() user: Express.User,
+    @Body() dto: SlotReservationDto,
+  ) {
     return this.slotsService.reserveSlot(
       dto.doctorId,
       dto.date,
@@ -409,11 +428,14 @@ export class SchedulesController {
   }
 
   @Post('release-slot')
-  @Authenticated()
+  @RequirePermission('care.self', 'appointment.manage')
   @HttpCode(HttpStatus.OK)
   @ResponseMessage(MessageCodes.SLOT_RELEASED, 'Slot released successfully')
   @ApiOperation({ summary: 'Release a temporarily locked time slot' })
-  releaseSlot(@CurrentUser() user: User, @Body() dto: SlotReservationDto) {
+  releaseSlot(
+    @CurrentUser() user: Express.User,
+    @Body() dto: SlotReservationDto,
+  ) {
     return this.slotsService.releaseSlot(
       dto.doctorId,
       dto.date,
@@ -424,13 +446,13 @@ export class SchedulesController {
   }
 
   @Post('working-hours/bulk')
-  @Roles(UserRole.ADMIN, UserRole.DOCTOR)
+  @RequirePermission('schedule.manage', 'schedule.own')
   @ResponseMessage(
     MessageCodes.SCHEDULE_CREATED,
     'Bulk working hours updated successfully',
   )
   @ApiOperation({
-    summary: 'Bulk create/update/delete working hours (ADMIN/DOCTOR only)',
+    summary: 'Bulk create/update/delete working hours',
   })
   @ApiResponse({
     status: 200,
@@ -438,8 +460,9 @@ export class SchedulesController {
   })
   bulkUpdateWorkingHours(
     @Body() dto: BulkUpdateWorkingHoursDto,
-    @CurrentUser() user: User,
+    @CurrentUser() user: Express.User,
   ) {
-    return this.schedulesService.bulkUpdateWorkingHours(dto, user);
+    assertMayChangeSchedule(user, dto.doctorId);
+    return this.schedulesService.bulkUpdateWorkingHours(dto);
   }
 }

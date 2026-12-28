@@ -195,9 +195,10 @@ FRONTEND_URL=http://localhost:3000
 
 # Khóa bí mật mã hóa JWT (Thay đổi ở môi trường Production)
 JWT_SECRET=sclinic_jwt_access_secret_key_2026
-JWT_EXPIRES_IN=7d
+JWT_EXPIRES_IN=15m
 JWT_REFRESH_SECRET=sclinic_jwt_refresh_secret_key_2026
 JWT_REFRESH_EXPIRES_IN=30d
+JWT_STAFF_REFRESH_EXPIRES_IN=12h
 
 # Cấu hình gửi mail OTP bằng Gmail (Môi trường Development)
 MAIL_HOST=smtp.gmail.com

@@ -1,5 +1,5 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { UserRole } from '@prisma/client';
+import { AccountType } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import { MessageCodes } from 'src/common/constants/message-codes.const';
 import { generateTemporaryPassword } from 'src/common/utils/password.util';
@@ -24,6 +24,7 @@ import {
   RegisterPatientDto,
 } from '../dto/quick-create-patient.dto';
 import { UpdatePatientProfileDto } from '../dto/update-patient-profile.dto';
+import { startOfClinicDay } from 'src/common/utils/date.util';
 
 @Injectable()
 export class PatientsService {
@@ -78,7 +79,7 @@ export class PatientsService {
         password: hashedPassword,
         fullName,
         phone,
-        role: UserRole.PATIENT,
+        accountType: AccountType.PATIENT,
         isActive: true,
         isVerified: true,
         isPasswordTemp: true,
@@ -133,7 +134,7 @@ export class PatientsService {
       password: hashedPassword,
       fullName,
       phone,
-      role: UserRole.PATIENT,
+      accountType: AccountType.PATIENT,
       isActive: true,
       isVerified: true,
       isPasswordTemp: true,
@@ -205,7 +206,7 @@ export class PatientsService {
         dateOfBirth: existingUser.dateOfBirth,
         gender: existingUser.gender,
         address: existingUser.address,
-        role: UserRole.PATIENT,
+        accountType: AccountType.PATIENT,
         patientProfile: existingUser.patientProfile,
       };
     }
@@ -222,7 +223,7 @@ export class PatientsService {
         dateOfBirth: existingGuest.dateOfBirth,
         gender: existingGuest.gender,
         address: existingGuest.address,
-        role: UserRole.PATIENT,
+        accountType: AccountType.PATIENT,
         patientProfile: {
           id: existingGuest.id,
           patientCode: existingGuest.patientCode,
@@ -259,7 +260,7 @@ export class PatientsService {
       dateOfBirth: guestProfile.dateOfBirth,
       gender: guestProfile.gender,
       address: guestProfile.address,
-      role: UserRole.PATIENT,
+      accountType: AccountType.PATIENT,
       patientProfile: {
         id: guestProfile.id,
         patientCode: guestProfile.patientCode,
@@ -283,6 +284,8 @@ export class PatientsService {
       if (profile.user) {
         return {
           ...profile.user,
+          dateOfBirth: profile.dateOfBirth,
+          gender: profile.gender,
           patientProfile: {
             id: profile.id,
             patientCode: profile.patientCode,
@@ -295,8 +298,10 @@ export class PatientsService {
         fullName: profile.fullName,
         phone: profile.phone,
         email: profile.email,
-        role: UserRole.PATIENT,
+        accountType: AccountType.PATIENT,
         isActive: true,
+        dateOfBirth: profile.dateOfBirth,
+        gender: profile.gender,
         patientProfile: {
           id: profile.id,
           patientCode: profile.patientCode,
@@ -316,9 +321,7 @@ export class PatientsService {
    * Get patient statistics for receptionist dashboard
    */
   async getPatientsStats() {
-    const now = new Date();
-    const startOfToday = new Date(now);
-    startOfToday.setUTCHours(0, 0, 0, 0);
+    const startOfToday = startOfClinicDay();
 
     const [totalPatients, newToday, activeAppointments] = await Promise.all([
       this.profileRepository.countTotalPatients(),

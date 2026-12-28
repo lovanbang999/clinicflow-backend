@@ -1,8 +1,6 @@
-import { HttpStatus, Inject, Injectable } from '@nestjs/common';
-import { InvoiceStatus, InvoiceType, User } from '@prisma/client';
+import { Inject, Injectable } from '@nestjs/common';
+import { InvoiceStatus, InvoiceType } from '@prisma/client';
 import { format } from 'date-fns';
-import { MessageCodes } from 'src/common/constants/message-codes.const';
-import { ApiException } from 'src/common/exceptions/api.exception';
 import { sumBy } from 'src/common/utils/collection.util';
 import {
   I_FINANCE_REPOSITORY,
@@ -24,19 +22,7 @@ export class InvoiceExportService {
     startDate?: string;
     endDate?: string;
     search?: string;
-    currentUser?: User;
   }) {
-    if (
-      params.currentUser &&
-      params.currentUser.role !== 'ADMIN' &&
-      params.currentUser.role !== 'RECEPTIONIST'
-    ) {
-      throw new ApiException(
-        MessageCodes.BOOKING_ACCESS_FORBIDDEN,
-        'Unauthorized access to financial records',
-        HttpStatus.FORBIDDEN,
-      );
-    }
     const {
       status,
       patientProfileId,

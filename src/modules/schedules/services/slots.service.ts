@@ -1,5 +1,5 @@
 import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
-import { OffDayStatus, User, UserRole } from '@prisma/client';
+import { OffDayStatus, AccountType } from '@prisma/client';
 import { format } from 'date-fns';
 import { MessageCodes } from 'src/common/constants/message-codes.const';
 import { ApiException } from 'src/common/exceptions/api.exception';
@@ -349,10 +349,10 @@ export class SlotsService {
     date: string,
     startTime: string,
     patientProfileId: string,
-    user: User,
+    user: Express.User,
   ) {
     // Auth check
-    if (user.role === UserRole.PATIENT) {
+    if (user.accountType === AccountType.PATIENT) {
       const userWithProfile = await this.userRepository.findByIdWithProfile(
         user.id,
       );
@@ -455,10 +455,10 @@ export class SlotsService {
     date: string,
     startTime: string,
     patientProfileId: string,
-    user: User,
+    user: Express.User,
   ) {
     // Auth check
-    if (user.role === UserRole.PATIENT) {
+    if (user.accountType === AccountType.PATIENT) {
       const userWithProfile = await this.userRepository.findByIdWithProfile(
         user.id,
       );

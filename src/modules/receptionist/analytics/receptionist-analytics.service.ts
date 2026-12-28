@@ -15,6 +15,11 @@ import {
 } from 'src/core/database/interfaces/finance-analytics.repository.interface';
 import { DateRangeQueryDto } from 'src/modules/admin/analytics/dto/date-range.query.dto';
 import { rankServicesByRevenue } from 'src/modules/analytics/utils/ranking.util';
+import {
+  getClinicDateString,
+  listClinicDays,
+  startOfClinicDay,
+} from 'src/common/utils/date.util';
 
 @Injectable()
 export class ReceptionistAnalyticsService {
@@ -29,12 +34,7 @@ export class ReceptionistAnalyticsService {
 
   async getOverview(query: DateRangeQueryDto) {
     const { from, to } = query;
-    const now = new Date();
-    const startOfDay = new Date(
-      now.getFullYear(),
-      now.getMonth(),
-      now.getDate(),
-    );
+    const startOfDay = startOfClinicDay();
 
     const filterGte = from ? new Date(from) : startOfDay;
     const filterLte = to ? new Date(to) : undefined;
@@ -103,9 +103,7 @@ export class ReceptionistAnalyticsService {
   async getRevenueTrend(query: DateRangeQueryDto) {
     const { from, to } = query;
     const now = new Date();
-    const weekAgo = new Date(now);
-    weekAgo.setDate(now.getDate() - 6);
-    weekAgo.setHours(0, 0, 0, 0);
+    const weekAgo = startOfClinicDay(now, -6);
 
     const filterGte = from ? new Date(from) : weekAgo;
     const filterLte = to ? new Date(to) : undefined;
@@ -116,33 +114,21 @@ export class ReceptionistAnalyticsService {
         lte: filterLte,
       });
 
-    // Group by date
-    const revenueByDate = new Map<string, number>();
-
-    // Initialize dates in range
-    const targetEnd = filterLte || now;
-    const daysDiff = Math.ceil(
-      (targetEnd.getTime() - filterGte.getTime()) / (1000 * 60 * 60 * 24),
+    // Days of the clinic, at most 32 points
+    const revenueByDate = new Map<string, number>(
+      listClinicDays(filterGte, filterLte ?? now)
+        .slice(0, 32)
+        .map((day) => [day, 0]),
     );
 
-    for (let i = 0; i <= Math.min(daysDiff, 31); i++) {
-      const d = new Date(filterGte);
-      d.setDate(filterGte.getDate() + i);
-      if (d > targetEnd) break;
-      revenueByDate.set(d.toISOString().split('T')[0], 0);
-    }
-
-    paidInvoices.forEach((inv) => {
-      if (inv.paidAt) {
-        const key = inv.paidAt.toISOString().split('T')[0];
-        if (revenueByDate.has(key)) {
-          revenueByDate.set(
-            key,
-            revenueByDate.get(key)! + Number(inv.totalAmount),
-          );
-        }
+    for (const inv of paidInvoices) {
+      if (!inv.paidAt) continue;
+      const key = getClinicDateString(inv.paidAt);
+      const revenue = revenueByDate.get(key);
+      if (revenue !== undefined) {
+        revenueByDate.set(key, revenue + Number(inv.totalAmount));
       }
-    });
+    }
 
     const chart = Array.from(revenueByDate.entries()).map(
       ([date, revenue]) => ({
@@ -156,12 +142,7 @@ export class ReceptionistAnalyticsService {
 
   async getOperationalStats(query: DateRangeQueryDto) {
     const { from, to } = query;
-    const now = new Date();
-    const startOfDay = new Date(
-      now.getFullYear(),
-      now.getMonth(),
-      now.getDate(),
-    );
+    const startOfDay = startOfClinicDay();
 
     const filterGte = from ? new Date(from) : startOfDay;
     const filterLte = to ? new Date(to) : undefined;

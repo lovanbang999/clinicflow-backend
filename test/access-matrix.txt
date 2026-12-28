@@ -1,0 +1,224 @@
+# Who may call each endpoint. Checked by access-matrix.e2e-spec.ts.
+# R receptionist, C cashier, N nurse, D doctor, T technician, P pharmacist,
+# L clinical lead, O owner, + patient. Being let in is not all: a doctor still
+# gets 403 for somebody else's patient, and fields a role may not see are removed.
+public     GET    /
+RCNDTPLO + POST   /access/denied-pages
+......L. . GET    /access/emergency
+...D.... . POST   /access/emergency
+......L. . PATCH  /access/emergency/:id/review
+...D.... . GET    /access/emergency/active
+...D.... . GET    /access/emergency/patient
+......L. . GET    /access/logs
+.......O . GET    /admin/analytics/booking-overview
+.......O . GET    /admin/analytics/overview
+.......O . GET    /admin/analytics/revenue-chart
+.......O . GET    /admin/analytics/revenue-report
+.......O . GET    /admin/analytics/top-doctors
+.......O . GET    /admin/analytics/top-services
+.......O . GET    /admin/dashboard/monthly-stats
+.......O . GET    /admin/dashboard/overview
+.......O . GET    /admin/doctors
+.......O . POST   /admin/doctors
+.......O . GET    /admin/doctors/:id
+.......O . PATCH  /admin/doctors/:id/profile
+.......O . PATCH  /admin/doctors/:id/status
+.......O . GET    /admin/doctors/statistics
+.......O . GET    /admin/medicines
+.......O . POST   /admin/medicines
+.......O . DELETE /admin/medicines/:id
+.......O . GET    /admin/medicines/:id
+.......O . PATCH  /admin/medicines/:id
+.......O . PATCH  /admin/medicines/:id/restore
+.......O . GET    /admin/medicines/statistics
+R.....L. . GET    /admin/patients
+R.....L. . POST   /admin/patients
+R.....L. . GET    /admin/patients/:id
+R.....L. . PATCH  /admin/patients/:id
+......L. . GET    /admin/patients/:id/health-profile
+......L. . GET    /admin/patients/export
+R.....L. . GET    /admin/patients/stats
+.......O . GET    /admin/rooms
+.......O . POST   /admin/rooms
+.......O . DELETE /admin/rooms/:id
+.......O . GET    /admin/rooms/:id
+.......O . PATCH  /admin/rooms/:id
+.......O . PATCH  /admin/rooms/:id/restore
+.......O . GET    /admin/schedules
+.......O . POST   /admin/schedules
+.......O . DELETE /admin/schedules/:id
+.......O . GET    /admin/schedules/:id
+.......O . PATCH  /admin/schedules/:id
+.......O . PATCH  /admin/schedules/:id/restore
+.......O . GET    /admin/schedules/rooms
+.......O . GET    /admin/schedules/statistics
+.......O . GET    /admin/services
+.......O . POST   /admin/services
+.......O . DELETE /admin/services/:id
+.......O . GET    /admin/services/:id
+.......O . PATCH  /admin/services/:id
+.......O . PATCH  /admin/services/:id/restore
+.......O . GET    /admin/services/statistics
+.......O . GET    /admin/settings
+.......O . PATCH  /admin/settings/booking-rules
+.......O . PATCH  /admin/settings/clinic-profile
+.......O . PATCH  /admin/settings/notifications
+.......O . GET    /admin/users
+.......O . POST   /admin/users
+.......O . DELETE /admin/users/:id
+.......O . GET    /admin/users/:id
+.......O . PATCH  /admin/users/:id
+.......O . POST   /admin/users/:id/reset-password
+.......O . PATCH  /admin/users/:id/suspend
+.......O . GET    /admin/users/statistics
+........ + POST   /ai/chat
+........ + PATCH  /ai/session/:id/end
+........ + GET    /ai/session/:id/messages
+........ + POST   /ai/session/:id/report
+........ + GET    /ai/sessions
+...D.... . GET    /analytics/doctor/me/booking-status
+...D.... . GET    /analytics/doctor/me/clinical-kpis
+...D.... . GET    /analytics/doctor/me/heatmap
+...D.... . GET    /analytics/doctor/me/patients-per-month
+...D.... . GET    /analytics/doctor/me/recent-patients
+...D.... . GET    /analytics/doctor/me/summary
+...D.... . GET    /analytics/doctor/me/today-schedule
+...D.... . GET    /analytics/doctor/me/top-diagnoses
+...D.... . GET    /analytics/doctor/me/top-services
+...D.... . GET    /analytics/doctor/me/weekly-bookings
+........ + GET    /analytics/patient/me/top-diseases
+........ + GET    /analytics/patient/me/total-spending
+........ + GET    /analytics/patient/me/visit-trend
+public     POST   /auth/forgot-password
+public     POST   /auth/login
+public     POST   /auth/logout
+RCNDTPLO + GET    /auth/profile
+public     POST   /auth/refresh
+public     POST   /auth/register
+public     POST   /auth/resend-otp
+public     POST   /auth/reset-password
+public     POST   /auth/staff/login
+public     POST   /auth/verify-email
+public     POST   /auth/verify-reset-otp
+.C...... . GET    /billing/bookings/:bookingId/medicines
+.C...... . GET    /billing/invoices
+.C...... . POST   /billing/invoices
+.C...... . DELETE /billing/invoices/:id
+.C...... + GET    /billing/invoices/:id
+.C...... . POST   /billing/invoices/:id/items
+.C...... . DELETE /billing/invoices/:id/items/:itemId
+.C...... . POST   /billing/invoices/:id/payments
+.C...... + GET    /billing/invoices/booking/:bookingId
+.C...... . GET    /billing/invoices/booking/:bookingId/pending-labs
+.C...... . GET    /billing/invoices/export
+........ + GET    /billing/my-invoices
+.C...... . GET    /billing/workspace-kpis
+.C...... . GET    /billing/workspace-queue
+RCND..L. . GET    /bookings
+........ + POST   /bookings
+R....... . DELETE /bookings/:id
+RCND..L. + GET    /bookings/:id
+R..D.... + PATCH  /bookings/:id/cancel
+R....... . POST   /bookings/:id/check-in
+...D.... . PATCH  /bookings/:id/complete
+R..D.... . PATCH  /bookings/:id/no-show
+...D.... . PATCH  /bookings/:id/service
+...D.... . PATCH  /bookings/:id/start
+R..D.... . PATCH  /bookings/:id/status
+R....... . GET    /bookings/dashboard/receptionist-stats
+........ + GET    /bookings/dashboard/stats
+...D..L. . GET    /bookings/doctor/my-patients
+........ + GET    /bookings/my-bookings
+R....... . POST   /bookings/receptionist
+R....... . POST   /bookings/receptionist/direct-service
+public     GET    /categories
+.......O . POST   /categories
+.......O . DELETE /categories/:id
+public     GET    /categories/:id
+.......O . PATCH  /categories/:id
+RCNDTPLO + GET    /clinic-profile
+...DT.L. + GET    /lab-files/:name
+...D.... . POST   /lab-orders
+...D.... . DELETE /lab-orders/:id
+RCNDT.L. + GET    /lab-orders/:id
+...DT... . PATCH  /lab-orders/:id/result
+...DT... . PATCH  /lab-orders/:id/status
+RCNDT.L. + GET    /lab-orders/booking/:id
+RCNDT.L. . GET    /lab-orders/booking/:id/pending-unbilled
+RCNDT.L. . GET    /lab-orders/pending
+RCNDT.L. . GET    /lab-orders/pending-ready
+...DT... . GET    /lab-orders/technician/history
+...DT... . GET    /lab-orders/technician/stats
+...D.... . POST   /medical-records
+...D.... . PATCH  /medical-records/:bookingId/diagnose
+...D.PL. . GET    /medical-records/:bookingId/prescription
+...D.... . POST   /medical-records/:bookingId/prescriptions
+.C...P.. . PATCH  /medical-records/:bookingId/prescriptions/fulfill
+...DTPL. + POST   /medical-records/:bookingId/print
+...D..L. . GET    /medical-records/:bookingId/results
+...D.... . POST   /medical-records/:bookingId/service-orders
+...D.... . DELETE /medical-records/:bookingId/service-orders/:orderId
+...D.... . PATCH  /medical-records/:bookingId/symptoms
+...D.... . GET    /medical-records/doctor/stats
+...D.... . GET    /medical-records/icd10
+.C.D.P.. . GET    /medical-records/medicines
+...D..L. . GET    /medical-records/patient/:patientProfileId/history
+........ + GET    /medical-records/patient/my-stats
+........ + GET    /medical-records/patient/my-visits
+...D.... . PATCH  /medical-records/specialist-orders/:vsoId/complete
+...D.... . PATCH  /medical-records/specialist-orders/:vsoId/start
+RCNDTPLO + PATCH  /notifications/:id/read
+RCNDTPLO + GET    /notifications/me
+RCNDTPLO + PATCH  /notifications/read-all
+R.ND.... . GET    /queue
+R.ND.... . GET    /queue/booking/:bookingId
+R....... . POST   /queue/promote
+R.ND.... . GET    /queue/statistics
+RC...... . GET    /receptionist/analytics/operational
+.C...... . GET    /receptionist/analytics/overview
+.C...... . GET    /receptionist/analytics/revenue-trend
+public     GET    /schedules/available-slots
+R..D...O . POST   /schedules/break-times
+R.ND...O . GET    /schedules/break-times/:doctorId
+R..D...O . DELETE /schedules/break-times/:id
+...D...O . POST   /schedules/off-days
+R.ND...O . GET    /schedules/off-days/:doctorId
+...D...O . DELETE /schedules/off-days/:doctorId/:date
+.......O . POST   /schedules/off-days/:id/approve
+.......O . POST   /schedules/off-days/:id/reject
+.......O . GET    /schedules/off-days/pending
+...D...O . GET    /schedules/off-days/preview
+R....... + POST   /schedules/release-slot
+R....... + POST   /schedules/reserve-slot
+...D...O . POST   /schedules/working-hours
+public     GET    /schedules/working-hours/:doctorId
+...D...O . DELETE /schedules/working-hours/:doctorId/:dayOfWeek
+...D...O . POST   /schedules/working-hours/bulk
+public     GET    /services
+.......O . POST   /services
+.......O . DELETE /services/:id
+public     GET    /services/:id
+.......O . PATCH  /services/:id
+.......O . PATCH  /services/:id/restore
+R......O . GET    /services/:id/statistics
+R....... + GET    /suggestions/smart
+RCNDTPLO + POST   /upload/avatar
+.......O . POST   /upload/icon
+...DT... . POST   /upload/lab-result
+RCNDTPLO + GET    /users/me
+RCNDTPLO + PATCH  /users/me
+RCNDTPLO + PATCH  /users/me/password
+public     GET    /users/public/doctors
+public     GET    /users/public/doctors/:id
+R.....L. . GET    /users/receptionist/patients
+R.....L. . PATCH  /users/receptionist/patients/:id
+R.....L. . POST   /users/receptionist/patients/account
+R.....L. . POST   /users/receptionist/patients/guest
+R.....L. . GET    /users/receptionist/patients/stats
+RCNDT.LO . GET    /users/technicians
+.......O . POST   /users/technicians/:id/specializations
+.......O . DELETE /users/technicians/:id/specializations/:categoryId
+RCNDT.L. . GET    /visit-service-orders/:id
+...DT... . PATCH  /visit-service-orders/:id/complete
+...DT... . PATCH  /visit-service-orders/:id/start
+...DT... . GET    /visit-service-orders/worklist

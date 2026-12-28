@@ -7,7 +7,6 @@ import {
   Param,
   Delete,
   Query,
-  UseGuards,
   HttpCode,
   HttpStatus,
 } from '@nestjs/common';
@@ -21,25 +20,21 @@ import {
 import { ServicesService } from './services.service';
 import { CreateServiceDto } from './dto/create-service.dto';
 import { UpdateServiceDto } from './dto/update-service.dto';
-import { JwtAuthGuard } from 'src/core/guards/jwt-auth.guard';
-import { RolesGuard } from 'src/core/guards/roles.guard';
-import { Roles } from 'src/common/decorators/roles.decorator';
 import { Public } from 'src/common/decorators/public.decorator';
-import { UserRole } from '@prisma/client';
 import { ResponseMessage } from 'src/common/decorators/response-message.decorator';
 import { MessageCodes } from 'src/common/constants/message-codes.const';
+import { RequirePermission } from 'src/common/permissions/require-permission.decorator';
 
 @ApiTags('services')
 @Controller('services')
-@UseGuards(JwtAuthGuard, RolesGuard)
 @ApiBearerAuth('JWT-auth')
 export class ServicesController {
   constructor(private readonly servicesService: ServicesService) {}
 
   @Post()
-  @Roles(UserRole.ADMIN)
+  @RequirePermission('catalog.edit')
   @ResponseMessage(MessageCodes.SERVICE_CREATED, 'Service created successfully')
-  @ApiOperation({ summary: 'Create a new service (ADMIN only)' })
+  @ApiOperation({ summary: 'Create a new service' })
   @ApiResponse({
     status: 201,
     description: 'Service created successfully',
@@ -157,13 +152,13 @@ export class ServicesController {
   }
 
   @Get(':id/statistics')
-  @Roles(UserRole.ADMIN, UserRole.RECEPTIONIST)
+  @RequirePermission('report.frontdesk', 'report.revenue')
   @ResponseMessage(
     MessageCodes.SERVICE_STATISTICS_RETRIEVED,
     'Service statistics retrieved successfully',
   )
   @ApiOperation({
-    summary: 'Get service statistics (ADMIN/RECEPTIONIST only)',
+    summary: 'Get service statistics',
   })
   @ApiResponse({
     status: 200,
@@ -188,9 +183,9 @@ export class ServicesController {
   }
 
   @Patch(':id')
-  @Roles(UserRole.ADMIN)
+  @RequirePermission('catalog.edit')
   @ResponseMessage(MessageCodes.SERVICE_UPDATED, 'Service updated successfully')
-  @ApiOperation({ summary: 'Update service (ADMIN only)' })
+  @ApiOperation({ summary: 'Update service' })
   @ApiResponse({
     status: 200,
     description: 'Service updated successfully',
@@ -208,10 +203,10 @@ export class ServicesController {
   }
 
   @Delete(':id')
-  @Roles(UserRole.ADMIN)
+  @RequirePermission('catalog.edit')
   @HttpCode(HttpStatus.OK)
   @ResponseMessage(MessageCodes.SERVICE_DELETED, 'Service deleted successfully')
-  @ApiOperation({ summary: 'Delete service (soft delete, ADMIN only)' })
+  @ApiOperation({ summary: 'Delete service (soft delete)' })
   @ApiResponse({
     status: 200,
     description: 'Service deleted successfully',
@@ -229,12 +224,12 @@ export class ServicesController {
   }
 
   @Patch(':id/restore')
-  @Roles(UserRole.ADMIN)
+  @RequirePermission('catalog.edit')
   @ResponseMessage(
     MessageCodes.SERVICE_RESTORED,
     'Service restored successfully',
   )
-  @ApiOperation({ summary: 'Restore deleted service (ADMIN only)' })
+  @ApiOperation({ summary: 'Restore deleted service' })
   @ApiResponse({
     status: 200,
     description: 'Service restored successfully',

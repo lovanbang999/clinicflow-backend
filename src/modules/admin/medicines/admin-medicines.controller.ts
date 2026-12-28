@@ -7,7 +7,6 @@ import {
   Body,
   Param,
   Query,
-  UseGuards,
   HttpCode,
   HttpStatus,
 } from '@nestjs/common';
@@ -19,23 +18,19 @@ import {
   ApiQuery,
   ApiResponse,
 } from '@nestjs/swagger';
-import { UserRole } from '@prisma/client';
 
 import { AdminMedicinesService } from './admin-medicines.service';
 import { AdminCreateMedicineDto } from './dto/admin-create-medicine.dto';
 import { AdminUpdateMedicineDto } from './dto/admin-update-medicine.dto';
 import { FilterMedicineDto } from './dto/filter-medicine.dto';
 import { MedicineStatsResponseDto } from './dto/medicine-stats.response.dto';
-import { Roles } from 'src/common/decorators/roles.decorator';
-import { JwtAuthGuard } from 'src/core/guards/jwt-auth.guard';
-import { RolesGuard } from 'src/core/guards/roles.guard';
 import { ResponseMessage } from 'src/common/decorators/response-message.decorator';
 import { MessageCodes } from 'src/common/constants/message-codes.const';
+import { RequirePermission } from 'src/common/permissions/require-permission.decorator';
 
 @ApiTags('admin - medicines')
 @ApiBearerAuth('JWT-auth')
-@UseGuards(JwtAuthGuard, RolesGuard)
-@Roles(UserRole.ADMIN)
+@RequirePermission('catalog.edit')
 @Controller('admin')
 export class AdminMedicinesController {
   constructor(private readonly medicinesService: AdminMedicinesService) {}
@@ -49,7 +44,7 @@ export class AdminMedicinesController {
     'Medicine statistics retrieved successfully',
   )
   @ApiOperation({
-    summary: 'Medicine statistics (ADMIN only)',
+    summary: 'Medicine statistics',
     description:
       'Returns totalMedicines, activeMedicines, inactiveMedicines, and outOfStockMedicines.',
   })
@@ -58,7 +53,7 @@ export class AdminMedicinesController {
     description: 'Statistics retrieved successfully',
     type: MedicineStatsResponseDto,
   })
-  @ApiResponse({ status: 403, description: 'Forbidden — ADMIN role required' })
+  @ApiResponse({ status: 403, description: 'Forbidden, permission missing' })
   getMedicineStatistics() {
     return this.medicinesService.getMedicineStatistics();
   }
@@ -72,7 +67,7 @@ export class AdminMedicinesController {
     'Medicines retrieved successfully',
   )
   @ApiOperation({
-    summary: 'List all medicines (ADMIN only)',
+    summary: 'List all medicines',
     description:
       'Returns all medicines with pagination, filtering, and searching.',
   })
@@ -90,7 +85,7 @@ export class AdminMedicinesController {
     status: 200,
     description: 'Medicines list retrieved successfully',
   })
-  @ApiResponse({ status: 403, description: 'Forbidden — ADMIN role required' })
+  @ApiResponse({ status: 403, description: 'Forbidden, permission missing' })
   getMedicines(@Query() filterDto: FilterMedicineDto) {
     return this.medicinesService.findAllMedicines(filterDto);
   }
@@ -103,14 +98,14 @@ export class AdminMedicinesController {
     MessageCodes.MEDICINE_RETRIEVED,
     'Medicine retrieved successfully',
   )
-  @ApiOperation({ summary: 'Get medicine by ID (ADMIN only)' })
+  @ApiOperation({ summary: 'Get medicine by ID' })
   @ApiParam({ name: 'id', description: 'Medicine UUID' })
   @ApiResponse({
     status: 200,
     description: 'Medicine details retrieved successfully',
   })
   @ApiResponse({ status: 404, description: 'Medicine not found' })
-  @ApiResponse({ status: 403, description: 'Forbidden — ADMIN role required' })
+  @ApiResponse({ status: 403, description: 'Forbidden, permission missing' })
   getMedicineById(@Param('id') id: string) {
     return this.medicinesService.findOneMedicine(id);
   }
@@ -124,10 +119,10 @@ export class AdminMedicinesController {
     MessageCodes.MEDICINE_CREATED,
     'Medicine created successfully',
   )
-  @ApiOperation({ summary: 'Create a new medicine (ADMIN only)' })
+  @ApiOperation({ summary: 'Create a new medicine' })
   @ApiResponse({ status: 201, description: 'Medicine created successfully' })
   @ApiResponse({ status: 409, description: 'Medicine code already exists' })
-  @ApiResponse({ status: 403, description: 'Forbidden — ADMIN role required' })
+  @ApiResponse({ status: 403, description: 'Forbidden, permission missing' })
   createMedicine(@Body() dto: AdminCreateMedicineDto) {
     return this.medicinesService.createMedicine(dto);
   }
@@ -140,12 +135,12 @@ export class AdminMedicinesController {
     MessageCodes.MEDICINE_UPDATED,
     'Medicine updated successfully',
   )
-  @ApiOperation({ summary: 'Update medicine (ADMIN only)' })
+  @ApiOperation({ summary: 'Update medicine' })
   @ApiParam({ name: 'id', description: 'Medicine UUID' })
   @ApiResponse({ status: 200, description: 'Medicine updated successfully' })
   @ApiResponse({ status: 404, description: 'Medicine not found' })
   @ApiResponse({ status: 409, description: 'Medicine code already exists' })
-  @ApiResponse({ status: 403, description: 'Forbidden — ADMIN role required' })
+  @ApiResponse({ status: 403, description: 'Forbidden, permission missing' })
   updateMedicine(@Param('id') id: string, @Body() dto: AdminUpdateMedicineDto) {
     return this.medicinesService.updateMedicine(id, dto);
   }
@@ -159,14 +154,14 @@ export class AdminMedicinesController {
     MessageCodes.MEDICINE_DELETED,
     'Medicine deactivated successfully',
   )
-  @ApiOperation({ summary: 'Deactivate a medicine (ADMIN only)' })
+  @ApiOperation({ summary: 'Deactivate a medicine' })
   @ApiParam({ name: 'id', description: 'Medicine UUID' })
   @ApiResponse({
     status: 200,
     description: 'Medicine deactivated successfully',
   })
   @ApiResponse({ status: 404, description: 'Medicine not found' })
-  @ApiResponse({ status: 403, description: 'Forbidden — ADMIN role required' })
+  @ApiResponse({ status: 403, description: 'Forbidden, permission missing' })
   deleteMedicine(@Param('id') id: string) {
     return this.medicinesService.removeMedicine(id);
   }
@@ -179,12 +174,12 @@ export class AdminMedicinesController {
     MessageCodes.MEDICINE_RESTORED,
     'Medicine restored successfully',
   )
-  @ApiOperation({ summary: 'Restore a deactivated medicine (ADMIN only)' })
+  @ApiOperation({ summary: 'Restore a deactivated medicine' })
   @ApiParam({ name: 'id', description: 'Medicine UUID' })
   @ApiResponse({ status: 200, description: 'Medicine restored successfully' })
   @ApiResponse({ status: 400, description: 'Medicine is already active' })
   @ApiResponse({ status: 404, description: 'Medicine not found' })
-  @ApiResponse({ status: 403, description: 'Forbidden — ADMIN role required' })
+  @ApiResponse({ status: 403, description: 'Forbidden, permission missing' })
   restoreMedicine(@Param('id') id: string) {
     return this.medicinesService.restoreMedicine(id);
   }

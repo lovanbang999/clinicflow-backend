@@ -2,7 +2,8 @@ import 'dotenv/config';
 import {
   PrismaClient,
   Prisma,
-  UserRole,
+  AccountType,
+  StaffRole,
   Gender,
   DayOfWeek,
   RoomType,
@@ -15,6 +16,7 @@ import {
   Category,
 } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
+import { LICENSED_ROLES } from '../src/common/permissions/permissions';
 import { createPgAdapter } from '../src/core/database/prisma/pg-adapter';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -48,7 +50,7 @@ interface ProviderSeed {
   email: string;
   fullName: string;
   phone: string;
-  role: UserRole;
+  role: StaffRole;
   gender: Gender;
   specialties: string[];
   qualifications: string[];
@@ -235,7 +237,7 @@ const DOCTORS = [
     email: 'bs.nguyenvana@clinic.com',
     fullName: 'BS. Nguyễn Văn An',
     phone: '0901111111',
-    role: UserRole.DOCTOR,
+    role: StaffRole.DOCTOR,
     gender: Gender.MALE,
     specialties: ['Nội khoa', 'Khám sức khỏe tổng quát'],
     qualifications: ['Bác sĩ CK1', 'Thạc sĩ Y khoa'],
@@ -247,7 +249,7 @@ const DOCTORS = [
     email: 'bs.lethib@clinic.com',
     fullName: 'BS. Lê Thị Bình',
     phone: '0902222222',
-    role: UserRole.DOCTOR,
+    role: StaffRole.DOCTOR,
     gender: Gender.FEMALE,
     specialties: ['Nội khoa', 'Tim mạch'],
     qualifications: ['Bác sĩ CK2', 'Tiến sĩ Y khoa'],
@@ -259,7 +261,7 @@ const DOCTORS = [
     email: 'bs.hoangquy@clinic.com',
     fullName: 'BS. Hoàng Quý',
     phone: '0903333444',
-    role: UserRole.DOCTOR,
+    role: StaffRole.DOCTOR,
     gender: Gender.MALE,
     specialties: ['Chấn thương chỉnh hình', 'Cơ xương khớp'],
     qualifications: ['Bác sĩ CK2'],
@@ -271,7 +273,7 @@ const DOCTORS = [
     email: 'bs.minhthu@clinic.com',
     fullName: 'BS. Đặng Minh Thư',
     phone: '0904444555',
-    role: UserRole.DOCTOR,
+    role: StaffRole.DOCTOR,
     gender: Gender.FEMALE,
     specialties: ['Nhi khoa'],
     qualifications: ['Thạc sĩ Nhi khoa'],
@@ -283,7 +285,7 @@ const DOCTORS = [
     email: 'bs.quanghuy@clinic.com',
     fullName: 'BS. Trần Quang Huy',
     phone: '0905555666',
-    role: UserRole.DOCTOR,
+    role: StaffRole.DOCTOR,
     gender: Gender.MALE,
     specialties: ['Tâm lý lâm sàng', 'Sức khỏe tâm thần'],
     qualifications: ['Tiến sĩ Tâm lý'],
@@ -295,7 +297,7 @@ const DOCTORS = [
     email: 'bs.tuyetmai@clinic.com',
     fullName: 'BS. Vương Tuyết Mai',
     phone: '0906666777',
-    role: UserRole.DOCTOR,
+    role: StaffRole.DOCTOR,
     gender: Gender.FEMALE,
     specialties: ['Sản phụ khoa'],
     qualifications: ['Bác sĩ CK1'],
@@ -307,7 +309,7 @@ const DOCTORS = [
     email: 'bs.giabao@clinic.com',
     fullName: 'BS. Phạm Gia Bảo',
     phone: '0907777888',
-    role: UserRole.DOCTOR,
+    role: StaffRole.DOCTOR,
     gender: Gender.MALE,
     specialties: ['Tiêu hóa', 'Gan mật'],
     qualifications: ['Thạc sĩ Y khoa'],
@@ -319,7 +321,7 @@ const DOCTORS = [
     email: 'bs.thanhha@clinic.com',
     fullName: 'BS. Nguyễn Thanh Hà',
     phone: '0908888999',
-    role: UserRole.DOCTOR,
+    role: StaffRole.DOCTOR,
     gender: Gender.FEMALE,
     specialties: ['Nội tiết', 'Tiểu đường'],
     qualifications: ['Bác sĩ CK2'],
@@ -331,7 +333,7 @@ const DOCTORS = [
     email: 'bs.huuphuoc@clinic.com',
     fullName: 'BS. Lê Hữu Phước',
     phone: '0909999000',
-    role: UserRole.DOCTOR,
+    role: StaffRole.DOCTOR,
     gender: Gender.MALE,
     specialties: ['Tai Mũi Họng'],
     qualifications: ['Bác sĩ CK1'],
@@ -343,7 +345,7 @@ const DOCTORS = [
     email: 'bs.lananh@clinic.com',
     fullName: 'BS. Đỗ Lan Anh',
     phone: '0901112223',
-    role: UserRole.DOCTOR,
+    role: StaffRole.DOCTOR,
     gender: Gender.FEMALE,
     specialties: ['Dị ứng', 'Miễn dịch lâm sàng'],
     qualifications: ['Thạc sĩ Y khoa'],
@@ -355,7 +357,7 @@ const DOCTORS = [
     email: 'bs.minhquan@clinic.com',
     fullName: 'BS. Ngô Minh Quân',
     phone: '0902223334',
-    role: UserRole.DOCTOR,
+    role: StaffRole.DOCTOR,
     gender: Gender.MALE,
     specialties: ['Thần kinh'],
     qualifications: ['Bác sĩ CK2'],
@@ -367,7 +369,7 @@ const DOCTORS = [
     email: 'bs.thuhuong@clinic.com',
     fullName: 'BS. Trịnh Thu Hương',
     phone: '0903334445',
-    role: UserRole.DOCTOR,
+    role: StaffRole.DOCTOR,
     gender: Gender.FEMALE,
     specialties: ['Dinh dưỡng'],
     qualifications: ['Bác sĩ CK1'],
@@ -379,7 +381,7 @@ const DOCTORS = [
     email: 'bs.tiendung@clinic.com',
     fullName: 'BS. Bùi Tiến Dũng',
     phone: '0904445556',
-    role: UserRole.DOCTOR,
+    role: StaffRole.DOCTOR,
     gender: Gender.MALE,
     specialties: ['Phục hồi chức năng'],
     qualifications: ['Thạc sĩ Phục hồi chức năng'],
@@ -391,7 +393,7 @@ const DOCTORS = [
     email: 'bs.thaonguyen@clinic.com',
     fullName: 'BS. Lê Thảo Nguyên',
     phone: '0905556667',
-    role: UserRole.DOCTOR,
+    role: StaffRole.DOCTOR,
     gender: Gender.FEMALE,
     specialties: ['Hô hấp'],
     qualifications: ['Bác sĩ CK1'],
@@ -403,7 +405,7 @@ const DOCTORS = [
     email: 'bs.ngocmai@clinic.com',
     fullName: 'BS. Phan Ngọc Mai',
     phone: '0906667778',
-    role: UserRole.DOCTOR,
+    role: StaffRole.DOCTOR,
     gender: Gender.FEMALE,
     specialties: ['Da liễu', 'Thẩm mỹ'],
     qualifications: ['Bác sĩ CK1'],
@@ -415,7 +417,7 @@ const DOCTORS = [
     email: 'bs.mylinh@clinic.com',
     fullName: 'BS. Trương Mỹ Linh',
     phone: '0907778889',
-    role: UserRole.DOCTOR,
+    role: StaffRole.DOCTOR,
     gender: Gender.FEMALE,
     specialties: ['Nhãn khoa'],
     qualifications: ['Bác sĩ CK1'],
@@ -427,7 +429,7 @@ const DOCTORS = [
     email: 'bs.hoangnam@clinic.com',
     fullName: 'BS. Nguyễn Hoàng Nam',
     phone: '0908889990',
-    role: UserRole.DOCTOR,
+    role: StaffRole.DOCTOR,
     gender: Gender.MALE,
     specialties: ['Nha khoa'],
     qualifications: ['Bác sĩ CK1'],
@@ -515,7 +517,7 @@ const TECHNICIANS = [
     email: 'ktv.phuong@clinic.com',
     fullName: 'KTV. Trần Thị Phương',
     phone: '0981111111',
-    role: UserRole.TECHNICIAN,
+    role: StaffRole.TECHNICIAN,
     gender: Gender.FEMALE,
     specialties: ['Xét nghiệm'],
     qualifications: ['Cử nhân Xét nghiệm'],
@@ -528,7 +530,7 @@ const TECHNICIANS = [
     email: 'ktv.tuan@clinic.com',
     fullName: 'KTV. Lê Anh Tuấn',
     phone: '0982222222',
-    role: UserRole.TECHNICIAN,
+    role: StaffRole.TECHNICIAN,
     gender: Gender.MALE,
     specialties: ['Chẩn đoán hình ảnh'],
     qualifications: ['Cử nhân Chẩn đoán hình ảnh'],
@@ -539,20 +541,68 @@ const TECHNICIANS = [
   },
 ];
 
-const RECEPTIONISTS = [
+const OTHER_STAFF = [
   {
     email: 'letan.huong@clinic.com',
     fullName: 'Nguyễn Thị Hương',
     phone: '0906666666',
     gender: Gender.FEMALE,
+    // The front desk of a small clinic: one person books and collects
+    roles: [StaffRole.RECEPTIONIST, StaffRole.CASHIER],
+    password: 'receptionist123',
   },
   {
     email: 'letan.lan@clinic.com',
     fullName: 'Trần Thị Lan',
     phone: '0907777777',
     gender: Gender.FEMALE,
+    roles: [StaffRole.RECEPTIONIST],
+    password: 'receptionist123',
+  },
+  {
+    email: 'thungan.ha@clinic.com',
+    fullName: 'Phạm Thu Hà',
+    phone: '0908888881',
+    gender: Gender.FEMALE,
+    roles: [StaffRole.CASHIER],
+    password: 'cashier123',
+  },
+  {
+    email: 'dd.ngan@clinic.com',
+    fullName: 'ĐD. Võ Thị Ngân',
+    phone: '0908888882',
+    gender: Gender.FEMALE,
+    roles: [StaffRole.NURSE],
+    password: 'nurse123',
+  },
+  {
+    email: 'ds.duc@clinic.com',
+    fullName: 'DS. Đinh Minh Đức',
+    phone: '0908888883',
+    gender: Gender.MALE,
+    roles: [StaffRole.PHARMACIST],
+    password: 'pharmacist123',
   },
 ];
+
+/** Besides seeing patients, this doctor answers for the clinic's medical work. */
+const CLINICAL_LEAD_EMAIL = 'bs.lethib@clinic.com';
+
+let lastLicense = 0;
+/** What every staff account needs. They sign in with the part before the @. */
+function staffAccount(email: string, roles: StaffRole[]) {
+  const licensed = roles.some((role) => LICENSED_ROLES.includes(role));
+  if (licensed) lastLicense++;
+  return {
+    accountType: AccountType.STAFF,
+    username: email.split('@')[0],
+    staffRoles: { create: roles.map((role) => ({ role })) },
+    licenseNumber: licensed
+      ? `${String(lastLicense).padStart(6, '0')}/MAU-GPHN`
+      : null,
+    licenseIssuedAt: licensed ? new Date('2024-01-15') : null,
+  };
+}
 
 const PATIENTS = [
   {
@@ -715,7 +765,12 @@ async function main() {
     SELECT tablename FROM pg_tables
     WHERE schemaname = current_schema() AND tablename <> '_prisma_migrations'`;
   const tableList = tables.map((t) => `"${t.tablename}"`).join(', ');
-  await prisma.$executeRawUnsafe(`TRUNCATE TABLE ${tableList} CASCADE`);
+  // The access log refuses to be emptied; this is the one place that may do it
+  await prisma.$transaction([
+    prisma.$executeRaw`ALTER TABLE audit_logs DISABLE TRIGGER append_only_truncate`,
+    prisma.$executeRawUnsafe(`TRUNCATE TABLE ${tableList} CASCADE`),
+    prisma.$executeRaw`ALTER TABLE audit_logs ENABLE TRIGGER append_only_truncate`,
+  ]);
   console.log(`  ✅ Cleared ${tables.length} tables`);
 
   // 1.5. CLEAR REDIS CACHE
@@ -1005,21 +1060,21 @@ async function main() {
   }
   console.log(`  ✅ Created ${servicesData.length} services`);
 
-  // 5. SEED ADMIN
+  // 5. SEED THE OWNER
   console.log('\n👥 Creating users...');
   await prisma.user.create({
     data: {
       id: STATIC_USER_IDS['admin@clinic.com'],
       email: 'admin@clinic.com',
       password: await hashPassword('admin123'),
-      role: UserRole.ADMIN,
+      ...staffAccount('admin@clinic.com', [StaffRole.OWNER]),
       fullName: 'Quản Trị Viên Hệ Thống',
       avatar: AVATAR_BY_EMAIL['admin@clinic.com'],
       isActive: true,
       isVerified: true,
     },
   });
-  console.log('  ✅ Admin created');
+  console.log('  ✅ Owner created');
 
   // 6. SEED DOCTORS & TECHNICIANS
   const dbRoomsForProviders = await prisma.room.findMany();
@@ -1037,7 +1092,7 @@ async function main() {
   let seededDocCount = 0;
   for (const p of allProviders) {
     let assignedRoomId: string | null = null;
-    if (p.role === UserRole.DOCTOR) {
+    if (p.role === StaffRole.DOCTOR) {
       if (consultationRoomsForProviders.length > 0) {
         const room =
           consultationRoomsForProviders[
@@ -1046,7 +1101,7 @@ async function main() {
         assignedRoomId = room.id;
         seededDocCount++;
       }
-    } else if (p.role === UserRole.TECHNICIAN) {
+    } else if (p.role === StaffRole.TECHNICIAN) {
       if (
         p.specialties.includes('Xét nghiệm') &&
         labRoomsForProviders.length > 0
@@ -1065,9 +1120,14 @@ async function main() {
         id: STATIC_USER_IDS[p.email] || undefined,
         email: p.email,
         password: await hashPassword(
-          p.role === UserRole.DOCTOR ? 'doctor123' : 'technician123',
+          p.role === StaffRole.DOCTOR ? 'doctor123' : 'technician123',
         ),
-        role: p.role,
+        ...staffAccount(
+          p.email,
+          p.email === CLINICAL_LEAD_EMAIL
+            ? [p.role, StaffRole.CLINICAL_LEAD]
+            : [p.role],
+        ),
         fullName: p.fullName,
         phone: p.phone,
         avatar: AVATAR_BY_EMAIL[p.email],
@@ -1090,7 +1150,7 @@ async function main() {
     });
 
     // Link doctor to services matching their specialties
-    if (p.role === UserRole.DOCTOR) {
+    if (p.role === StaffRole.DOCTOR) {
       const doctorProfile = await prisma.doctorProfile.findUnique({
         where: { userId: user.id },
       });
@@ -1117,7 +1177,7 @@ async function main() {
     }
 
     // Link technician to categories matching their specializations
-    if (p.role === UserRole.TECHNICIAN) {
+    if (p.role === StaffRole.TECHNICIAN) {
       const specCategories = p.specializationCategories || [];
       for (const catName of specCategories) {
         const catId = categoryMap.get(catName);
@@ -1159,7 +1219,7 @@ async function main() {
   // 6b. SEED SCHEDULE SLOTS — 30 days of demo slots for every doctor
   console.log('\n📅 Creating schedule slots...');
   const allDoctors = await prisma.user.findMany({
-    where: { role: UserRole.DOCTOR, isActive: true },
+    where: { roles: { has: StaffRole.DOCTOR }, isActive: true },
     select: {
       id: true,
       doctorProfile: {
@@ -1244,14 +1304,14 @@ async function main() {
     );
   }
 
-  // 7. SEED RECEPTIONISTS
-  for (const r of RECEPTIONISTS) {
+  // 7. SEED THE OTHER STAFF
+  for (const r of OTHER_STAFF) {
     await prisma.user.create({
       data: {
         id: STATIC_USER_IDS[r.email] || undefined,
         email: r.email,
-        password: await hashPassword('receptionist123'),
-        role: UserRole.RECEPTIONIST,
+        password: await hashPassword(r.password),
+        ...staffAccount(r.email, r.roles),
         fullName: r.fullName,
         phone: r.phone,
         avatar: AVATAR_BY_EMAIL[r.email],
@@ -1261,7 +1321,7 @@ async function main() {
       },
     });
   }
-  console.log('  ✅ Receptionists created');
+  console.log('  ✅ Other staff created');
 
   // 8. SEED PATIENTS
   for (const p of PATIENTS) {
@@ -1270,7 +1330,7 @@ async function main() {
         id: STATIC_USER_IDS[p.email] || undefined,
         email: p.email,
         password: await hashPassword('patient123'),
-        role: UserRole.PATIENT,
+        accountType: AccountType.PATIENT,
         fullName: p.fullName,
         phone: p.phone,
         gender: p.gender,

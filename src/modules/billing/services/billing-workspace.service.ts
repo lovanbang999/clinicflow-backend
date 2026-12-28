@@ -4,10 +4,14 @@ import {
   BookingStatus,
   InvoiceStatus,
   InvoiceType,
+  Prisma,
   VisitStep,
 } from '@prisma/client';
 import { sumBy } from 'src/common/utils/collection.util';
-import { getClinicTodayUtc } from 'src/common/utils/date.util';
+import {
+  getClinicTodayUtc,
+  startOfClinicDay,
+} from 'src/common/utils/date.util';
 import {
   I_BOOKING_ANALYTICS_REPOSITORY,
   IBookingAnalyticsRepository,
@@ -20,6 +24,20 @@ import {
   I_FINANCE_ANALYTICS_REPOSITORY,
   IFinanceAnalyticsRepository,
 } from 'src/core/database/interfaces/finance-analytics.repository.interface';
+
+type PricedOrder = { service: { price: Prisma.Decimal } | null };
+
+const unbilledOrdersOf = (booking: {
+  labOrders?: PricedOrder[];
+  medicalRecord?: { visitServiceOrders?: PricedOrder[] } | null;
+}): PricedOrder[] => [
+  ...(booking.labOrders ?? []),
+  ...(booking.medicalRecord?.visitServiceOrders ?? []),
+];
+
+const activeInvoices = <T extends { status: InvoiceStatus }>(
+  invoices: T[] = [],
+): T[] => invoices.filter((inv) => inv.status !== InvoiceStatus.CANCELLED);
 
 @Injectable()
 export class BillingWorkspaceService {
@@ -47,8 +65,12 @@ export class BillingWorkspaceService {
     });
 
     const queueItems = bookings.map((booking) => {
-      const invoices = booking.invoices || [];
-      const totalAmount = sumBy(invoices, (inv) => inv.totalAmount);
+      const invoices = activeInvoices(booking.invoices);
+      // Ordered by the doctor, but nobody has made the invoice yet
+      const unbilledOrders = unbilledOrdersOf(booking);
+      const totalAmount =
+        sumBy(invoices, (inv) => inv.totalAmount) +
+        sumBy(unbilledOrders, (order) => order.service?.price ?? 0);
       const paidAmount = invoices
         .filter((inv) => inv.status === InvoiceStatus.PAID)
         .reduce((sum, inv) => sum + Number(inv.totalAmount), 0);
@@ -96,6 +118,7 @@ export class BillingWorkspaceService {
         totalAmount,
         paidAmount,
         pendingAmount,
+        unbilledOrderCount: unbilledOrders.length,
         status: booking.status,
         visitStep: visitStep,
         currentStepCode,
@@ -114,8 +137,8 @@ export class BillingWorkspaceService {
 
     const invoices =
       await this.financeAnalyticsRepository.findInvoicesInDateRange(
-        today,
-        tomorrow,
+        startOfClinicDay(),
+        startOfClinicDay(new Date(), 1),
       );
 
     // We also need to count bookings that have pending invoices
@@ -125,14 +148,16 @@ export class BillingWorkspaceService {
         tomorrow,
       );
 
-    const awaitingPaymentCount = bookingsWithInvoices.filter((b) =>
-      b.invoices.some((inv) => inv.status !== InvoiceStatus.PAID),
-    ).length;
+    const mustPay = (b: (typeof bookingsWithInvoices)[number]) =>
+      unbilledOrdersOf(b).length > 0 ||
+      activeInvoices(b.invoices).some(
+        (inv) => inv.status !== InvoiceStatus.PAID,
+      );
+
+    const awaitingPaymentCount = bookingsWithInvoices.filter(mustPay).length;
 
     const completedPaymentCount = bookingsWithInvoices.filter(
-      (b) =>
-        b.invoices.length > 0 &&
-        b.invoices.every((inv) => inv.status === InvoiceStatus.PAID),
+      (b) => activeInvoices(b.invoices).length > 0 && !mustPay(b),
     ).length;
 
     const totalRevenue = invoices

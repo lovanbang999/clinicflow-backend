@@ -90,13 +90,15 @@ export class PrismaProfileRepository implements IProfileRepository {
     id: string,
     profileData: Prisma.PatientProfileUpdateInput,
     userData?: Prisma.UserUpdateInput,
-  ): Promise<Prisma.PatientProfileGetPayload<{ include: { user: true } }>> {
+  ): Promise<Prisma.PatientProfileGetPayload<{
+    include: { user: true };
+  }> | null> {
     return this.prisma.$transaction(async (tx) => {
       const profile = await tx.patientProfile.findUnique({
         where: { id },
         include: { user: true },
       });
-      if (!profile) throw new Error(`PatientProfile not found: ${id}`);
+      if (!profile) return null;
 
       const updatedProfile = await tx.patientProfile.update({
         where: { id },
@@ -177,7 +179,7 @@ export class PrismaProfileRepository implements IProfileRepository {
               phone: true,
               avatar: true,
               isActive: true,
-              role: true,
+              accountType: true,
             },
           },
         },
@@ -390,7 +392,7 @@ export class PrismaProfileRepository implements IProfileRepository {
           isActive: true;
           isVerified: true;
           avatar: true;
-          role: true;
+          accountType: true;
         };
       };
     };
@@ -405,7 +407,7 @@ export class PrismaProfileRepository implements IProfileRepository {
             isActive: true,
             isVerified: true,
             avatar: true,
-            role: true,
+            accountType: true,
           },
         },
       },
@@ -418,7 +420,7 @@ export class PrismaProfileRepository implements IProfileRepository {
             isActive: true;
             isVerified: true;
             avatar: true;
-            role: true;
+            accountType: true;
           };
         };
       };

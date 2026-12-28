@@ -6,7 +6,6 @@ import {
   Body,
   Param,
   Query,
-  UseGuards,
   HttpStatus,
   HttpCode,
   Res,
@@ -24,30 +23,33 @@ import { AdminPatientsService } from './admin-patients.service';
 import { AdminCreatePatientDto } from './dto/create-patient.dto';
 import { AdminUpdatePatientDto } from './dto/update-patient.dto';
 import { PatientSearchQueryDto } from './dto/patient-query.dto';
-import { JwtAuthGuard } from 'src/core/guards/jwt-auth.guard';
-import { RolesGuard } from 'src/core/guards/roles.guard';
-import { Roles } from 'src/common/decorators/roles.decorator';
-import { UserRole } from '@prisma/client';
 import { ResponseMessage } from 'src/common/decorators/response-message.decorator';
+import { CurrentUser } from 'src/common/decorators/current-user.decorator';
+import { withoutHealthFields } from 'src/common/permissions/health-fields';
+import { hasPermission } from 'src/common/permissions/permissions';
+import { AuditService } from 'src/modules/access/audit.service';
 import { MessageCodes } from 'src/common/constants/message-codes.const';
+import { RequirePermission } from 'src/common/permissions/require-permission.decorator';
 
 @ApiTags('admin - patients')
 @ApiBearerAuth('JWT-auth')
-@UseGuards(JwtAuthGuard, RolesGuard)
-@Roles(UserRole.ADMIN)
 @Controller('admin/patients')
 export class AdminPatientsController {
-  constructor(private readonly patientsService: AdminPatientsService) {}
+  constructor(
+    private readonly patientsService: AdminPatientsService,
+    private readonly auditService: AuditService,
+  ) {}
 
   /**
    * POST /admin/patients
-   * Create a new patient record (ADMIN only).
+   * Create a new patient record.
    */
   @Post()
+  @RequirePermission('patient.edit')
   @HttpCode(HttpStatus.CREATED)
   @ResponseMessage(MessageCodes.PATIENT_CREATED, 'Patient created successfully')
   @ApiOperation({
-    summary: 'Create a new patient record (ADMIN only)',
+    summary: 'Create a new patient record',
     description:
       'Creates a new user with role PATIENT and an associated PatientProfile in a single transaction. ' +
       'The account is set as active and verified immediately. ' +
@@ -58,13 +60,16 @@ export class AdminPatientsController {
     status: 400,
     description: 'Validation error — invalid request body',
   })
-  @ApiResponse({ status: 403, description: 'Forbidden — ADMIN role required' })
+  @ApiResponse({ status: 403, description: 'Forbidden, permission missing' })
   @ApiResponse({
     status: 409,
     description: 'Conflict — email or phone already exists',
   })
-  create(@Body() dto: AdminCreatePatientDto) {
-    return this.patientsService.create(dto);
+  create(
+    @Body() dto: AdminCreatePatientDto,
+    @CurrentUser() user: Express.User,
+  ) {
+    return this.patientsService.create(withoutHealthFields(user, dto));
   }
 
   /**
@@ -72,12 +77,13 @@ export class AdminPatientsController {
    * Paginated, searchable, and filterable list of all patients.
    */
   @Get()
+  @RequirePermission('patient.list')
   @ResponseMessage(
     MessageCodes.PATIENT_LIST_RETRIEVED,
     'Patients retrieved successfully',
   )
   @ApiOperation({
-    summary: 'List and filter patients (ADMIN only)',
+    summary: 'List and filter patients',
     description:
       'Returns a paginated list of patients. ' +
       'Supports full-text search and optional filters for gender, status, and blood type. ' +
@@ -114,9 +120,16 @@ export class AdminPatientsController {
   @ApiQuery({ name: 'page', required: false, type: Number, example: 1 })
   @ApiQuery({ name: 'limit', required: false, type: Number, example: 10 })
   @ApiResponse({ status: 200, description: 'Patients retrieved successfully' })
-  @ApiResponse({ status: 403, description: 'Forbidden — ADMIN role required' })
-  findAll(@Query() query: PatientSearchQueryDto) {
-    return this.patientsService.findAll(query);
+  @ApiResponse({ status: 403, description: 'Forbidden, permission missing' })
+  findAll(
+    @Query() query: PatientSearchQueryDto,
+    @CurrentUser() user: Express.User,
+  ) {
+    // Filtering by a hidden field would reveal it
+    const bloodType = hasPermission(user, 'vitals.read')
+      ? query.bloodType
+      : undefined;
+    return this.patientsService.findAll({ ...query, bloodType });
   }
 
   /**
@@ -124,12 +137,22 @@ export class AdminPatientsController {
    * Export patients to Excel.
    */
   @Get('export')
+  @RequirePermission('patient.export')
   @ApiOperation({
-    summary: 'Export patients to Excel (ADMIN only)',
+    summary: 'Export patients to Excel',
     description:
       'Generates and downloads an Excel file containing the filtered patient list.',
   })
-  async export(@Query() query: PatientSearchQueryDto, @Res() res: Response) {
+  async export(
+    @Query() query: PatientSearchQueryDto,
+    @Res() res: Response,
+    @CurrentUser() user: Express.User,
+  ) {
+    await this.auditService.record(user, {
+      action: 'RECORD_EXPORT',
+      entityType: 'PatientProfile',
+      detail: { ...query },
+    });
     const buffer = await this.patientsService.exportToExcel(query);
 
     res.set({
@@ -147,12 +170,13 @@ export class AdminPatientsController {
    * KPI statistics for the Patient Management dashboard cards.
    */
   @Get('stats')
+  @RequirePermission('patient.list')
   @ResponseMessage(
     MessageCodes.PATIENT_STATS_RETRIEVED,
     'Patient statistics retrieved successfully',
   )
   @ApiOperation({
-    summary: 'Get patient KPI statistics (ADMIN only)',
+    summary: 'Get patient KPI statistics',
     description:
       'Returns the four KPI values displayed on the Patient Management page: ' +
       'totalPatients, newThisMonth, patientsToday, activeAppointments — ' +
@@ -162,7 +186,7 @@ export class AdminPatientsController {
     status: 200,
     description: 'Patient statistics retrieved successfully',
   })
-  @ApiResponse({ status: 403, description: 'Forbidden — ADMIN role required' })
+  @ApiResponse({ status: 403, description: 'Forbidden, permission missing' })
   getStats() {
     return this.patientsService.getStats();
   }
@@ -172,21 +196,24 @@ export class AdminPatientsController {
    * Full detail of a single patient including PatientProfile.
    */
   @Get(':id')
+  @RequirePermission('patient.list')
   @ResponseMessage(
     MessageCodes.PATIENT_RETRIEVED,
     'Patient details retrieved successfully',
   )
   @ApiOperation({
-    summary: 'Get patient by ID (ADMIN only)',
+    summary: 'Get patient by ID',
     description:
       'Returns the full User record together with the PatientProfile (insurance, allergies, chronic conditions, etc.).',
   })
   @ApiParam({ name: 'id', description: 'Patient user UUID' })
   @ApiResponse({ status: 200, description: 'Patient retrieved successfully' })
   @ApiResponse({ status: 404, description: 'Patient not found' })
-  @ApiResponse({ status: 403, description: 'Forbidden — ADMIN role required' })
-  findOne(@Param('id') id: string) {
-    return this.patientsService.findOne(id);
+  @ApiResponse({ status: 403, description: 'Forbidden, permission missing' })
+  async findOne(@Param('id') id: string, @CurrentUser() user: Express.User) {
+    const patient = await this.patientsService.findOne(id);
+    if (hasPermission(user, 'allergy.read')) await this.logAccess(user, id);
+    return patient;
   }
 
   /**
@@ -194,9 +221,10 @@ export class AdminPatientsController {
    * Update patient user fields and PatientProfile in one request.
    */
   @Patch(':id')
+  @RequirePermission('patient.edit')
   @ResponseMessage(MessageCodes.PATIENT_UPDATED, 'Patient updated successfully')
   @ApiOperation({
-    summary: 'Update patient profile (ADMIN only)',
+    summary: 'Update patient profile',
     description:
       'Updates User fields (name, phone, gender, dateOfBirth, address) and ' +
       'PatientProfile fields (insurance details, allergies, chronicConditions, familyHistory) ' +
@@ -209,9 +237,18 @@ export class AdminPatientsController {
     description: 'Validation error — invalid request body',
   })
   @ApiResponse({ status: 404, description: 'Patient not found' })
-  @ApiResponse({ status: 403, description: 'Forbidden — ADMIN role required' })
-  update(@Param('id') id: string, @Body() dto: AdminUpdatePatientDto) {
-    return this.patientsService.update(id, dto);
+  @ApiResponse({ status: 403, description: 'Forbidden, permission missing' })
+  async update(
+    @Param('id') id: string,
+    @Body() dto: AdminUpdatePatientDto,
+    @CurrentUser() user: Express.User,
+  ) {
+    const patient = await this.patientsService.update(
+      id,
+      withoutHealthFields(user, dto),
+    );
+    await this.logAccess(user, id, 'RECORD_EDIT');
+    return patient;
   }
 
   /**
@@ -219,12 +256,13 @@ export class AdminPatientsController {
    * Medical summary: allergies, chronic conditions, family history, vitals.
    */
   @Get(':id/health-profile')
+  @RequirePermission('emr.read.all')
   @ResponseMessage(
     MessageCodes.PATIENT_HEALTH_PROFILE_RETRIEVED,
     'Patient health profile retrieved successfully',
   )
   @ApiOperation({
-    summary: 'Get patient health profile (ADMIN only)',
+    summary: 'Get patient health profile',
     description:
       'Returns the medical summary section of the PatientProfile: ' +
       'allergies, chronicConditions, familyHistory, bloodType, heightCm, weightKg.',
@@ -235,8 +273,26 @@ export class AdminPatientsController {
     description: 'Patient health profile retrieved successfully',
   })
   @ApiResponse({ status: 404, description: 'Patient not found' })
-  @ApiResponse({ status: 403, description: 'Forbidden — ADMIN role required' })
-  getHealthProfile(@Param('id') id: string) {
-    return this.patientsService.getHealthProfile(id);
+  @ApiResponse({ status: 403, description: 'Forbidden, permission missing' })
+  async getHealthProfile(
+    @Param('id') id: string,
+    @CurrentUser() user: Express.User,
+  ) {
+    const profile = await this.patientsService.getHealthProfile(id);
+    await this.logAccess(user, id);
+    return profile;
+  }
+
+  private logAccess(
+    user: Express.User,
+    id: string,
+    action: 'RECORD_VIEW' | 'RECORD_EDIT' = 'RECORD_VIEW',
+  ) {
+    return this.auditService.record(user, {
+      action,
+      entityType: 'PatientProfile',
+      entityId: id,
+      patientProfileId: id,
+    });
   }
 }

@@ -1,11 +1,7 @@
+import { staffUser } from 'src/common/testing/auth-user';
 import { BadRequestException, HttpStatus } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
-import {
-  BookingStatus,
-  DayOfWeek,
-  OffDayStatus,
-  UserRole,
-} from '@prisma/client';
+import { BookingStatus, DayOfWeek, OffDayStatus } from '@prisma/client';
 import { MessageCodes } from 'src/common/constants/message-codes.const';
 import { ApiException } from 'src/common/exceptions/api.exception';
 import { I_BOOKING_REPOSITORY } from 'src/core/database/interfaces/booking.repository.interface';
@@ -85,7 +81,7 @@ describe('SchedulesService', () => {
     };
 
     notificationsServiceMock = {
-      notifyAdmins: jest.fn(),
+      notifyRole: jest.fn(),
       sendBookingCancellation: jest.fn(),
       createInAppNotification: jest.fn(),
     };
@@ -131,7 +127,8 @@ describe('SchedulesService', () => {
 
       userRepositoryMock.findById.mockResolvedValue({
         id: 'doc-1',
-        role: UserRole.PATIENT,
+        accountType: 'PATIENT',
+        roles: [],
       });
       await expect(service.createWorkingHours(dto)).rejects.toThrow(
         ApiException,
@@ -141,7 +138,8 @@ describe('SchedulesService', () => {
     it('should throw BadRequestException if startTime >= endTime', async () => {
       userRepositoryMock.findById.mockResolvedValue({
         id: 'doc-1',
-        role: UserRole.DOCTOR,
+        accountType: 'STAFF',
+        roles: ['DOCTOR'],
       });
       await expect(
         service.createWorkingHours({
@@ -157,7 +155,8 @@ describe('SchedulesService', () => {
     it('should update working hours if they exist already', async () => {
       userRepositoryMock.findById.mockResolvedValue({
         id: 'doc-1',
-        role: UserRole.DOCTOR,
+        accountType: 'STAFF',
+        roles: ['DOCTOR'],
       });
       bookingRepositoryMock.findDoctorWorkingHours.mockResolvedValue({
         id: 'wh-1',
@@ -182,7 +181,8 @@ describe('SchedulesService', () => {
     it('should create new working hours if none exist', async () => {
       userRepositoryMock.findById.mockResolvedValue({
         id: 'doc-1',
-        role: UserRole.DOCTOR,
+        accountType: 'STAFF',
+        roles: ['DOCTOR'],
       });
       bookingRepositoryMock.findDoctorWorkingHours.mockResolvedValue(null);
       bookingRepositoryMock.createDoctorWorkingHours.mockResolvedValue({
@@ -269,7 +269,8 @@ describe('SchedulesService', () => {
     it('should throw BadRequestException if startTime >= endTime', async () => {
       userRepositoryMock.findById.mockResolvedValue({
         id: 'doc-1',
-        role: UserRole.DOCTOR,
+        accountType: 'STAFF',
+        roles: ['DOCTOR'],
       });
       await expect(
         service.createBreakTime({
@@ -285,7 +286,8 @@ describe('SchedulesService', () => {
     it('should throw BadRequestException if date is in the past', async () => {
       userRepositoryMock.findById.mockResolvedValue({
         id: 'doc-1',
-        role: UserRole.DOCTOR,
+        accountType: 'STAFF',
+        roles: ['DOCTOR'],
       });
       await expect(
         service.createBreakTime({ ...dto, date: '2020-01-01' }),
@@ -297,7 +299,8 @@ describe('SchedulesService', () => {
     it('should create break time successfully and invalidate cache', async () => {
       userRepositoryMock.findById.mockResolvedValue({
         id: 'doc-1',
-        role: UserRole.DOCTOR,
+        accountType: 'STAFF',
+        roles: ['DOCTOR'],
       });
       bookingRepositoryMock.createDoctorBreakTime.mockResolvedValue({
         id: 'bt-1',
@@ -368,6 +371,7 @@ describe('SchedulesService', () => {
 
       expect(bookingRepositoryMock.deleteDoctorBreakTime).toHaveBeenCalledWith(
         'bt-1',
+        undefined,
       );
       expect(redisServiceMock.delPattern).toHaveBeenCalledWith(
         'cache:slots:doc-1:2028-12-01:*',
@@ -387,7 +391,8 @@ describe('SchedulesService', () => {
     it('should throw BadRequestException if date is in the past', async () => {
       userRepositoryMock.findById.mockResolvedValue({
         id: 'doc-1',
-        role: UserRole.DOCTOR,
+        accountType: 'STAFF',
+        roles: ['DOCTOR'],
       });
       await expect(
         offDaysService.previewOffDay('doc-1', '2020-01-01'),
@@ -397,7 +402,8 @@ describe('SchedulesService', () => {
     it('should return affected appointments', async () => {
       userRepositoryMock.findById.mockResolvedValue({
         id: 'doc-1',
-        role: UserRole.DOCTOR,
+        accountType: 'STAFF',
+        roles: ['DOCTOR'],
       });
       bookingRepositoryMock.findAffectedBookingsForDateRange.mockResolvedValue([
         {
@@ -442,7 +448,8 @@ describe('SchedulesService', () => {
     it('should throw BadRequestException if date is in the past', async () => {
       userRepositoryMock.findById.mockResolvedValue({
         id: 'doc-1',
-        role: UserRole.DOCTOR,
+        accountType: 'STAFF',
+        roles: ['DOCTOR'],
       });
       await expect(
         offDaysService.createOffDay({ ...dto, date: '2020-01-01' }),
@@ -452,7 +459,8 @@ describe('SchedulesService', () => {
     it('should throw ApiException if off day already exists', async () => {
       userRepositoryMock.findById.mockResolvedValue({
         id: 'doc-1',
-        role: UserRole.DOCTOR,
+        accountType: 'STAFF',
+        roles: ['DOCTOR'],
       });
       bookingRepositoryMock.findDoctorOffDay.mockResolvedValue({ id: 'od-1' });
 
@@ -466,11 +474,12 @@ describe('SchedulesService', () => {
       );
     });
 
-    it('should create pending off day, notify admins, and invalidate cache', async () => {
+    it('should create pending off day, notify the owner, and invalidate cache', async () => {
       userRepositoryMock.findById.mockResolvedValue({
         id: 'doc-1',
         fullName: 'Dr. House',
-        role: UserRole.DOCTOR,
+        accountType: 'STAFF',
+        roles: ['DOCTOR'],
       });
       bookingRepositoryMock.findDoctorOffDay.mockResolvedValue(null);
       bookingRepositoryMock.findAffectedBookingsForDateRange.mockResolvedValue(
@@ -490,7 +499,7 @@ describe('SchedulesService', () => {
       expect(
         bookingRepositoryMock.createDoctorOffDayTransaction,
       ).toHaveBeenCalled();
-      expect(notificationsServiceMock.notifyAdmins).toHaveBeenCalled();
+      expect(notificationsServiceMock.notifyRole).toHaveBeenCalled();
       expect(redisServiceMock.delPattern).toHaveBeenCalledWith(
         'cache:slots:doc-1:2028-12-01:*',
       );
@@ -693,7 +702,7 @@ describe('SchedulesService', () => {
   });
 
   describe('reserveSlot', () => {
-    const user = { id: 'usr-1', role: UserRole.PATIENT };
+    const user = { id: 'usr-1', accountType: 'PATIENT', roles: [] };
     const date = '2028-12-01';
 
     it('should throw forbidden if patient reserves for another profile', async () => {
@@ -721,10 +730,13 @@ describe('SchedulesService', () => {
     it('should throw bad request if reserving a past slot on today', async () => {
       const todayStr = new Date().toISOString().split('T')[0];
       await expect(
-        slotsService.reserveSlot('doc-1', todayStr, '00:01', 'profile-own', {
-          id: 'usr-1',
-          role: UserRole.ADMIN,
-        } as unknown as Parameters<SlotsService['reserveSlot']>[4]),
+        slotsService.reserveSlot(
+          'doc-1',
+          todayStr,
+          '00:01',
+          'profile-own',
+          staffUser('OWNER', { id: 'usr-1' }),
+        ),
       ).rejects.toThrow(
         new ApiException(
           'SCHEDULE.PAST_TIME_SLOT',
@@ -742,10 +754,13 @@ describe('SchedulesService', () => {
       });
 
       await expect(
-        slotsService.reserveSlot('doc-1', date, '10:00', 'profile-own', {
-          id: 'usr-1',
-          role: UserRole.ADMIN,
-        } as unknown as Parameters<SlotsService['reserveSlot']>[4]),
+        slotsService.reserveSlot(
+          'doc-1',
+          date,
+          '10:00',
+          'profile-own',
+          staffUser('OWNER', { id: 'usr-1' }),
+        ),
       ).rejects.toThrow(
         new ApiException(
           'SCHEDULE.SLOT_LOCKED',
@@ -769,9 +784,7 @@ describe('SchedulesService', () => {
         date,
         '10:00',
         'profile-own',
-        { id: 'usr-1', role: UserRole.ADMIN } as unknown as Parameters<
-          SlotsService['reserveSlot']
-        >[4],
+        staffUser('OWNER', { id: 'usr-1' }),
       );
 
       expect(bookingRepositoryMock.deleteSlotReservation).toHaveBeenCalledWith(
@@ -783,7 +796,7 @@ describe('SchedulesService', () => {
   });
 
   describe('releaseSlot', () => {
-    const user = { id: 'usr-1', role: UserRole.PATIENT };
+    const user = { id: 'usr-1', accountType: 'PATIENT', roles: [] };
 
     it('should throw forbidden if patient releases for another profile', async () => {
       userRepositoryMock.findByIdWithProfile.mockResolvedValue({
@@ -812,9 +825,7 @@ describe('SchedulesService', () => {
         '2028-12-01',
         '09:00',
         'profile-own',
-        { id: 'usr-1', role: UserRole.ADMIN } as unknown as Parameters<
-          SlotsService['releaseSlot']
-        >[4],
+        staffUser('OWNER', { id: 'usr-1' }),
       );
 
       expect(
@@ -847,17 +858,6 @@ describe('SchedulesService', () => {
       ],
     };
 
-    it('should throw FORBIDDEN if a doctor tries to update another doctor working hours', async () => {
-      await expect(
-        service.bulkUpdateWorkingHours(dto, {
-          id: 'doc-other',
-          role: UserRole.DOCTOR,
-        } as unknown as Parameters<
-          SchedulesService['bulkUpdateWorkingHours']
-        >[1]),
-      ).rejects.toThrow(ApiException);
-    });
-
     it('should throw ApiException if doctor not found or not DOCTOR', async () => {
       userRepositoryMock.findById.mockResolvedValue(null);
       await expect(service.bulkUpdateWorkingHours(dto)).rejects.toThrow(
@@ -868,7 +868,8 @@ describe('SchedulesService', () => {
     it('should validate times correctly', async () => {
       userRepositoryMock.findById.mockResolvedValue({
         id: 'doc-1',
-        role: UserRole.DOCTOR,
+        accountType: 'STAFF',
+        roles: ['DOCTOR'],
       });
 
       // startTime >= endTime
@@ -903,7 +904,8 @@ describe('SchedulesService', () => {
     it('should bulk update successfully', async () => {
       userRepositoryMock.findById.mockResolvedValue({
         id: 'doc-1',
-        role: UserRole.DOCTOR,
+        accountType: 'STAFF',
+        roles: ['DOCTOR'],
       });
       bookingRepositoryMock.bulkUpdateDoctorWorkingHoursTransaction.mockResolvedValue(
         [{ id: 'wh-1' }],

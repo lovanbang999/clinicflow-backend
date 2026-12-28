@@ -1,16 +1,12 @@
-import { Controller, Get, Query, Req, UseGuards } from '@nestjs/common';
+import { Controller, Get, Query, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { UserRole } from '@prisma/client';
-import { Roles } from 'src/common/decorators/roles.decorator';
-import { JwtAuthGuard } from 'src/core/guards/jwt-auth.guard';
-import { RolesGuard } from 'src/core/guards/roles.guard';
 import { AnalyticsService } from './analytics.service';
 import { ResponseMessage } from 'src/common/decorators/response-message.decorator';
 import { MessageCodes } from 'src/common/constants/message-codes.const';
+import { RequirePermission } from 'src/common/permissions/require-permission.decorator';
 
 @ApiTags('Analytics')
 @ApiBearerAuth()
-@UseGuards(JwtAuthGuard, RolesGuard)
 @Controller('analytics')
 export class AnalyticsController {
   constructor(private readonly analyticsService: AnalyticsService) {}
@@ -18,7 +14,7 @@ export class AnalyticsController {
   // PATIENT
 
   @Get('patient/me/visit-trend')
-  @Roles(UserRole.PATIENT)
+  @RequirePermission('care.self')
   @ResponseMessage(
     MessageCodes.ANALYTICS_VISIT_TREND_RETRIEVED,
     'Patient visit trend retrieved successfully',
@@ -31,7 +27,7 @@ export class AnalyticsController {
   }
 
   @Get('patient/me/top-diseases')
-  @Roles(UserRole.PATIENT)
+  @RequirePermission('care.self')
   @ResponseMessage(
     MessageCodes.ANALYTICS_TOP_DISEASES_RETRIEVED,
     'Patient top diseases retrieved successfully',
@@ -42,7 +38,7 @@ export class AnalyticsController {
   }
 
   @Get('patient/me/total-spending')
-  @Roles(UserRole.PATIENT)
+  @RequirePermission('care.self')
   @ResponseMessage(
     MessageCodes.ANALYTICS_SPENDING_RETRIEVED,
     'Patient spending retrieved successfully',
@@ -55,7 +51,7 @@ export class AnalyticsController {
   // DOCTOR
 
   @Get('doctor/me/top-diagnoses')
-  @Roles(UserRole.DOCTOR)
+  @RequirePermission('report.own')
   @ResponseMessage(
     MessageCodes.ANALYTICS_DOCTOR_TOP_DIAGNOSES_RETRIEVED,
     'Doctor top diagnoses retrieved successfully',
@@ -66,7 +62,7 @@ export class AnalyticsController {
   }
 
   @Get('doctor/me/booking-status')
-  @Roles(UserRole.DOCTOR)
+  @RequirePermission('report.own')
   @ResponseMessage(
     MessageCodes.ANALYTICS_DOCTOR_BOOKING_STATUS_RETRIEVED,
     'Doctor booking status breakdown retrieved successfully',
@@ -79,7 +75,7 @@ export class AnalyticsController {
   }
 
   @Get('doctor/me/patients-per-month')
-  @Roles(UserRole.DOCTOR)
+  @RequirePermission('report.own')
   @ResponseMessage(
     MessageCodes.ANALYTICS_DOCTOR_PATIENTS_PER_MONTH_RETRIEVED,
     'Doctor patients seen per month retrieved successfully',
@@ -92,7 +88,7 @@ export class AnalyticsController {
   }
 
   @Get('doctor/me/summary')
-  @Roles(UserRole.DOCTOR)
+  @RequirePermission('report.own')
   @ResponseMessage(
     MessageCodes.ANALYTICS_DOCTOR_SUMMARY_RETRIEVED,
     'Doctor summary stats retrieved successfully',
@@ -106,7 +102,7 @@ export class AnalyticsController {
   }
 
   @Get('doctor/me/recent-patients')
-  @Roles(UserRole.DOCTOR)
+  @RequirePermission('report.own')
   @ResponseMessage(
     MessageCodes.ANALYTICS_DOCTOR_RECENT_PATIENTS_RETRIEVED,
     'Doctor recent patients list retrieved successfully',
@@ -117,7 +113,7 @@ export class AnalyticsController {
   }
 
   @Get('doctor/me/today-schedule')
-  @Roles(UserRole.DOCTOR)
+  @RequirePermission('report.own')
   @ResponseMessage(
     MessageCodes.ANALYTICS_DOCTOR_TODAY_SCHEDULE_RETRIEVED,
     "Doctor today's schedule timeline retrieved successfully",
@@ -128,7 +124,7 @@ export class AnalyticsController {
   }
 
   @Get('doctor/me/heatmap')
-  @Roles(UserRole.DOCTOR)
+  @RequirePermission('report.own')
   @ResponseMessage(
     MessageCodes.ANALYTICS_DOCTOR_HEATMAP_RETRIEVED,
     'Doctor booking heatmap retrieved successfully',
@@ -141,7 +137,7 @@ export class AnalyticsController {
   }
 
   @Get('doctor/me/clinical-kpis')
-  @Roles(UserRole.DOCTOR)
+  @RequirePermission('report.own')
   @ResponseMessage(
     MessageCodes.ANALYTICS_DOCTOR_CLINICAL_KPIS_RETRIEVED,
     'Doctor clinical KPIs retrieved successfully',
@@ -154,7 +150,7 @@ export class AnalyticsController {
   }
 
   @Get('doctor/me/top-services')
-  @Roles(UserRole.DOCTOR)
+  @RequirePermission('report.own')
   @ResponseMessage(
     MessageCodes.ANALYTICS_DOCTOR_TOP_SERVICES_RETRIEVED,
     'Doctor top services retrieved successfully',
@@ -165,7 +161,7 @@ export class AnalyticsController {
   }
 
   @Get('doctor/me/weekly-bookings')
-  @Roles(UserRole.DOCTOR)
+  @RequirePermission('report.own')
   @ResponseMessage(
     MessageCodes.ANALYTICS_DOCTOR_WEEKLY_BOOKINGS_RETRIEVED,
     'Doctor weekly bookings trend retrieved successfully',

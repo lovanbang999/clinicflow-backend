@@ -46,8 +46,15 @@ database in one transaction. If anything goes wrong, PostgreSQL stays empty.
 6. Start the backend. Keep the MySQL volume until you have used the new version
    for a while.
 
-One thing changes on purpose: emails are saved in lower case without spaces
-around them.
+Two things change on purpose:
+
+- Emails are saved in lower case without spaces around them.
+- An account had one role; now staff can have several. An old admin becomes the
+  owner, a receptionist also gets the cashier role, and the others keep theirs.
+  Staff sign in at `/staff/login` with a username, which is the part of their email
+  before the `@`, and their old password. The owner then enters the practising
+  certificates and chooses the clinical lead on the staff page: nobody gets that
+  role by itself.
 
 ## Old lab result files
 

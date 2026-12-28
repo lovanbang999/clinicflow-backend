@@ -1,7 +1,7 @@
-import { UserRole, Gender } from '@prisma/client';
+import { StaffRole } from '@prisma/client';
 
 export interface UserFilterInput {
-  role?: UserRole;
+  role?: StaffRole;
   isActive?: boolean;
   isVerified?: boolean;
   search?: string;
@@ -19,44 +19,4 @@ export interface PatientFilterInput {
   status?: string;
   page?: number;
   limit?: number;
-}
-
-export interface CreateUserPayload {
-  email: string;
-  password?: string;
-  fullName: string;
-  phone?: string;
-  role: UserRole;
-  isActive?: boolean;
-  isVerified?: boolean;
-  isPasswordTemp?: boolean;
-  dateOfBirth?: Date;
-  gender?: Gender;
-  address?: string;
-  specialties?: string[];
-  qualifications?: string[];
-  bio?: string | null;
-  yearsOfExperience?: number;
-  consultationFee?: number | null;
-}
-
-export interface UpdateUserPayload {
-  email?: string;
-  fullName?: string;
-  phone?: string;
-  gender?: Gender;
-  dateOfBirth?: string | Date | null;
-  address?: string;
-  role?: UserRole;
-  isActive?: boolean;
-  lockReason?: string | null;
-  password?: string;
-  isPasswordTemp?: boolean;
-  avatar?: string;
-  // PatientProfile fields
-  bloodType?: string;
-  heightCm?: number;
-  weightKg?: number;
-  allergies?: string;
-  chronicConditions?: string;
 }

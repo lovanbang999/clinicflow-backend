@@ -1,10 +1,10 @@
+import { patientUser, staffUser } from 'src/common/testing/auth-user';
 import {
   BadRequestException,
   ConflictException,
   NotFoundException,
 } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
-import { User, UserRole } from '@prisma/client';
 import { BookingCreationService } from 'src/modules/bookings/services/booking-creation.service';
 import { BookingsController } from './bookings.controller';
 import { BookingsService } from './bookings.service';
@@ -19,11 +19,7 @@ describe('BookingsController', () => {
   let controller: BookingsController;
   let serviceMock: Record<string, jest.Mock>;
 
-  const mockUser = {
-    id: 'u-1',
-    email: 'test@example.com',
-    role: UserRole.PATIENT,
-  } as unknown as User;
+  const mockUser = patientUser({ id: 'u-1', email: 'test@example.com' });
 
   beforeEach(async () => {
     serviceMock = {
@@ -131,16 +127,15 @@ describe('BookingsController', () => {
       search: 'test',
       page: 1,
       limit: 20,
-      currentUser: mockUser,
     });
   });
 
   it('findAll should delegate to bookingsService.findAll with query', async () => {
     const query: FilterBookingDto = { page: 1, limit: 10 };
     serviceMock.findAll.mockResolvedValue([]);
-    const result = await controller.findAll(query);
+    const result = await controller.findAll(query, mockUser);
     expect(result).toEqual([]);
-    expect(serviceMock.findAll).toHaveBeenCalledWith(query);
+    expect(serviceMock.findAll).toHaveBeenCalledWith(query, mockUser);
   });
 
   it('getMyBookings should delegate to bookingsService.findMyBookings', async () => {
@@ -235,9 +230,16 @@ describe('BookingsController', () => {
 
   it('remove should delegate to bookingsService.remove', async () => {
     serviceMock.remove.mockResolvedValue({ success: true });
-    const result = await controller.remove('b-1', 'u-1');
+    const result = await controller.remove(
+      'b-1',
+      staffUser('DOCTOR', { id: 'u-1' }),
+    );
     expect(result).toEqual({ success: true });
-    expect(serviceMock.remove).toHaveBeenCalledWith('b-1', 'u-1');
+    expect(serviceMock.remove).toHaveBeenCalledWith(
+      'b-1',
+      'u-1',
+      expect.objectContaining({ id: 'u-1' }),
+    );
   });
 
   it('getPatientDashboardStats should delegate to bookingsService.getPatientDashboardStats', async () => {

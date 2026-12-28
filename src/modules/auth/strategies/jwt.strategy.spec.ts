@@ -1,3 +1,4 @@
+import type { Request } from 'express';
 import { Test, TestingModule } from '@nestjs/testing';
 import { JwtStrategy } from './jwt.strategy';
 import { ConfigService } from '@nestjs/config';
@@ -11,7 +12,7 @@ describe('JwtStrategy', () => {
 
   beforeEach(async () => {
     authServiceMock = {
-      validateUser: jest.fn(),
+      getAuthUser: jest.fn(),
     };
     configServiceMock = {
       getOrThrow: jest.fn().mockReturnValue('mock-secret'),
@@ -33,29 +34,37 @@ describe('JwtStrategy', () => {
   });
 
   describe('validate', () => {
+    const req = { ip: '10.0.0.7', get: () => 'Chrome' } as unknown as Request;
+
     it('should return the user if validation succeeds', async () => {
       const mockPayload = { sub: 'user-123', email: 'test@clinic.com' };
       const mockUser = {
         id: 'user-123',
         email: 'test@clinic.com',
-        role: 'DOCTOR',
+        roles: ['DOCTOR'],
       };
-      authServiceMock.validateUser.mockResolvedValue(mockUser);
+      authServiceMock.getAuthUser.mockResolvedValue(mockUser);
 
-      const result = await strategy.validate(mockPayload);
+      const result = await strategy.validate(req, mockPayload);
 
-      expect(authServiceMock.validateUser).toHaveBeenCalledWith('user-123');
-      expect(result).toEqual(mockUser);
+      expect(authServiceMock.getAuthUser).toHaveBeenCalledWith('user-123');
+      expect(result).toEqual({
+        ...mockUser,
+        ip: '10.0.0.7',
+        userAgent: 'Chrome',
+      });
     });
 
     it('should throw UnauthorizedException if user does not exist or is inactive', async () => {
       const mockPayload = { sub: 'user-123', email: 'test@clinic.com' };
-      authServiceMock.validateUser.mockResolvedValue(null);
+      authServiceMock.getAuthUser.mockRejectedValue(
+        new UnauthorizedException(),
+      );
 
-      await expect(strategy.validate(mockPayload)).rejects.toThrow(
+      await expect(strategy.validate(req, mockPayload)).rejects.toThrow(
         UnauthorizedException,
       );
-      expect(authServiceMock.validateUser).toHaveBeenCalledWith('user-123');
+      expect(authServiceMock.getAuthUser).toHaveBeenCalledWith('user-123');
     });
   });
 });

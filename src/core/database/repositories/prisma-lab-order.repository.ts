@@ -139,7 +139,11 @@ export class PrismaLabOrderRepository implements ILabOrderRepository {
     return this.prisma.labOrder.findMany({
       where: {
         status: {
-          in: [LabOrderStatus.PENDING, LabOrderStatus.IN_PROGRESS],
+          in: [
+            LabOrderStatus.PENDING,
+            LabOrderStatus.PAID,
+            LabOrderStatus.IN_PROGRESS,
+          ],
         },
       },
       include: {

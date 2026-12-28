@@ -1,5 +1,5 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { UserRole } from '@prisma/client';
+import { StaffRole } from '@prisma/client';
 import { MessageCodes } from 'src/common/constants/message-codes.const';
 import { ApiException } from 'src/common/exceptions/api.exception';
 import {
@@ -39,7 +39,7 @@ export class TechniciansService {
   ): Promise<TechnicianSpecializationDetail> {
     // Verify user exists and is a TECHNICIAN
     const user = await this.userRepository.findById(technicianId);
-    if (!user || user.role !== UserRole.TECHNICIAN) {
+    if (!user?.roles.includes(StaffRole.TECHNICIAN)) {
       throw new ApiException(
         MessageCodes.USER_NOT_FOUND,
         'Technician not found',

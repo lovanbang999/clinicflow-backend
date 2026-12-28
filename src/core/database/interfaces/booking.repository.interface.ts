@@ -11,6 +11,7 @@ import {
   CreateOnlinePreBookingInput,
   CreateReceptionistBookingInput,
 } from '../types/repository-input.types';
+import { UnbilledOrdersInclude } from 'src/core/database/types/prisma-payload.types';
 
 export const I_BOOKING_REPOSITORY = 'IBookingRepository';
 
@@ -107,10 +108,6 @@ export interface IBookingRepository {
   update(args: Prisma.BookingUpdateArgs): Promise<Booking>;
   // Queue delegates
   // Custom methods to prevent Prisma leakage in BillingService
-  findTreatmentRelationship(
-    doctorId: string,
-    patientProfileId: string,
-  ): Promise<Booking | null>;
   findBookingForInvoiceCreation(
     bookingId: string,
   ): Promise<Prisma.BookingGetPayload<{
@@ -134,11 +131,10 @@ export interface IBookingRepository {
       include: {
         patientProfile: true;
         doctor: { select: { fullName: true } };
-        medicalRecord: true;
         invoices: {
           include: { items: true };
         };
-      };
+      } & typeof UnbilledOrdersInclude;
     }>[]
   >;
   findTechnicians(): Promise<
@@ -146,10 +142,6 @@ export interface IBookingRepository {
       select: { id: true };
     }>[]
   >;
-  hasTreatmentRelationship(
-    doctorId: string,
-    patientProfileId: string,
-  ): Promise<boolean>;
   countActiveBookingsForPatient(patientProfileId: string): Promise<number>;
   countActiveWalkInBookings(
     doctorId: string,

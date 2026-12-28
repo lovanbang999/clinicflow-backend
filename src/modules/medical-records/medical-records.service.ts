@@ -1,7 +1,6 @@
 import {
   BadRequestException,
   ConflictException,
-  ForbiddenException,
   forwardRef,
   Inject,
   Injectable,
@@ -12,7 +11,7 @@ import {
   NotificationType,
   Prisma,
   ServiceOrderStatus,
-  UserRole,
+  StaffRole,
   VisitStep,
 } from '@prisma/client';
 import { format } from 'date-fns';
@@ -48,6 +47,10 @@ import {
   MedicalRecordDetail,
 } from 'src/core/database/types/prisma-payload.types';
 import { BillingService } from 'src/modules/billing/billing.service';
+import { redact } from 'src/common/permissions/data-classes';
+import type { AuthUser } from 'src/common/types/express';
+import { PatientAccessService } from 'src/modules/access/patient-access.service';
+import { AuditService } from 'src/modules/access/audit.service';
 import { NotificationsService } from 'src/modules/notifications/notifications.service';
 import { QueueGateway } from 'src/modules/queue/queue.gateway';
 import { CompleteSpecialistExamDto } from './dto/complete-specialist-exam.dto';
@@ -57,6 +60,7 @@ import { OrderServicesDto } from './dto/order-services.dto';
 import { SaveDiagnosisDto } from './dto/save-diagnosis.dto';
 import { SaveSymptomsDto } from './dto/save-symptoms.dto';
 import { getSkip } from 'src/common/utils/pagination.util';
+import { startOfClinicDay } from 'src/common/utils/date.util';
 
 @Injectable()
 export class MedicalRecordsService {
@@ -79,70 +83,23 @@ export class MedicalRecordsService {
     @Inject(forwardRef(() => BillingService))
     private readonly billingService: BillingService,
     private readonly queueGateway: QueueGateway,
+    private readonly patientAccess: PatientAccessService,
+    private readonly auditService: AuditService,
   ) {}
 
   // PRIVATE HELPERS
-  private async getVerifiedBooking(
+  /** The visit, when this person is its doctor. Logs the edit. */
+  private async openForEdit(
     bookingId: string,
-    doctorId: string,
-    currentUser?: Express.User,
+    user: AuthUser,
   ): Promise<BookingDetail> {
     const booking = await this.bookingRepository.findBookingById(bookingId);
     if (!booking) throw new NotFoundException('Booking not found');
-
-    // Ownership check: If doctor, must be the assigned doctor
-    if (
-      currentUser?.role === 'DOCTOR' &&
-      booking.doctorId !== currentUser.id &&
-      booking.doctorId !== doctorId
-    ) {
-      throw new ForbiddenException('You are not authorized for this booking');
-    }
-
+    await this.patientAccess.edit(user, booking, {
+      entityType: 'MedicalRecord',
+      entityId: bookingId,
+    });
     return booking;
-  }
-
-  /**
-   * Verified if the requester has a treatment relationship with the patient.
-   * - Patient: Always if it's their own record.
-   * - Doctor: If they are currently assigned or have treated them before.
-   * - Admin: Always.
-   */
-  private async validateTreatmentRelation(
-    patientProfileId: string,
-    currentUser?: Express.User,
-  ) {
-    if (!currentUser) return; // For internal calls
-
-    if (currentUser.role === 'ADMIN') return;
-
-    if (currentUser.role === 'PATIENT') {
-      const profile = await this.profileRepository.findPatientProfileByUserId(
-        currentUser.id,
-      );
-      if (!profile || profile.id !== patientProfileId) {
-        throw new ForbiddenException(
-          'You can only access your own medical records',
-        );
-      }
-      return;
-    }
-
-    if (currentUser.role === 'DOCTOR') {
-      const hasRelation = await this.bookingRepository.hasTreatmentRelationship(
-        currentUser.id,
-        patientProfileId,
-      );
-
-      if (!hasRelation) {
-        throw new ForbiddenException(
-          'You are not authorized to view this patient history (No prior treatment relationship)',
-        );
-      }
-      return;
-    }
-
-    throw new ForbiddenException('Unauthorized access');
   }
 
   private handlePostAdvanceNotifications(record: MedicalRecordDetail) {
@@ -196,21 +153,12 @@ export class MedicalRecordsService {
   }
 
   // Save Symptoms
-  async saveSymptoms(
-    bookingId: string,
-    dto: SaveSymptomsDto,
-    doctorId: string,
-    currentUser?: Express.User,
-  ) {
-    const booking = await this.getVerifiedBooking(
-      bookingId,
-      doctorId,
-      currentUser,
-    );
+  async saveSymptoms(bookingId: string, dto: SaveSymptomsDto, user: AuthUser) {
+    const booking = await this.openForEdit(bookingId, user);
 
     return this.clinicalRepository.saveSymptomsTransaction(
       bookingId,
-      doctorId,
+      user.id,
       booking.patientProfileId,
       dto,
     );
@@ -220,14 +168,9 @@ export class MedicalRecordsService {
   async orderServices(
     bookingId: string,
     dto: OrderServicesDto,
-    doctorId: string,
-    currentUser?: Express.User,
+    user: AuthUser,
   ) {
-    const booking = await this.getVerifiedBooking(
-      bookingId,
-      doctorId,
-      currentUser,
-    );
+    const booking = await this.openForEdit(bookingId, user);
 
     const serviceIds = dto.items.map((i) => i.serviceId);
 
@@ -242,7 +185,7 @@ export class MedicalRecordsService {
 
     const result = await this.clinicalRepository.orderServicesTransaction(
       bookingId,
-      doctorId,
+      user.id,
       booking,
       servicesWithDoctors,
       dto.items,
@@ -251,10 +194,10 @@ export class MedicalRecordsService {
     // Auto-sync to draft invoice
     await this.billingService.syncLabInvoice(bookingId);
 
-    // Notify Receptionist & Patient
+    // Notify the cashiers and the patient
     const patientName = booking.patientProfile?.fullName ?? 'Bệnh nhân';
     await this.notificationsService.notifyRole({
-      role: UserRole.RECEPTIONIST,
+      role: StaffRole.CASHIER,
       title: 'Chỉ định CLS mới',
       content: `Bệnh nhân ${patientName} có chỉ định CLS mới. Vui lòng thu phí tại quầy.`,
       type: NotificationType.SYSTEM,
@@ -275,13 +218,8 @@ export class MedicalRecordsService {
   }
 
   // Remove a Service Order (only if PENDING)
-  async removeServiceOrder(
-    bookingId: string,
-    orderId: string,
-    doctorId: string,
-    currentUser?: Express.User,
-  ) {
-    await this.getVerifiedBooking(bookingId, doctorId, currentUser);
+  async removeServiceOrder(bookingId: string, orderId: string, user: AuthUser) {
+    await this.openForEdit(bookingId, user);
 
     const order =
       await this.visitServiceOrderRepository.findVisitServiceOrderById(orderId);
@@ -301,12 +239,20 @@ export class MedicalRecordsService {
   }
 
   // GET Results — composite response for B4
-  async getVisitResults(bookingId: string, currentUser?: Express.User) {
+  async getVisitResults(bookingId: string, user: AuthUser) {
     const booking = await this.bookingRepository.findBookingById(bookingId);
     if (!booking) throw new NotFoundException('Booking not found');
 
-    // Ownership check for doctors/patients
-    await this.validateTreatmentRelation(booking.patientProfileId, currentUser);
+    await this.patientAccess.open(
+      user,
+      booking.patientProfileId,
+      ['emr.read'],
+      {
+        action: 'RECORD_VIEW',
+        entityType: 'MedicalRecord',
+        entityId: bookingId,
+      },
+    );
     const record =
       await this.clinicalRepository.findMedicalRecordDetailByBookingId(
         bookingId,
@@ -324,10 +270,9 @@ export class MedicalRecordsService {
   async saveDiagnosis(
     bookingId: string,
     dto: SaveDiagnosisDto,
-    doctorId: string,
-    currentUser?: Express.User,
+    user: AuthUser,
   ) {
-    await this.getVerifiedBooking(bookingId, doctorId, currentUser);
+    await this.openForEdit(bookingId, user);
 
     const record =
       await this.clinicalRepository.findMedicalRecordDetailByBookingId(
@@ -363,14 +308,9 @@ export class MedicalRecordsService {
   async savePrescription(
     bookingId: string,
     dto: CreatePrescriptionDto,
-    doctorId: string,
-    currentUser?: Express.User,
+    user: AuthUser,
   ) {
-    const booking = await this.getVerifiedBooking(
-      bookingId,
-      doctorId,
-      currentUser,
-    );
+    const booking = await this.openForEdit(bookingId, user);
 
     const record =
       await this.clinicalRepository.findMedicalRecordDetailByBookingId(
@@ -394,7 +334,7 @@ export class MedicalRecordsService {
     const updatedRecord =
       await this.clinicalRepository.savePrescriptionTransaction(
         bookingId,
-        doctorId,
+        user.id,
         record.id,
         booking.patientProfileId,
         booking.status,
@@ -407,16 +347,18 @@ export class MedicalRecordsService {
         this.logger.error('Post-visit email failed', err),
       );
 
-      // Notify Receptionist/Pharmacy
+      // Tell the pharmacy, and the cash desk that bills the medicine
       const patientName =
         updatedRecord.booking?.patientProfile?.fullName ?? 'Bệnh nhân';
-      await this.notificationsService.notifyRole({
-        role: UserRole.RECEPTIONIST,
-        title: 'Có đơn thuốc mới',
-        content: `Bệnh nhân ${patientName} đã hoàn tất buổi khám và có đơn thuốc. Vui lòng chuẩn bị thuốc.`,
-        type: NotificationType.SYSTEM,
-        metadata: { bookingId: updatedRecord.bookingId },
-      });
+      for (const role of [StaffRole.PHARMACIST, StaffRole.CASHIER]) {
+        await this.notificationsService.notifyRole({
+          role,
+          title: 'Có đơn thuốc mới',
+          content: `Bệnh nhân ${patientName} đã hoàn tất buổi khám và có đơn thuốc. Vui lòng chuẩn bị thuốc.`,
+          type: NotificationType.SYSTEM,
+          metadata: { bookingId: updatedRecord.bookingId },
+        });
+      }
     }
 
     return updatedRecord;
@@ -451,13 +393,7 @@ export class MedicalRecordsService {
   }
 
   // LEGACY: Kept for compatibility — delegates to step engine
-  async upsertMedicalRecord(
-    dto: CreateMedicalRecordDto,
-    doctorId: string,
-    currentUser?: Express.User,
-  ) {
-    await this.getVerifiedBooking(dto.bookingId, doctorId, currentUser);
-
+  async upsertMedicalRecord(dto: CreateMedicalRecordDto, user: AuthUser) {
     // Route to step engine based on what data is present
     if (
       dto.prescriptionItems &&
@@ -471,7 +407,7 @@ export class MedicalRecordsService {
           clinicalFindings: dto.clinicalFindings,
           doctorNotes: dto.doctorNotes,
         },
-        doctorId,
+        user,
       );
       await this.saveDiagnosis(
         dto.bookingId,
@@ -482,7 +418,7 @@ export class MedicalRecordsService {
           followUpDate: dto.followUpDate,
           followUpNote: dto.followUpNote,
         },
-        doctorId,
+        user,
       );
       return this.savePrescription(
         dto.bookingId,
@@ -501,7 +437,7 @@ export class MedicalRecordsService {
             unitPrice: i.unitPrice,
           })),
         },
-        doctorId,
+        user,
       );
     }
 
@@ -512,7 +448,7 @@ export class MedicalRecordsService {
         clinicalFindings: dto.clinicalFindings,
         doctorNotes: dto.doctorNotes,
       },
-      doctorId,
+      user,
     );
   }
 
@@ -529,11 +465,10 @@ export class MedicalRecordsService {
   // Patient History
   async getPatientHistory(
     patientProfileId: string,
-    page = 1,
-    limit = 10,
-    currentUser?: Express.User,
+    page: number,
+    limit: number,
+    user: AuthUser,
   ) {
-    await this.validateTreatmentRelation(patientProfileId, currentUser);
     const patientProfile =
       await this.profileRepository.findPatientProfileById(patientProfileId);
     if (!patientProfile)
@@ -542,6 +477,12 @@ export class MedicalRecordsService {
         'Patient not found',
         404,
       );
+    await this.patientAccess.open(
+      user,
+      patientProfileId,
+      ['emr.read', 'care.self'],
+      { action: 'RECORD_VIEW', entityType: 'PatientHistory' },
+    );
 
     const skip = getSkip(page, limit);
     const [visits, total] = await this.clinicalRepository.findPatientHistory(
@@ -588,29 +529,21 @@ export class MedicalRecordsService {
   }
 
   // Patient my-visits (self-service)
-  async getMyVisits(
-    userId: string,
-    page = 1,
-    limit = 10,
-    currentUser?: Express.User,
-  ) {
+  async getMyVisits(user: AuthUser, page: number, limit: number) {
     const patientProfile =
-      await this.profileRepository.findPatientProfileByUserId(userId);
+      await this.profileRepository.findPatientProfileByUserId(user.id);
     if (!patientProfile)
       throw new NotFoundException('Patient profile not found');
 
-    return this.getPatientHistory(patientProfile.id, page, limit, currentUser);
+    return this.getPatientHistory(patientProfile.id, page, limit, user);
   }
 
   // Patient visit stats
-  async getPatientStats(userId: string, currentUser?: Express.User) {
+  async getPatientStats(userId: string) {
     const patientProfile =
       await this.profileRepository.findPatientProfileByUserId(userId);
     if (!patientProfile)
       throw new NotFoundException('Patient profile not found');
-
-    // Ownership check
-    await this.validateTreatmentRelation(patientProfile.id, currentUser);
 
     const now = new Date();
     const startOfYear = new Date(now.getFullYear(), 0, 1);
@@ -633,17 +566,8 @@ export class MedicalRecordsService {
 
   // Doctor stats
   async getDoctorStats(doctorId: string) {
-    const now = new Date();
-    const startOfToday = new Date(
-      now.getFullYear(),
-      now.getMonth(),
-      now.getDate(),
-    );
-    const endOfToday = new Date(
-      now.getFullYear(),
-      now.getMonth(),
-      now.getDate() + 1,
-    );
+    const startOfToday = startOfClinicDay();
+    const endOfToday = startOfClinicDay(new Date(), 1);
 
     const [bookingStats, clinicalStats] = await Promise.all([
       this.bookingAnalyticsRepository.getDoctorBookingStats(
@@ -664,7 +588,11 @@ export class MedicalRecordsService {
   }
 
   // B8 — Fulfill Prescription (BN mua thuốc tại phòng khám)
-  async fulfillPrescription(bookingId: string, pharmacyInvoiceId?: string) {
+  async fulfillPrescription(
+    bookingId: string,
+    user: AuthUser,
+    pharmacyInvoiceId?: string,
+  ) {
     const record =
       await this.clinicalRepository.findMedicalRecordDetailByBookingId(
         bookingId,
@@ -685,23 +613,83 @@ export class MedicalRecordsService {
       );
     }
 
+    await this.auditService.record(user, {
+      action: 'RECORD_EDIT',
+      entityType: 'Prescription',
+      entityId: prescription.id,
+      patientProfileId: record.patientProfileId,
+    });
     return this.clinicalRepository.fulfillPrescriptionTransaction(
       prescription.id,
       pharmacyInvoiceId,
     );
   }
 
+  /** What a pharmacist needs to hand out medicine: no diagnosis, no history. */
+  async getPrescription(bookingId: string, user: AuthUser) {
+    const booking = await this.bookingRepository.findBookingById(bookingId);
+    if (!booking) throw new NotFoundException('Booking not found');
+    const permissions = await this.patientAccess.open(
+      user,
+      booking.patientProfileId,
+      ['prescription.read'],
+      {
+        action: 'RECORD_VIEW',
+        entityType: 'Prescription',
+        entityId: bookingId,
+      },
+    );
+    const patient = await this.profileRepository.findPatientProfileById(
+      booking.patientProfileId,
+    );
+    return redact(
+      {
+        bookingCode: booking.bookingCode,
+        doctor: booking.doctor,
+        patientProfile: {
+          id: booking.patientProfileId,
+          patientCode: patient?.patientCode,
+          fullName: patient?.fullName,
+          dateOfBirth: patient?.dateOfBirth,
+          allergies: patient?.allergies,
+        },
+        prescription: booking.medicalRecord?.prescription ?? null,
+      },
+      permissions,
+    );
+  }
+
+  /** Printing happens in the browser; this leaves the trace of it. */
+  async logPrint(bookingId: string, user: AuthUser): Promise<null> {
+    const booking = await this.bookingRepository.findBookingById(bookingId);
+    if (!booking) throw new NotFoundException('Booking not found');
+    await this.patientAccess.open(
+      user,
+      booking.patientProfileId,
+      ['emr.read', 'prescription.read', 'result.read', 'care.self'],
+      {
+        action: 'RECORD_PRINT',
+        entityType: 'MedicalRecord',
+        entityId: bookingId,
+      },
+    );
+    return null;
+  }
+
   // Specialist Examination Actions
-  async startSpecialistExamination(vsoId: string, doctorId: string) {
+  async startSpecialistExamination(vsoId: string, user: AuthUser) {
     const vso =
       await this.visitServiceOrderRepository.findVisitServiceOrderById(vsoId);
     if (!vso) throw new NotFoundException('Service order not found');
 
-    if (vso.performedBy !== doctorId) {
-      throw new ForbiddenException(
-        'You are not assigned to perform this service',
-      );
-    }
+    await this.patientAccess.edit(
+      user,
+      {
+        doctorId: vso.performedBy ?? '',
+        patientProfileId: vso.patientProfileId,
+      },
+      { entityType: 'VisitServiceOrder', entityId: vsoId },
+    );
 
     if (vso.status !== ServiceOrderStatus.PAID) {
       throw new BadRequestException(
@@ -720,25 +708,28 @@ export class MedicalRecordsService {
     return this.visitServiceOrderRepository.startSpecialistExaminationTransaction(
       vsoId,
       vso.bookingId,
-      doctorId,
+      user.id,
       prevBookingStatus,
     );
   }
 
   async completeSpecialistExamination(
     vsoId: string,
-    doctorId: string,
+    user: AuthUser,
     dto: CompleteSpecialistExamDto,
   ) {
     const vso =
       await this.visitServiceOrderRepository.findVisitServiceOrderById(vsoId);
     if (!vso) throw new NotFoundException('Service order not found');
 
-    if (vso.performedBy !== doctorId) {
-      throw new ForbiddenException(
-        'You are not assigned to perform this service',
-      );
-    }
+    await this.patientAccess.edit(
+      user,
+      {
+        doctorId: vso.performedBy ?? '',
+        patientProfileId: vso.patientProfileId,
+      },
+      { entityType: 'VisitServiceOrder', entityId: vsoId },
+    );
 
     const validStatuses: string[] = [
       ServiceOrderStatus.PAID,

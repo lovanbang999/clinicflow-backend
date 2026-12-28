@@ -1,5 +1,5 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { Prisma, UserRole } from '@prisma/client';
+import { AccountType, Prisma, StaffRole } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import { MessageCodes } from 'src/common/constants/message-codes.const';
 import { ApiException } from 'src/common/exceptions/api.exception';
@@ -9,15 +9,17 @@ import {
   IStaffRepository,
 } from 'src/core/database/interfaces/staff.repository.interface';
 import {
+  I_TOKEN_REPOSITORY,
+  ITokenRepository,
+} from 'src/core/database/interfaces/token.repository.interface';
+import {
   I_USER_REPOSITORY,
   IUserRepository,
   PublicDoctorResult,
 } from 'src/core/database/interfaces/user.repository.interface';
 import { RedisService } from 'src/core/redis/redis.service';
 import { ChangePasswordDto } from './dto/change-password.dto';
-import { CreateUserDto } from './dto/create-user.dto';
-import { FilterUserDto } from './dto/filter-user.dto';
-import { UpdateUserDto } from './dto/update-user.dto';
+import { UpdateProfileDto } from './dto/update-profile.dto';
 
 @Injectable()
 export class UsersService {
@@ -27,10 +29,12 @@ export class UsersService {
     @Inject(I_USER_REPOSITORY) private readonly userRepository: IUserRepository,
     @Inject(I_STAFF_REPOSITORY)
     private readonly staffRepository: IStaffRepository,
+    @Inject(I_TOKEN_REPOSITORY)
+    private readonly tokenRepository: ITokenRepository,
     private readonly redisService: RedisService,
   ) {}
 
-  private async clearPublicDoctorsCache() {
+  async clearPublicDoctorsCache() {
     try {
       if (this.redisService.isReady()) {
         await this.redisService.delPattern('cache:doctors:public:*');
@@ -41,103 +45,6 @@ export class UsersService {
         error instanceof Error ? error.stack : String(error),
       );
     }
-  }
-
-  /**
-   * Create a new user (ADMIN only)
-   */
-  async create(createUserDto: CreateUserDto) {
-    const {
-      email,
-      password,
-      fullName,
-      phone,
-      role,
-      specialties,
-      qualifications,
-      bio,
-      yearsOfExperience,
-      consultationFee,
-    } = createUserDto;
-
-    // Check if email exists
-    const existingUser = await this.userRepository.findByEmail(email);
-
-    if (existingUser) {
-      throw new ApiException(
-        MessageCodes.USER_EMAIL_EXISTS,
-        'Email already exists',
-        409,
-        'User creation failed',
-      );
-    }
-
-    // Check if phone exists (if provided)
-    if (phone) {
-      const existingPhone = await this.userRepository.findByPhone(phone);
-
-      if (existingPhone) {
-        throw new ApiException(
-          MessageCodes.USER_PHONE_EXISTS,
-          'Phone number already exists',
-          409,
-          'User creation failed',
-        );
-      }
-    }
-
-    // Hash password
-    const hashedPassword = await bcrypt.hash(password, 10);
-
-    // Create user (admin-created users are auto-active)
-    const userData = {
-      email,
-      password: hashedPassword,
-      fullName,
-      phone,
-      role,
-      isActive: true,
-    };
-
-    // Auto-create DoctorProfile if role is DOCTOR
-    let doctorProfileData:
-      | Prisma.DoctorProfileCreateWithoutUserInput
-      | undefined = undefined;
-    if (role === UserRole.DOCTOR) {
-      doctorProfileData = {
-        specialties: specialties || [],
-        qualifications: qualifications || [],
-        bio: bio || null,
-        yearsOfExperience: yearsOfExperience || 0,
-        consultationFee: consultationFee || null,
-      };
-    }
-
-    const user = await this.userRepository.createAdminUser(
-      userData,
-      doctorProfileData,
-    );
-
-    this.logger.log(
-      `Successfully created user ${user.id} with role ${role} by Admin`,
-    );
-
-    return user;
-  }
-
-  /**
-   * Find all users with filters and pagination
-   */
-  async findAll(filterDto: FilterUserDto) {
-    const { page = 1, limit = 10 } = filterDto;
-
-    const [users, total] =
-      await this.userRepository.findUsersWithPagination(filterDto);
-
-    return {
-      users,
-      pagination: buildPagination(total, page, limit),
-    };
   }
 
   /**
@@ -231,52 +138,22 @@ export class UsersService {
     return user;
   }
 
-  /**
-   * Find user by email (for internal use)
-   */
-  async findByEmail(email: string) {
-    return this.userRepository.findByEmail(email);
-  }
+  /** People change their own details; the medical ones only for patients. */
+  async updateProfile(id: string, dto: UpdateProfileDto) {
+    const existing = await this.findOne(id);
+    const {
+      dateOfBirth,
+      bloodType,
+      heightCm,
+      weightKg,
+      allergies,
+      chronicConditions,
+      ...basics
+    } = dto;
 
-  /**
-   * Update user
-   */
-  async update(id: string, updateUserDto: UpdateUserDto) {
-    // Check if user exists
-    const existingUser = await this.userRepository.findById(id);
-
-    if (!existingUser) {
-      throw new ApiException(
-        MessageCodes.USER_NOT_FOUND,
-        'User not found',
-        404,
-        'User update failed',
-      );
-    }
-
-    // Check email uniqueness if updating email
-    if (updateUserDto.email && updateUserDto.email !== existingUser.email) {
-      const emailExists = await this.userRepository.findByEmail(
-        updateUserDto.email,
-      );
-
-      if (emailExists) {
-        throw new ApiException(
-          MessageCodes.USER_EMAIL_EXISTS,
-          'Email already exists',
-          409,
-          'User update failed',
-        );
-      }
-    }
-
-    // Check phone uniqueness if updating phone
-    if (updateUserDto.phone && updateUserDto.phone !== existingUser.phone) {
-      const phoneExists = await this.userRepository.findByPhone(
-        updateUserDto.phone,
-      );
-
-      if (phoneExists) {
+    if (basics.phone && basics.phone !== existing.phone) {
+      const other = await this.userRepository.findByPhone(basics.phone);
+      if (other && other.id !== id) {
         throw new ApiException(
           MessageCodes.USER_PHONE_EXISTS,
           'Phone number already exists',
@@ -286,100 +163,24 @@ export class UsersService {
       }
     }
 
-    // Prepare update data
-    const updateData: Prisma.UserUpdateInput = {};
-
-    // Copy allowed fields
-    if (
-      updateUserDto.email !== undefined &&
-      updateUserDto.email !== null &&
-      updateUserDto.email !== ''
-    )
-      updateData.email = updateUserDto.email;
-    if (
-      updateUserDto.fullName !== undefined &&
-      updateUserDto.fullName !== null &&
-      updateUserDto.fullName !== ''
-    )
-      updateData.fullName = updateUserDto.fullName;
-    if (
-      updateUserDto.phone !== undefined &&
-      updateUserDto.phone !== null &&
-      updateUserDto.phone !== ''
-    )
-      updateData.phone = updateUserDto.phone;
-    if (updateUserDto.gender !== undefined && updateUserDto.gender !== null)
-      updateData.gender = updateUserDto.gender;
-    if (
-      updateUserDto.address !== undefined &&
-      updateUserDto.address !== null &&
-      updateUserDto.address !== ''
-    )
-      updateData.address = updateUserDto.address;
-    if (updateUserDto.role !== undefined && updateUserDto.role !== null)
-      updateData.role = updateUserDto.role;
-    if (updateUserDto.isActive !== undefined && updateUserDto.isActive !== null)
-      updateData.isActive = updateUserDto.isActive;
-    if (updateUserDto.lockReason !== undefined)
-      updateData.lockReason = updateUserDto.lockReason;
-
-    // Hash password if provided
-    if (
-      updateUserDto.password !== undefined &&
-      updateUserDto.password !== null &&
-      updateUserDto.password !== ''
-    ) {
-      updateData.password = await bcrypt.hash(updateUserDto.password, 10);
+    const data: Prisma.UserUpdateInput = {
+      // An empty field means: leave as it is
+      ...Object.fromEntries(
+        Object.entries(basics).filter(([, value]) => value),
+      ),
+      ...(dateOfBirth && { dateOfBirth: new Date(dateOfBirth) }),
+    };
+    if (existing.accountType === AccountType.PATIENT) {
+      data.patientProfile = {
+        update: { bloodType, heightCm, weightKg, allergies, chronicConditions },
+      };
     }
 
-    // Convert dateOfBirth to Date if provided
-    if (
-      updateUserDto.dateOfBirth !== undefined &&
-      updateUserDto.dateOfBirth !== null &&
-      updateUserDto.dateOfBirth !== ''
-    ) {
-      updateData.dateOfBirth = new Date(updateUserDto.dateOfBirth);
-    }
-
-    // Auto-update PatientProfile if role is PATIENT and medical fields are passed
-    if (existingUser.role === 'PATIENT') {
-      const patientFields: Prisma.PatientProfileUpdateWithoutUserInput = {};
-      if (updateUserDto.bloodType !== undefined) {
-        patientFields.bloodType = updateUserDto.bloodType;
-      }
-      if (updateUserDto.heightCm !== undefined) {
-        patientFields.heightCm = updateUserDto.heightCm;
-      }
-      if (updateUserDto.weightKg !== undefined) {
-        patientFields.weightKg = updateUserDto.weightKg;
-      }
-      if (updateUserDto.allergies !== undefined) {
-        patientFields.allergies = updateUserDto.allergies;
-      }
-      if (updateUserDto.chronicConditions !== undefined) {
-        patientFields.chronicConditions = updateUserDto.chronicConditions;
-      }
-
-      if (Object.keys(patientFields).length > 0) {
-        updateData.patientProfile = {
-          update: patientFields,
-        };
-      }
-    }
-
-    const updatedUser = await this.userRepository.update(id, updateData);
-
-    this.logger.log(`Successfully updated user ${id}`);
-
-    // Evict public doctors cache if updated user is a doctor
-    if (
-      existingUser.role === UserRole.DOCTOR ||
-      updateUserDto.role === UserRole.DOCTOR
-    ) {
+    const updated = await this.userRepository.update(id, data);
+    if (existing.roles.includes(StaffRole.DOCTOR)) {
       await this.clearPublicDoctorsCache();
     }
-
-    return updatedUser;
+    return updated;
   }
 
   /**
@@ -410,10 +211,9 @@ export class UsersService {
   async changePassword(userId: string, changePasswordDto: ChangePasswordDto) {
     const { currentPassword, newPassword } = changePasswordDto;
 
-    // Get user with password
-    const user = await this.userRepository.findById(userId);
+    const passwordHash = await this.userRepository.findPasswordHash(userId);
 
-    if (!user) {
+    if (!passwordHash) {
       throw new ApiException(
         MessageCodes.USER_NOT_FOUND,
         'User not found',
@@ -422,11 +222,7 @@ export class UsersService {
       );
     }
 
-    // Verify current password
-    const isPasswordValid = await bcrypt.compare(
-      currentPassword,
-      user.password,
-    );
+    const isPasswordValid = await bcrypt.compare(currentPassword, passwordHash);
 
     if (!isPasswordValid) {
       throw new ApiException(
@@ -454,48 +250,13 @@ export class UsersService {
       password: hashedPassword,
       isPasswordTemp: false,
     });
+    // Whoever knew the old password is signed out everywhere
+    await this.tokenRepository.revokeAllForUser(userId);
 
     this.logger.log(
       `Successfully changed password for user ${userId} and cleared temporary flag`,
     );
 
     return null;
-  }
-
-  /**
-   * Delete user (soft delete: sets deletedAt timestamp + deactivates account)
-   */
-  async remove(id: string) {
-    const user = await this.userRepository.findById(id);
-
-    if (!user) {
-      throw new ApiException(
-        MessageCodes.USER_NOT_FOUND,
-        'User not found',
-        404,
-        'User deletion failed',
-      );
-    }
-
-    // Soft delete: stamp deletedAt and deactivate
-    const deletedUser = await this.userRepository.softDelete(id);
-
-    this.logger.log(`Successfully soft deleted user ${id}`);
-
-    // Evict public doctors cache if deleted user is a doctor
-    if (user.role === UserRole.DOCTOR) {
-      await this.clearPublicDoctorsCache();
-    }
-
-    return deletedUser;
-  }
-
-  /**
-   * Get user statistics
-   */
-  async getStatistics() {
-    const stats = await this.userRepository.getUserStatistics();
-
-    return stats;
   }
 }

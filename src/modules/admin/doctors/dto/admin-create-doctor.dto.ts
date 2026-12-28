@@ -1,64 +1,6 @@
-import { ApiProperty } from '@nestjs/swagger';
-import {
-  IsEmail,
-  IsString,
-  IsOptional,
-  IsBoolean,
-  MinLength,
-  MaxLength,
-  Matches,
-  IsNotEmpty,
-} from 'class-validator';
-import { TEXT_LIMIT } from 'src/common/constants/text-limit.const';
-import { NormalizeEmail } from 'src/common/decorators/normalize-email.decorator';
+import { OmitType } from '@nestjs/swagger';
+import { CreateStaffDto } from 'src/modules/users/dto/create-staff.dto';
 
-export class AdminCreateDoctorDto {
-  @NormalizeEmail()
-  @ApiProperty({
-    description: 'User email address',
-    example: 'doctor@sclinic.tech',
-  })
-  @IsEmail({}, { message: 'Invalid email format' })
-  @IsNotEmpty()
-  email: string;
-
-  @ApiProperty({
-    description: 'Initial password (min 8 characters)',
-    example: 'SecurePass123!',
-    minLength: 8,
-  })
-  @IsString()
-  @IsNotEmpty()
-  @MinLength(8, { message: 'Password must be at least 8 characters' })
-  @MaxLength(TEXT_LIMIT.PASSWORD)
-  password: string;
-
-  @ApiProperty({
-    description: 'User full name',
-    example: 'Dr. John Doe',
-  })
-  @IsString()
-  @IsNotEmpty()
-  @MaxLength(100)
-  fullName: string;
-
-  @ApiProperty({
-    description: 'User phone number (E.164 format)',
-    example: '+84912345678',
-    required: false,
-  })
-  @IsOptional()
-  @IsString()
-  @Matches(/^\+?[1-9]\d{1,14}$/, { message: 'Invalid phone number format' })
-  phone?: string;
-
-  @ApiProperty({
-    description: 'Whether the account is active upon creation',
-    example: true,
-    required: false,
-    default: true,
-  })
-  @IsOptional()
-  @IsBoolean()
-  isActive?: boolean;
-}
+export class AdminCreateDoctorDto extends OmitType(CreateStaffDto, [
+  'roles',
+] as const) {}

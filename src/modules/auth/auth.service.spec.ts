@@ -18,6 +18,7 @@ import { TokenService } from './services/token.service';
 jest.mock('bcrypt', () => ({
   hash: jest.fn(),
   compare: jest.fn(),
+  hashSync: jest.fn(),
 }));
 
 describe('AuthService', () => {
@@ -40,12 +41,16 @@ describe('AuthService', () => {
       verifyEmailTransaction: jest.fn(),
       resetPasswordTransaction: jest.fn(),
       findByIdWithProfile: jest.fn(),
+      findForLogin: jest.fn(),
+      takeLoginAttempt: jest.fn(),
+      clearLoginAttempts: jest.fn(),
     };
 
     tokenRepositoryMock = {
       create: jest.fn(),
       findByTokenWithUser: jest.fn(),
-      revokeToken: jest.fn(),
+      revokeToken: jest.fn().mockResolvedValue(true),
+      revokeAllForUser: jest.fn(),
     };
 
     verificationRepositoryMock = {
@@ -83,7 +88,7 @@ describe('AuthService', () => {
     };
 
     notificationsServiceMock = {
-      notifyAdmins: jest.fn().mockResolvedValue(undefined),
+      notifyRole: jest.fn().mockResolvedValue(undefined),
     };
 
     redisServiceMock = {
@@ -210,7 +215,7 @@ describe('AuthService', () => {
       expect(bcrypt.hash).toHaveBeenCalledWith('password123', 10);
       expect(userRepositoryMock.createRegisteredPatient).toHaveBeenCalled();
       expect(mailServiceMock.sendVerificationEmail).toHaveBeenCalled();
-      expect(notificationsServiceMock.notifyAdmins).toHaveBeenCalled();
+      expect(notificationsServiceMock.notifyRole).toHaveBeenCalled();
     });
   });
 
@@ -310,6 +315,8 @@ describe('AuthService', () => {
     it('should successfully verify email, activate user, send welcome mail, and return tokens', async () => {
       const mockUser = {
         id: 'user-1',
+        accountType: 'PATIENT',
+        roles: [],
         email: 'user@example.com',
         fullName: 'Test User',
       };
@@ -382,6 +389,7 @@ describe('AuthService', () => {
         id: 'user-1',
         email: 'user@example.com',
         fullName: 'Test User',
+        accountType: 'PATIENT',
       });
       verificationRepositoryMock.findLatestCode.mockResolvedValue(null);
       verificationRepositoryMock.countCodesSince.mockResolvedValue(0);
@@ -395,6 +403,18 @@ describe('AuthService', () => {
       });
       expect(result).toEqual({ email: 'user@example.com' });
       expect(mailServiceMock.sendPasswordResetEmail).toHaveBeenCalled();
+    });
+
+    it('sends staff no code: the owner gives them a new password', async () => {
+      userRepositoryMock.findByEmail.mockResolvedValue({
+        id: 'user-1',
+        email: 'user@example.com',
+        accountType: 'STAFF',
+      });
+      await expect(
+        service.forgotPassword({ email: 'user@example.com' }),
+      ).resolves.toEqual({ email: 'user@example.com' });
+      expect(mailServiceMock.sendPasswordResetEmail).not.toHaveBeenCalled();
     });
 
     it('should return email and not throw if user not found on forgotPassword (prevent email enumeration)', async () => {
@@ -597,73 +617,90 @@ describe('AuthService', () => {
         'otp-reset',
         'hashed-new-pass',
       );
+      expect(tokenRepositoryMock.revokeAllForUser).toHaveBeenCalledWith(
+        'user-1',
+      );
     });
   });
 
-  describe('login', () => {
-    it('should throw UNAUTHORIZED if invalid credentials (user not found)', async () => {
-      userRepositoryMock.findByEmailWithProfile.mockResolvedValue(null);
+  describe('signing in', () => {
+    const account = {
+      id: 'user-1',
+      email: 'user@example.com',
+      accountType: 'PATIENT',
+      roles: [],
+      isVerified: true,
+      isActive: true,
+      password: 'correct-hash',
+    };
+    const login = () =>
+      service.login({ email: 'user@example.com', password: 'pass' });
 
-      await expect(
-        service.login({ email: 'wrong@example.com', password: 'pass' }),
-      ).rejects.toThrow(ApiException);
+    beforeEach(() => {
+      userRepositoryMock.findForLogin.mockResolvedValue(account);
+      userRepositoryMock.takeLoginAttempt.mockResolvedValue(true);
+      (bcrypt.compare as jest.Mock).mockReset().mockResolvedValue(true);
     });
 
-    it('should throw UNAUTHORIZED if account is not email verified', async () => {
-      userRepositoryMock.findByEmailWithProfile.mockResolvedValue({
-        id: 'user-1',
-        isVerified: false,
-      });
-
-      await expect(
-        service.login({ email: 'user@example.com', password: 'pass' }),
-      ).rejects.toThrow(ApiException);
-    });
-
-    it('should throw UNAUTHORIZED if account is deactivated', async () => {
-      userRepositoryMock.findByEmailWithProfile.mockResolvedValue({
-        id: 'user-1',
-        isVerified: true,
-        isActive: false,
-      });
-
-      await expect(
-        service.login({ email: 'user@example.com', password: 'pass' }),
-      ).rejects.toThrow(ApiException);
-    });
-
-    it('should throw UNAUTHORIZED if password check fails', async () => {
-      userRepositoryMock.findByEmailWithProfile.mockResolvedValue({
-        id: 'user-1',
-        isVerified: true,
-        isActive: true,
-        password: 'correct-hash',
-      });
-      (bcrypt.compare as jest.Mock).mockResolvedValue(false);
-
-      await expect(
-        service.login({ email: 'user@example.com', password: 'wrong-pass' }),
-      ).rejects.toThrow(ApiException);
-    });
-
-    it('should login successfully with valid credentials and return tokens', async () => {
-      userRepositoryMock.findByEmailWithProfile.mockResolvedValue({
-        id: 'user-1',
-        email: 'user@example.com',
-        isVerified: true,
-        isActive: true,
-        password: 'correct-hash',
-      });
-      (bcrypt.compare as jest.Mock).mockResolvedValue(true);
-
-      const result = await service.login({
-        email: 'user@example.com',
-        password: 'pass',
-      });
+    it('returns the profile with permissions, never the password', async () => {
+      const result = await login();
       expect(result.accessToken).toBeDefined();
       expect(result.refreshToken).toBeDefined();
-      expect(result.user).toBeDefined();
+      expect(result.user.permissions).toContain('care.self');
+      expect(JSON.stringify(result)).not.toContain('correct-hash');
+      expect(userRepositoryMock.clearLoginAttempts).toHaveBeenCalledWith(
+        'user-1',
+      );
     });
+
+    it('looks for patients by email and for staff by username', async () => {
+      await login();
+      expect(userRepositoryMock.findForLogin).toHaveBeenLastCalledWith(
+        'PATIENT',
+        'user@example.com',
+      );
+      await service.staffLogin({ username: 'an.nv', password: 'pass' });
+      expect(userRepositoryMock.findForLogin).toHaveBeenLastCalledWith(
+        'STAFF',
+        'an.nv',
+      );
+    });
+
+    it('answers the same for an unknown name and a wrong password', async () => {
+      const answer = async () => {
+        const error = await login().catch((e: ApiException) => e);
+        // Without the time it was made, which differs by a millisecond
+        return {
+          status: (error as ApiException).getStatus(),
+          ...((error as ApiException).getResponse() as object),
+          timestamp: undefined,
+        };
+      };
+      (bcrypt.compare as jest.Mock).mockResolvedValue(false);
+      const wrongPassword = await answer();
+      userRepositoryMock.findForLogin.mockResolvedValue(null);
+      expect(await answer()).toEqual(wrongPassword);
+      // Compared anyway, so the answer does not come back faster either
+      expect(bcrypt.compare).toHaveBeenCalledTimes(2);
+      expect(userRepositoryMock.clearLoginAttempts).not.toHaveBeenCalled();
+    });
+
+    it('refuses a locked account without looking at the password', async () => {
+      userRepositoryMock.takeLoginAttempt.mockResolvedValue(false);
+      await expect(login()).rejects.toMatchObject({ status: 423 });
+      expect(bcrypt.compare).not.toHaveBeenCalled();
+    });
+
+    it.each([{ isVerified: false }, { isActive: false }])(
+      'refuses an account with %p',
+      async (state) => {
+        userRepositoryMock.findForLogin.mockResolvedValue({
+          ...account,
+          ...state,
+        });
+        await expect(login()).rejects.toMatchObject({ status: 401 });
+      },
+    );
   });
 
   describe('refreshToken', () => {
@@ -678,14 +715,23 @@ describe('AuthService', () => {
         user: { id: 'user-1', isActive: true, deletedAt: null },
       });
 
-      const result = await service.refreshToken({
-        refreshToken: 'old-refresh',
-      });
+      const result = await service.refreshToken('old-refresh');
       expect(result.accessToken).toBeDefined();
       expect(result.refreshToken).toBeDefined();
       expect(tokenRepositoryMock.revokeToken).toHaveBeenCalledWith(
         'old-refresh',
       );
+    });
+
+    it('accepts a refresh token once when two requests arrive together', async () => {
+      tokenRepositoryMock.findByTokenWithUser.mockResolvedValue({
+        isRevoked: false,
+        expiresAt: new Date(Date.now() + 60000),
+        user: { id: 'user-1', isActive: true, deletedAt: null },
+      });
+      tokenRepositoryMock.revokeToken.mockResolvedValue(false);
+      await expect(service.refreshToken('used')).rejects.toThrow(ApiException);
+      expect(tokenRepositoryMock.create).not.toHaveBeenCalled();
     });
 
     it('should reject and revoke refresh token if user is deactivated or deleted', async () => {
@@ -699,9 +745,9 @@ describe('AuthService', () => {
         user: { id: 'user-1', isActive: false, deletedAt: null },
       });
 
-      await expect(
-        service.refreshToken({ refreshToken: 'inactive-refresh' }),
-      ).rejects.toThrow(ApiException);
+      await expect(service.refreshToken('inactive-refresh')).rejects.toThrow(
+        ApiException,
+      );
       expect(tokenRepositoryMock.revokeToken).toHaveBeenCalledWith(
         'inactive-refresh',
       );
@@ -714,9 +760,9 @@ describe('AuthService', () => {
         throw expiredError;
       });
 
-      await expect(
-        service.refreshToken({ refreshToken: 'expired-refresh' }),
-      ).rejects.toThrow(ApiException);
+      await expect(service.refreshToken('expired-refresh')).rejects.toThrow(
+        ApiException,
+      );
     });
 
     it('should throw ApiException if refresh token verification throws (invalid)', async () => {
@@ -724,9 +770,9 @@ describe('AuthService', () => {
         throw new Error('invalid signature');
       });
 
-      await expect(
-        service.refreshToken({ refreshToken: 'invalid-refresh' }),
-      ).rejects.toThrow(ApiException);
+      await expect(service.refreshToken('invalid-refresh')).rejects.toThrow(
+        ApiException,
+      );
     });
 
     it('should throw ApiException if stored token is not found', async () => {
@@ -736,9 +782,9 @@ describe('AuthService', () => {
       });
       tokenRepositoryMock.findByTokenWithUser.mockResolvedValue(null);
 
-      await expect(
-        service.refreshToken({ refreshToken: 'nonexistent-refresh' }),
-      ).rejects.toThrow(ApiException);
+      await expect(service.refreshToken('nonexistent-refresh')).rejects.toThrow(
+        ApiException,
+      );
     });
 
     it('should throw ApiException if stored token is revoked', async () => {
@@ -751,9 +797,9 @@ describe('AuthService', () => {
         expiresAt: new Date(Date.now() + 60000),
       });
 
-      await expect(
-        service.refreshToken({ refreshToken: 'revoked-refresh' }),
-      ).rejects.toThrow(ApiException);
+      await expect(service.refreshToken('revoked-refresh')).rejects.toThrow(
+        ApiException,
+      );
     });
 
     it('should throw ApiException if stored token is expired in database', async () => {
@@ -766,9 +812,9 @@ describe('AuthService', () => {
         expiresAt: new Date(Date.now() - 60000), // expired 1m ago
       });
 
-      await expect(
-        service.refreshToken({ refreshToken: 'db-expired-refresh' }),
-      ).rejects.toThrow(ApiException);
+      await expect(service.refreshToken('db-expired-refresh')).rejects.toThrow(
+        ApiException,
+      );
     });
   });
 
@@ -835,6 +881,8 @@ describe('AuthService', () => {
       userRepositoryMock.findByIdWithProfile.mockResolvedValue({
         id: 'user-1',
         isActive: true,
+        accountType: 'PATIENT',
+        roles: [],
       });
 
       const result = await service.getProfile('user-1');

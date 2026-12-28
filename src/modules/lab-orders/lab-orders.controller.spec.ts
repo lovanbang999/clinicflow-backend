@@ -1,3 +1,4 @@
+import { staffUser } from 'src/common/testing/auth-user';
 import { Test, TestingModule } from '@nestjs/testing';
 import { LabOrdersController } from './lab-orders.controller';
 import { LabOrdersService } from './lab-orders.service';
@@ -8,17 +9,18 @@ import {
 } from '@nestjs/common';
 import { CreateLabOrderDto } from './dto/create-lab-order.dto';
 import { UploadLabResultDto } from './dto/upload-lab-result.dto';
-import { User, UserRole, LabOrderStatus } from '@prisma/client';
+import { LabOrderStatus } from '@prisma/client';
+
+const user = staffUser('RECEPTIONIST');
 
 describe('LabOrdersController', () => {
   let controller: LabOrdersController;
   let serviceMock: Record<string, jest.Mock>;
 
-  const mockUser = {
+  const mockUser = staffUser('DOCTOR', {
     id: 'u-1',
     email: 'test@example.com',
-    role: UserRole.DOCTOR,
-  } as unknown as User;
+  });
 
   beforeEach(async () => {
     serviceMock = {
@@ -53,7 +55,7 @@ describe('LabOrdersController', () => {
     serviceMock.createOrder.mockResolvedValue({ id: 'lo-1' });
     const result = await controller.createLabOrder(mockUser, dto);
     expect(result).toEqual({ id: 'lo-1' });
-    expect(serviceMock.createOrder).toHaveBeenCalledWith('u-1', dto, mockUser);
+    expect(serviceMock.createOrder).toHaveBeenCalledWith(mockUser, dto);
   });
 
   it('getLabOrdersByBooking should delegate to labOrdersService.getOrdersByBooking', async () => {
@@ -68,7 +70,7 @@ describe('LabOrdersController', () => {
 
   it('getPendingOrders should delegate to labOrdersService.getPendingOrders', async () => {
     serviceMock.getPendingOrders.mockResolvedValue([]);
-    const result = await controller.getPendingOrders();
+    const result = await controller.getPendingOrders(user);
     expect(result).toEqual([]);
     expect(serviceMock.getPendingOrders).toHaveBeenCalled();
   });
@@ -133,23 +135,14 @@ describe('LabOrdersController', () => {
     serviceMock.addResult.mockResolvedValue({ success: true });
     const result = await controller.addResult(mockUser, 'lo-1', dto);
     expect(result).toEqual({ success: true });
-    expect(serviceMock.addResult).toHaveBeenCalledWith(
-      'u-1',
-      'lo-1',
-      dto,
-      mockUser,
-    );
+    expect(serviceMock.addResult).toHaveBeenCalledWith(mockUser, 'lo-1', dto);
   });
 
   it('deleteOrder should delegate to labOrdersService.deleteOrder', async () => {
     serviceMock.deleteOrder.mockResolvedValue({ success: true });
     const result = await controller.deleteOrder(mockUser, 'lo-1');
     expect(result).toEqual({ success: true });
-    expect(serviceMock.deleteOrder).toHaveBeenCalledWith(
-      'u-1',
-      'lo-1',
-      mockUser,
-    );
+    expect(serviceMock.deleteOrder).toHaveBeenCalledWith(mockUser, 'lo-1');
   });
 
   it('updateStatus should delegate to labOrdersService.updateStatus', async () => {

@@ -1,5 +1,7 @@
+import type { AuthUser } from 'src/common/types/express';
+import { patientUser, staffUser } from 'src/common/testing/auth-user';
 import { NotificationsGateway } from './notifications.gateway';
-import { UserRole } from '@prisma/client';
+import { StaffRole } from '@prisma/client';
 
 describe('NotificationsGateway', () => {
   let gateway: NotificationsGateway;
@@ -34,16 +36,16 @@ describe('NotificationsGateway', () => {
     it('should emit newNotification to the correct role room', () => {
       const payload = { id: 'n2', message: 'Role broadcast' };
 
-      gateway.broadcastToRole(UserRole.DOCTOR, payload);
+      gateway.broadcastToRole(StaffRole.DOCTOR, payload);
 
       expect(mockServer.to).toHaveBeenCalledWith('role_DOCTOR');
       expect(mockRoom.emit).toHaveBeenCalledWith('newNotification', payload);
     });
 
     it('should use the role string as room suffix', () => {
-      gateway.broadcastToRole(UserRole.ADMIN, { message: 'admin event' });
+      gateway.broadcastToRole(StaffRole.OWNER, { message: 'admin event' });
 
-      expect(mockServer.to).toHaveBeenCalledWith('role_ADMIN');
+      expect(mockServer.to).toHaveBeenCalledWith('role_OWNER');
     });
   });
 
@@ -51,7 +53,7 @@ describe('NotificationsGateway', () => {
     let mockClient: {
       join: jest.Mock;
       id: string;
-      data?: { user?: { id: string; role?: UserRole } };
+      data?: { user?: AuthUser };
     };
 
     beforeEach(() => {
@@ -69,25 +71,30 @@ describe('NotificationsGateway', () => {
     });
 
     it('should join verified user room and return authenticated event', () => {
-      mockClient.data = { user: { id: 'u-1' } };
+      mockClient.data = { user: patientUser({ id: 'u-1' }) };
       const result = gateway.handleAuthenticate(mockClient as never);
 
-      expect(mockClient.join).toHaveBeenCalledWith('user_u-1');
+      expect(mockClient.join).toHaveBeenCalledWith(['user_u-1']);
       expect(result).toEqual({
         event: 'authenticated',
-        data: { userId: 'u-1', role: undefined },
+        data: { userId: 'u-1', roles: [] },
       });
     });
 
-    it('should join verified user room AND role room', () => {
-      mockClient.data = { user: { id: 'u-2', role: UserRole.RECEPTIONIST } };
+    it('should join verified user room and a room per role', () => {
+      mockClient.data = {
+        user: staffUser(['RECEPTIONIST', 'CASHIER'], { id: 'u-2' }),
+      };
       const result = gateway.handleAuthenticate(mockClient as never);
 
-      expect(mockClient.join).toHaveBeenCalledWith('user_u-2');
-      expect(mockClient.join).toHaveBeenCalledWith('role_RECEPTIONIST');
+      expect(mockClient.join).toHaveBeenCalledWith([
+        'user_u-2',
+        'role_RECEPTIONIST',
+        'role_CASHIER',
+      ]);
       expect(result).toEqual({
         event: 'authenticated',
-        data: { userId: 'u-2', role: UserRole.RECEPTIONIST },
+        data: { userId: 'u-2', roles: ['RECEPTIONIST', 'CASHIER'] },
       });
     });
   });

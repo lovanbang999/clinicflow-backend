@@ -1,16 +1,13 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { UserRole } from '@prisma/client';
+import { StaffRole } from '@prisma/client';
 import { MessageCodes } from 'src/common/constants/message-codes.const';
 import { ApiException } from 'src/common/exceptions/api.exception';
 import {
   I_STAFF_REPOSITORY,
   IStaffRepository,
 } from 'src/core/database/interfaces/staff.repository.interface';
-import {
-  I_USER_REPOSITORY,
-  IUserRepository,
-} from 'src/core/database/interfaces/user.repository.interface';
-import { UsersService } from 'src/modules/users/users.service';
+import type { AuthUser } from 'src/common/types/express';
+import { StaffService } from 'src/modules/users/services/staff.service';
 import { AdminSuspendUserDto } from '../users/dto/admin-suspend-user.dto';
 import { AdminCreateDoctorDto } from './dto/admin-create-doctor.dto';
 import { AdminUpdateDoctorProfileDto } from './dto/admin-update-doctor-profile.dto';
@@ -20,10 +17,9 @@ import { buildPagination } from 'src/common/utils/pagination.util';
 @Injectable()
 export class AdminDoctorsService {
   constructor(
-    @Inject(I_USER_REPOSITORY) private readonly userRepository: IUserRepository,
     @Inject(I_STAFF_REPOSITORY)
     private readonly staffRepository: IStaffRepository,
-    private readonly usersService: UsersService,
+    private readonly staffService: StaffService,
   ) {}
 
   async getDoctorStatistics() {
@@ -128,20 +124,16 @@ export class AdminDoctorsService {
       );
     }
 
-    const updated = await this.userRepository.update(id, {
-      isActive: dto.isActive,
-    });
-
-    return updated;
+    return this.staffService.setActive(id, dto.isActive, dto.reason);
   }
 
   /**
    * Create a new doctor user
    */
-  async createDoctor(dto: AdminCreateDoctorDto) {
-    return this.usersService.create({
+  createDoctor(actor: AuthUser, dto: AdminCreateDoctorDto) {
+    return this.staffService.create(actor, {
       ...dto,
-      role: UserRole.DOCTOR,
+      roles: [StaffRole.DOCTOR],
     });
   }
 }

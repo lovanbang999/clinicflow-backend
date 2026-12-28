@@ -1,6 +1,8 @@
+import { ApiException } from 'src/common/exceptions/api.exception';
+import { patientUser, staffUser } from 'src/common/testing/auth-user';
 import { BadRequestException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
-import { DayOfWeek, User } from '@prisma/client';
+import { DayOfWeek } from '@prisma/client';
 import { OffDaysService } from 'src/modules/schedules/services/off-days.service';
 import { SlotsService } from 'src/modules/schedules/services/slots.service';
 import { AvailableSlotsQueryDto } from './dto/available-slots-query.dto';
@@ -10,6 +12,8 @@ import { CreateOffDayDto } from './dto/create-off-day.dto';
 import { CreateWorkingHoursDto } from './dto/create-working-hours.dto';
 import { SchedulesController } from './schedules.controller';
 import { SchedulesService } from './schedules.service';
+
+const user = staffUser('OWNER');
 
 describe('SchedulesController', () => {
   let controller: SchedulesController;
@@ -59,7 +63,7 @@ describe('SchedulesController', () => {
       const expectedResult = { id: 'wh-123', ...dto };
       serviceMock.createWorkingHours.mockResolvedValue(expectedResult);
 
-      const result = await controller.createWorkingHours(dto);
+      const result = await controller.createWorkingHours(user, dto);
 
       expect(serviceMock.createWorkingHours).toHaveBeenCalledWith(dto);
       expect(result).toBe(expectedResult);
@@ -76,7 +80,7 @@ describe('SchedulesController', () => {
         new BadRequestException('Invalid times'),
       );
 
-      await expect(controller.createWorkingHours(dto)).rejects.toThrow(
+      await expect(controller.createWorkingHours(user, dto)).rejects.toThrow(
         BadRequestException,
       );
     });
@@ -104,7 +108,7 @@ describe('SchedulesController', () => {
       const expected = { success: true };
       serviceMock.deleteWorkingHours.mockResolvedValue(expected);
 
-      const result = await controller.deleteWorkingHours(docId, day);
+      const result = await controller.deleteWorkingHours(user, docId, day);
 
       expect(serviceMock.deleteWorkingHours).toHaveBeenCalledWith(docId, day);
       expect(result).toBe(expected);
@@ -123,7 +127,7 @@ describe('SchedulesController', () => {
       const expected = { id: 'bt-123', ...dto };
       serviceMock.createBreakTime.mockResolvedValue(expected);
 
-      const result = await controller.createBreakTime(dto);
+      const result = await controller.createBreakTime(user, dto);
 
       expect(serviceMock.createBreakTime).toHaveBeenCalledWith(dto);
       expect(result).toBe(expected);
@@ -157,9 +161,9 @@ describe('SchedulesController', () => {
       const expected = { success: true };
       serviceMock.deleteBreakTime.mockResolvedValue(expected);
 
-      const result = await controller.deleteBreakTime(btId);
+      const result = await controller.deleteBreakTime(user, btId);
 
-      expect(serviceMock.deleteBreakTime).toHaveBeenCalledWith(btId);
+      expect(serviceMock.deleteBreakTime).toHaveBeenCalledWith(btId, undefined);
       expect(result).toBe(expected);
     });
   });
@@ -175,7 +179,7 @@ describe('SchedulesController', () => {
       const expected = { id: 'od-123', ...dto };
       serviceMock.createOffDay.mockResolvedValue(expected);
 
-      const result = await controller.createOffDay(dto);
+      const result = await controller.createOffDay(user, dto);
 
       expect(serviceMock.createOffDay).toHaveBeenCalledWith(dto);
       expect(result).toBe(expected);
@@ -189,7 +193,10 @@ describe('SchedulesController', () => {
       const expected = [{ id: 'booking-1' }];
       serviceMock.previewOffDay.mockResolvedValue(expected);
 
-      const result = await controller.previewOffDay(docId, date);
+      const result = await controller.previewOffDay(user, {
+        doctorId: docId,
+        date,
+      });
 
       expect(serviceMock.previewOffDay).toHaveBeenCalledWith(docId, date);
       expect(result).toBe(expected);
@@ -210,7 +217,7 @@ describe('SchedulesController', () => {
 
   describe('approveOffDay', () => {
     it('should call approveOffDay with id and user id', async () => {
-      const mockUser = { id: 'admin-123' } as User;
+      const mockUser = staffUser('OWNER', { id: 'admin-123' });
       const expected = { id: 'od-123', status: 'APPROVED' };
       serviceMock.approveOffDay.mockResolvedValue(expected);
 
@@ -226,7 +233,7 @@ describe('SchedulesController', () => {
 
   describe('rejectOffDay', () => {
     it('should call rejectOffDay with id and user id', async () => {
-      const mockUser = { id: 'admin-123' } as User;
+      const mockUser = staffUser('OWNER', { id: 'admin-123' });
       const expected = { id: 'od-123', status: 'REJECTED' };
       serviceMock.rejectOffDay.mockResolvedValue(expected);
 
@@ -268,7 +275,7 @@ describe('SchedulesController', () => {
       const expected = { success: true };
       serviceMock.deleteOffDay.mockResolvedValue(expected);
 
-      const result = await controller.deleteOffDay(docId, date);
+      const result = await controller.deleteOffDay(user, docId, date);
 
       expect(serviceMock.deleteOffDay).toHaveBeenCalledWith(docId, date);
       expect(result).toBe(expected);
@@ -295,7 +302,7 @@ describe('SchedulesController', () => {
 
   describe('reserveSlot', () => {
     it('should call reserveSlot with params and user', async () => {
-      const mockUser = { id: 'patient-user-id' } as User;
+      const mockUser = patientUser({ id: 'patient-user-id' });
       const body = {
         doctorId: 'doc-123',
         date: '2026-07-20',
@@ -320,7 +327,7 @@ describe('SchedulesController', () => {
 
   describe('releaseSlot', () => {
     it('should call releaseSlot with params and user', async () => {
-      const mockUser = { id: 'patient-user-id' } as User;
+      const mockUser = patientUser({ id: 'patient-user-id' });
       const body = {
         doctorId: 'doc-123',
         date: '2026-07-20',
@@ -345,7 +352,7 @@ describe('SchedulesController', () => {
 
   describe('bulkUpdateWorkingHours', () => {
     it('should call bulkUpdateWorkingHours with DTO and current user', async () => {
-      const mockUser = { id: 'doc-123' } as User;
+      const mockUser = staffUser('DOCTOR', { id: 'doc-123' });
       const dto: BulkUpdateWorkingHoursDto = {
         doctorId: 'doc-123',
         items: [
@@ -362,11 +369,18 @@ describe('SchedulesController', () => {
 
       const result = await controller.bulkUpdateWorkingHours(dto, mockUser);
 
-      expect(serviceMock.bulkUpdateWorkingHours).toHaveBeenCalledWith(
-        dto,
-        mockUser,
-      );
+      expect(serviceMock.bulkUpdateWorkingHours).toHaveBeenCalledWith(dto);
       expect(result).toBe(expected);
+    });
+
+    it('refuses a doctor who changes the hours of a colleague', () => {
+      expect(() =>
+        controller.bulkUpdateWorkingHours(
+          { doctorId: 'doc-456', items: [] },
+          staffUser('DOCTOR', { id: 'doc-123' }),
+        ),
+      ).toThrow(ApiException);
+      expect(serviceMock.bulkUpdateWorkingHours).not.toHaveBeenCalled();
     });
   });
 });

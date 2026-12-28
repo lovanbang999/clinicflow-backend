@@ -5,7 +5,7 @@ import { ConfigService } from '@nestjs/config';
 import { NotificationsGateway } from './notifications.gateway';
 import { I_SYSTEM_REPOSITORY } from 'src/core/database/interfaces/system.repository.interface';
 import { I_USER_REPOSITORY } from 'src/core/database/interfaces/user.repository.interface';
-import { NotificationType, UserRole } from '@prisma/client';
+import { NotificationType, StaffRole } from '@prisma/client';
 
 describe('NotificationsService', () => {
   let service: NotificationsService;
@@ -94,7 +94,7 @@ describe('NotificationsService', () => {
   });
 
   describe('notifyRole', () => {
-    it('should notify all active users with the role and broadcast to role room', async () => {
+    it('should notify all active users with the role once each', async () => {
       userRepositoryMock.findActiveUserIdsByRole.mockResolvedValue([
         'user-1',
         'user-2',
@@ -103,17 +103,16 @@ describe('NotificationsService', () => {
       systemRepositoryMock.createNotification.mockResolvedValue(mockNotif);
 
       const result = await service.notifyRole({
-        role: UserRole.TECHNICIAN,
+        role: StaffRole.TECHNICIAN,
         title: 'Hello',
         content: 'World',
         type: NotificationType.SYSTEM,
       });
 
       expect(result?.length).toBe(2);
-      expect(gatewayMock.broadcastToRole).toHaveBeenCalledWith(
-        UserRole.TECHNICIAN,
-        expect.objectContaining({ title: 'Hello' }),
-      );
+      // A broadcast to the role as well would show everybody the alert twice
+      expect(gatewayMock.sendToUser).toHaveBeenCalledTimes(2);
+      expect(gatewayMock.broadcastToRole).not.toHaveBeenCalled();
     });
   });
 
@@ -272,14 +271,16 @@ describe('NotificationsService', () => {
     });
   });
 
-  describe('notifyAdmins & notifyReceptionists', () => {
-    it('should notify admins successfully and emit via gateway', async () => {
+  describe('notifyRole recipients', () => {
+    it('should notify the people with the role and emit via gateway', async () => {
       userRepositoryMock.findActiveUserIdsByRole.mockResolvedValue(['admin-1']);
       systemRepositoryMock.createNotification.mockResolvedValue({
         id: 'notif-1',
       });
 
-      await service.notifyAdmins({
+      await service.notifyRole({
+        role: StaffRole.OWNER,
+        type: NotificationType.SYSTEM,
         title: 'New Event',
         content: 'Something happened',
       });
@@ -290,34 +291,17 @@ describe('NotificationsService', () => {
       });
     });
 
-    it('should return early if no admins found', async () => {
+    it('should return early if nobody has the role', async () => {
       userRepositoryMock.findActiveUserIdsByRole.mockResolvedValue([]);
 
-      await service.notifyAdmins({
+      await service.notifyRole({
+        role: StaffRole.OWNER,
+        type: NotificationType.SYSTEM,
         title: 'New Event',
         content: 'Something happened',
       });
 
       expect(systemRepositoryMock.createNotification).not.toHaveBeenCalled();
-    });
-
-    it('should notify receptionists successfully and emit via gateway', async () => {
-      userRepositoryMock.findActiveUserIdsByRole.mockResolvedValue([
-        'receptionist-1',
-      ]);
-      systemRepositoryMock.createNotification.mockResolvedValue({
-        id: 'notif-1',
-      });
-
-      await service.notifyReceptionists({
-        title: 'New Ticket',
-        content: 'Please check',
-      });
-
-      expect(systemRepositoryMock.createNotification).toHaveBeenCalled();
-      expect(gatewayMock.sendToUser).toHaveBeenCalledWith('receptionist-1', {
-        id: 'notif-1',
-      });
     });
   });
 });

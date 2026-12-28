@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { BookingStatus, UserRole } from '@prisma/client';
+import { BookingStatus, StaffRole } from '@prisma/client';
 import {
   I_BOOKING_ANALYTICS_REPOSITORY,
   IBookingAnalyticsRepository,
@@ -28,6 +28,13 @@ import { DateRangeQueryDto } from './dto/date-range.query.dto';
 import { GetRevenueChartQueryDto } from './dto/get-revenue-chart.query.dto';
 import { rankServicesByRevenue } from 'src/modules/analytics/utils/ranking.util';
 import { sumBy } from 'src/common/utils/collection.util';
+import {
+  getClinicDateString,
+  getClinicTodayUtc,
+  listClinicDays,
+  startOfClinicDay,
+  startOfClinicMonth,
+} from 'src/common/utils/date.util';
 
 @Injectable()
 export class AdminAnalyticsService {
@@ -48,8 +55,8 @@ export class AdminAnalyticsService {
   async getAnalyticsOverview(query: DateRangeQueryDto) {
     const { from, to } = query;
     const now = new Date();
-    const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
-    const startOfLastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+    const startOfMonth = startOfClinicMonth(now);
+    const startOfLastMonth = startOfClinicMonth(now, -1);
 
     const filterGte = from ? new Date(from) : undefined;
     const filterLte = to ? new Date(to) : undefined;
@@ -68,7 +75,7 @@ export class AdminAnalyticsService {
     ] = await Promise.all([
       this.profileRepository.countPatientProfile({}),
       this.userRepository.count({
-        where: { role: UserRole.DOCTOR, isActive: true },
+        where: { roles: { has: StaffRole.DOCTOR }, isActive: true },
       }),
       this.bookingRepository.countBooking({}),
       this.profileRepository.countPatientProfile({
@@ -178,7 +185,7 @@ export class AdminAnalyticsService {
 
   async getTopDoctors(limit: number = 5, dateRange?: DateRangeQueryDto) {
     const now = new Date();
-    const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+    const startOfMonth = startOfClinicMonth(now);
 
     const filterGte = dateRange?.from ? new Date(dateRange.from) : startOfMonth;
     const filterLte = dateRange?.to ? new Date(dateRange.to) : undefined;
@@ -262,40 +269,21 @@ export class AdminAnalyticsService {
     let since: Date;
     let until: Date = now;
     let isDaily = false;
-    let points = 6;
 
     if (from) {
       since = new Date(from);
       if (to) until = new Date(to);
-      const diffDays = Math.ceil(
-        (until.getTime() - since.getTime()) / (1000 * 60 * 60 * 24),
-      );
-      isDaily = diffDays <= 60;
-      points = isDaily
-        ? diffDays + 1
-        : Math.ceil(diffDays / 30) + (until.getMonth() - since.getMonth());
+      isDaily = until.getTime() - since.getTime() <= 60 * 86_400_000;
     } else if (period === 'week') {
-      since = new Date(now);
-      since.setDate(now.getDate() - 6);
-      since.setHours(0, 0, 0, 0);
+      since = startOfClinicDay(now, -6);
       isDaily = true;
-      points = 7;
     } else if (period === 'month') {
-      since = new Date(now);
-      since.setDate(now.getDate() - 29);
-      since.setHours(0, 0, 0, 0);
+      since = startOfClinicDay(now, -29);
       isDaily = true;
-      points = 30;
     } else if (period === 'quarter') {
-      since = new Date(now.getFullYear(), now.getMonth() - 2, 1);
-      since.setHours(0, 0, 0, 0);
-      isDaily = false;
-      points = 3;
+      since = startOfClinicMonth(now, -2);
     } else {
-      since = new Date(now.getFullYear(), now.getMonth() - (months - 1), 1);
-      since.setHours(0, 0, 0, 0);
-      isDaily = false;
-      points = months;
+      since = startOfClinicMonth(now, -(months - 1));
     }
 
     const paidInvoices =
@@ -304,40 +292,18 @@ export class AdminAnalyticsService {
         lte: until,
       });
 
-    const revenueByPoint = new Map<string, number>();
-
-    if (isDaily) {
-      for (let i = 0; i < points; i++) {
-        const d = new Date(since);
-        d.setDate(since.getDate() + i);
-        if (d > until) break;
-        const key = d.toISOString().split('T')[0];
-        revenueByPoint.set(key, 0);
-      }
-    } else {
-      for (let i = 0; i < points; i++) {
-        const d = new Date(since.getFullYear(), since.getMonth() + i, 1);
-        if (d > until && i > 0) break;
-        const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-        revenueByPoint.set(key, 0);
-      }
-    }
+    // Days and months of the clinic: a payment at 06:00 is still today
+    const pointOf = (day: string) => (isDaily ? day : day.slice(0, 7));
+    const revenueByPoint = new Map<string, number>(
+      listClinicDays(since, until).map((day) => [pointOf(day), 0]),
+    );
 
     for (const inv of paidInvoices) {
-      let key: string;
       if (!inv.paidAt) continue;
-
-      if (isDaily) {
-        key = inv.paidAt.toISOString().split('T')[0];
-      } else {
-        key = `${inv.paidAt.getFullYear()}-${String(inv.paidAt.getMonth() + 1).padStart(2, '0')}`;
-      }
-
-      if (revenueByPoint.has(key)) {
-        revenueByPoint.set(
-          key,
-          revenueByPoint.get(key)! + Number(inv.totalAmount),
-        );
+      const key = pointOf(getClinicDateString(inv.paidAt));
+      const revenue = revenueByPoint.get(key);
+      if (revenue !== undefined) {
+        revenueByPoint.set(key, revenue + Number(inv.totalAmount));
       }
     }
 
@@ -371,7 +337,7 @@ export class AdminAnalyticsService {
           where: {
             ...where,
             status: { in: [BookingStatus.PENDING, BookingStatus.CONFIRMED] },
-            bookingDate: { gte: now },
+            bookingDate: { gte: getClinicTodayUtc(now) },
           },
         }),
         this.bookingRepository.countBooking({
@@ -401,7 +367,7 @@ export class AdminAnalyticsService {
 
   async getTopServices(limit: number = 5, query?: DateRangeQueryDto) {
     const now = new Date();
-    const startOfThisMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+    const startOfThisMonth = startOfClinicMonth(now);
 
     const filterGte = query?.from ? new Date(query.from) : startOfThisMonth;
     const filterLte = query?.to ? new Date(query.to) : undefined;

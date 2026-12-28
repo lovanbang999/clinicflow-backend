@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
+import { AccountType } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import type { StringValue } from 'ms';
 import {
@@ -11,7 +12,12 @@ import {
 export interface TokenPair {
   accessToken: string;
   refreshToken: string;
+  /** Empty for staff: on a shared computer the session ends with the browser. */
+  cookieExpiresAt?: Date;
 }
+
+/** Short, because a stolen access token cannot be revoked. */
+export const DEFAULT_ACCESS_TOKEN_LIFETIME = '15m';
 
 interface JwtPayload {
   sub: string;
@@ -44,15 +50,20 @@ export class TokenService {
   /**
    * Generate access and refresh tokens
    */
-  async generateTokenPair(userId: string, email: string): Promise<TokenPair> {
-    const payload: JwtPayload = { sub: userId, email };
+  async generateTokenPair(user: {
+    id: string;
+    email: string;
+    accountType: AccountType;
+  }): Promise<TokenPair> {
+    const isStaff = user.accountType === AccountType.STAFF;
+    const payload: JwtPayload = { sub: user.id, email: user.email };
 
     // Generate access token
     const accessToken = this.jwtService.sign(payload, {
       secret: this.configService.getOrThrow<string>('JWT_SECRET'),
       expiresIn: this.configService.get<string>(
         'JWT_EXPIRES_IN',
-        '7d',
+        DEFAULT_ACCESS_TOKEN_LIFETIME,
       ) as StringValue,
     });
 
@@ -61,8 +72,8 @@ export class TokenService {
     const refreshToken = this.jwtService.sign(refreshPayload, {
       secret: this.configService.getOrThrow<string>('JWT_REFRESH_SECRET'),
       expiresIn: this.configService.get<string>(
-        'JWT_REFRESH_EXPIRES_IN',
-        '30d',
+        isStaff ? 'JWT_STAFF_REFRESH_EXPIRES_IN' : 'JWT_REFRESH_EXPIRES_IN',
+        isStaff ? '12h' : '30d',
       ) as StringValue,
     });
 
@@ -70,11 +81,15 @@ export class TokenService {
 
     // Store refresh token in database
     await this.tokenRepository.create({
-      userId,
+      userId: user.id,
       token: refreshToken,
       expiresAt,
     });
 
-    return { accessToken, refreshToken };
+    return {
+      accessToken,
+      refreshToken,
+      cookieExpiresAt: isStaff ? undefined : expiresAt,
+    };
   }
 }

@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma, User, UserRole } from '@prisma/client';
+import { AccountType, Prisma, StaffRole, User } from '@prisma/client';
 import {
   IUserRepository,
   UserPaginationResult,
@@ -15,9 +15,38 @@ const USER_SORT_FIELDS = new Set([
   'updatedAt',
   'fullName',
   'email',
-  'role',
+  'username',
   'isActive',
 ]);
+
+const MAX_LOGIN_ATTEMPTS = 5;
+const LOCK_MINUTES = 15;
+
+class NoOwnerLeft extends Error {}
+
+function lastOwnerResult(error: unknown): 'LAST_OWNER' {
+  if (error instanceof NoOwnerLeft) return 'LAST_OWNER';
+  throw error;
+}
+
+/** Two owners who demote each other at the same time have to take turns. */
+async function lockOwners(tx: Prisma.TransactionClient): Promise<void> {
+  await tx.$queryRaw`
+    SELECT id FROM users WHERE roles @> ARRAY['OWNER']::"StaffRole"[]
+    ORDER BY id FOR UPDATE`;
+}
+
+async function hasActiveOwner(tx: Prisma.TransactionClient): Promise<boolean> {
+  const owner = await tx.user.findFirst({
+    where: {
+      roles: { has: StaffRole.OWNER },
+      isActive: true,
+      deletedAt: null,
+    },
+    select: { id: true },
+  });
+  return owner !== null;
+}
 
 @Injectable()
 export class PrismaUserRepository implements IUserRepository {
@@ -49,7 +78,7 @@ export class PrismaUserRepository implements IUserRepository {
     return this.prisma.user.findFirst({
       where: {
         OR,
-        role: UserRole.PATIENT,
+        accountType: AccountType.PATIENT,
         deletedAt: null,
       },
       include: {
@@ -60,7 +89,7 @@ export class PrismaUserRepository implements IUserRepository {
 
   async findByPhone(phone: string): Promise<UserWithProfile | null> {
     return this.prisma.user.findFirst({
-      where: { phone, role: UserRole.PATIENT, deletedAt: null },
+      where: { phone, accountType: AccountType.PATIENT, deletedAt: null },
       include: {
         patientProfile: true,
       },
@@ -83,11 +112,14 @@ export class PrismaUserRepository implements IUserRepository {
       select: {
         id: true,
         email: true,
+        username: true,
         fullName: true,
         phone: true,
-        role: true,
+        accountType: true,
+        roles: true,
         avatar: true,
         isActive: true,
+        isPasswordTemp: true,
         createdAt: true,
         updatedAt: true,
         patientProfile: {
@@ -112,15 +144,12 @@ export class PrismaUserRepository implements IUserRepository {
     } = filters;
 
     // Build where clause
-    const where: Prisma.UserWhereInput = { deletedAt: null };
+    const where: Prisma.UserWhereInput = {
+      accountType: AccountType.STAFF,
+      deletedAt: null,
+    };
 
-    if (role) {
-      where.role = role;
-    } else {
-      where.role = {
-        in: [UserRole.ADMIN, UserRole.RECEPTIONIST, UserRole.TECHNICIAN],
-      };
-    }
+    if (role) where.roles = { has: role };
 
     if (typeof isActive === 'boolean') {
       where.isActive = isActive;
@@ -143,14 +172,18 @@ export class PrismaUserRepository implements IUserRepository {
         select: {
           id: true,
           email: true,
+          username: true,
           fullName: true,
           phone: true,
           avatar: true,
           dateOfBirth: true,
           gender: true,
           address: true,
-          role: true,
+          roles: true,
+          licenseNumber: true,
+          licenseIssuedAt: true,
           isActive: true,
+          isPasswordTemp: true,
           createdAt: true,
           updatedAt: true,
           doctorProfile: {
@@ -162,9 +195,6 @@ export class PrismaUserRepository implements IUserRepository {
               rating: true,
               reviewCount: true,
             },
-          },
-          patientProfile: {
-            select: { id: true, patientCode: true },
           },
         },
         skip,
@@ -215,22 +245,116 @@ export class PrismaUserRepository implements IUserRepository {
     }) as unknown as Promise<UserWithProfile>;
   }
 
-  async createAdminUser(
+  async createStaff(
     data: Prisma.UserCreateInput,
-    doctorProfileData?: Prisma.DoctorProfileCreateWithoutUserInput,
+    roles: StaffRole[],
+    grantedBy: string,
+    doctorProfile?: Prisma.DoctorProfileCreateWithoutUserInput,
   ): Promise<User> {
-    const userData: Prisma.UserCreateInput = { ...data };
-
-    if (data.role === UserRole.DOCTOR && doctorProfileData) {
-      userData.doctorProfile = { create: doctorProfileData };
-    }
-
     return this.prisma.user.create({
-      data: userData,
-      include: {
-        doctorProfile: true,
+      data: {
+        ...data,
+        accountType: AccountType.STAFF,
+        staffRoles: {
+          create: roles.map((role) => ({
+            role,
+            grantedByUser: { connect: { id: grantedBy } },
+          })),
+        },
+        ...(doctorProfile ? { doctorProfile: { create: doctorProfile } } : {}),
       },
+      include: { doctorProfile: true },
     });
+  }
+
+  async setStaffRoles(
+    userId: string,
+    roles: StaffRole[],
+    grantedBy: string,
+    data: Prisma.UserUpdateInput,
+  ): Promise<User | 'LAST_OWNER'> {
+    return this.prisma
+      .$transaction(async (tx) => {
+        await lockOwners(tx);
+        await tx.staffRoleAssignment.deleteMany({
+          where: { userId, role: { notIn: roles } },
+        });
+        // Roles the person already has keep their date and who granted them
+        await tx.staffRoleAssignment.createMany({
+          data: roles.map((role) => ({ userId, role, grantedBy })),
+          skipDuplicates: true,
+        });
+        const user = await tx.user.update({ where: { id: userId }, data });
+        if (!(await hasActiveOwner(tx))) throw new NoOwnerLeft();
+        return user;
+      })
+      .catch(lastOwnerResult);
+  }
+
+  async deactivateStaff(
+    id: string,
+    data: Prisma.UserUpdateInput,
+  ): Promise<User | 'LAST_OWNER'> {
+    return this.prisma
+      .$transaction(async (tx) => {
+        await lockOwners(tx);
+        const user = await tx.user.update({ where: { id }, data });
+        if (!(await hasActiveOwner(tx))) throw new NoOwnerLeft();
+        return user;
+      })
+      .catch(lastOwnerResult);
+  }
+
+  async findForLogin(
+    accountType: AccountType,
+    name: string,
+  ): Promise<UserWithProfile | null> {
+    return this.prisma.user.findFirst({
+      where: {
+        accountType,
+        deletedAt: null,
+        OR:
+          accountType === AccountType.STAFF
+            ? [{ username: name }, { email: name }]
+            : [{ email: name }],
+      },
+      include: { patientProfile: true },
+      omit: { password: false },
+    }) as Promise<UserWithProfile | null>;
+  }
+
+  async findPasswordHash(id: string): Promise<string | null> {
+    const user = await this.prisma.user.findUnique({
+      where: { id },
+      select: { password: true },
+    });
+    return user?.password ?? null;
+  }
+
+  async takeLoginAttempt(id: string): Promise<boolean> {
+    // One statement, so a burst of parallel guesses cannot pass the limit
+    const taken = await this.prisma.$executeRaw`
+      UPDATE users SET
+        "failedLoginCount" = CASE WHEN "lockedUntil" IS NULL
+          THEN "failedLoginCount" + 1 ELSE 1 END,
+        "lockedUntil" = CASE
+          WHEN "lockedUntil" IS NULL AND "failedLoginCount" + 1 >= ${MAX_LOGIN_ATTEMPTS}::int
+          THEN (now() AT TIME ZONE 'UTC') + make_interval(mins => ${LOCK_MINUTES}::int) END
+      WHERE id = ${id}
+        AND ("lockedUntil" IS NULL OR "lockedUntil" <= (now() AT TIME ZONE 'UTC'))`;
+    return taken === 1;
+  }
+
+  async clearLoginAttempts(id: string): Promise<void> {
+    await this.prisma.user.update({
+      where: { id },
+      data: { failedLoginCount: 0, lockedUntil: null },
+      select: { id: true },
+    });
+  }
+
+  async isUsernameTaken(username: string): Promise<boolean> {
+    return (await this.prisma.user.count({ where: { username } })) > 0;
   }
 
   async verifyEmailTransaction(
@@ -261,7 +385,12 @@ export class PrismaUserRepository implements IUserRepository {
       }),
       this.prisma.user.update({
         where: { id: userId },
-        data: { password: newHashedPassword },
+        data: {
+          password: newHashedPassword,
+          isPasswordTemp: false,
+          failedLoginCount: 0,
+          lockedUntil: null,
+        },
       }),
     ]);
   }
@@ -277,13 +406,6 @@ export class PrismaUserRepository implements IUserRepository {
     });
   }
 
-  async softDelete(id: string): Promise<User> {
-    return this.prisma.user.update({
-      where: { id },
-      data: { deletedAt: new Date(), isActive: false },
-    });
-  }
-
   async getUserStatistics(): Promise<{
     totalUsers: number;
     activeUsers: number;
@@ -291,34 +413,22 @@ export class PrismaUserRepository implements IUserRepository {
     usersByRole: Record<string, number>;
     doctorProfileCount: number;
   }> {
-    const staffRoles = [
-      UserRole.ADMIN,
-      UserRole.RECEPTIONIST,
-      UserRole.TECHNICIAN,
-    ];
-
+    const staff = { accountType: AccountType.STAFF, deletedAt: null };
     const [totalUsers, activeUsers, usersByRole, doctorProfileCount] =
       await Promise.all([
-        this.prisma.user.count({
-          where: { deletedAt: null, role: { in: staffRoles } },
-        }),
-        this.prisma.user.count({
-          where: { isActive: true, deletedAt: null, role: { in: staffRoles } },
-        }),
-        this.prisma.user.groupBy({
+        this.prisma.user.count({ where: staff }),
+        this.prisma.user.count({ where: { ...staff, isActive: true } }),
+        // Somebody with two roles counts in both
+        this.prisma.staffRoleAssignment.groupBy({
           by: ['role'],
-          where: { deletedAt: null, role: { in: staffRoles } },
+          where: { user: staff },
           _count: true,
         }),
         this.prisma.doctorProfile.count(),
       ]);
 
-    const roleStats = usersByRole.reduce(
-      (acc, item) => {
-        acc[item.role] = item._count;
-        return acc;
-      },
-      {} as Record<string, number>,
+    const roleStats = Object.fromEntries(
+      usersByRole.map(({ role, _count }) => [role, _count]),
     );
 
     return {
@@ -330,10 +440,10 @@ export class PrismaUserRepository implements IUserRepository {
     };
   }
 
-  async findActiveUserIdsByRole(role: UserRole): Promise<string[]> {
+  async findActiveUserIdsByRole(role: StaffRole): Promise<string[]> {
     const users = await this.prisma.user.findMany({
       where: {
-        role,
+        roles: { has: role },
         isActive: true,
         deletedAt: null,
       },
@@ -354,14 +464,10 @@ export class PrismaUserRepository implements IUserRepository {
     return this.prisma.user.count(args);
   }
 
-  async countUsersByRoleAndDateRange(
-    role: string,
-    gte: Date,
-    lte?: Date,
-  ): Promise<number> {
+  async countNewPatients(gte: Date, lte?: Date): Promise<number> {
     return this.prisma.user.count({
       where: {
-        role: role as UserRole,
+        accountType: AccountType.PATIENT,
         createdAt: {
           gte,
           ...(lte ? { lte } : {}),

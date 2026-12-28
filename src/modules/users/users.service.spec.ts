@@ -1,7 +1,6 @@
+import { I_TOKEN_REPOSITORY } from 'src/core/database/interfaces/token.repository.interface';
 import { Logger } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
-import { UserRole } from '@prisma/client';
-import { ApiException } from 'src/common/exceptions/api.exception';
 import { I_BOOKING_ANALYTICS_REPOSITORY } from 'src/core/database/interfaces/booking-analytics.repository.interface';
 import { I_PROFILE_REPOSITORY } from 'src/core/database/interfaces/profile.repository.interface';
 import { I_STAFF_REPOSITORY } from 'src/core/database/interfaces/staff.repository.interface';
@@ -104,6 +103,10 @@ describe('UsersService', () => {
           useValue: mockUserRepository,
         },
         {
+          provide: I_TOKEN_REPOSITORY,
+          useValue: { revokeAllForUser: jest.fn() },
+        },
+        {
           provide: I_STAFF_REPOSITORY,
           useValue: mockUserRepository,
         },
@@ -132,75 +135,6 @@ describe('UsersService', () => {
 
     service = module.get<UsersService>(UsersService);
     patientsService = module.get(PatientsService);
-  });
-
-  describe('create', () => {
-    const createDto = {
-      email: 'admin@test.com',
-      password: 'password123',
-      fullName: 'Admin User',
-      phone: '0987654321',
-      role: UserRole.ADMIN,
-    };
-
-    it('should throw ConflictException if email exists', async () => {
-      mockUserRepository.findByEmail.mockResolvedValue({ id: 'u-1' });
-
-      await expect(service.create(createDto)).rejects.toThrow(ApiException);
-      expect(mockUserRepository.createAdminUser).not.toHaveBeenCalled();
-    });
-
-    it('should throw ConflictException if phone exists', async () => {
-      mockUserRepository.findByEmail.mockResolvedValue(null);
-      mockUserRepository.findByPhone.mockResolvedValue({ id: 'u-2' });
-
-      await expect(service.create(createDto)).rejects.toThrow(ApiException);
-    });
-
-    it('should hash password and create admin user successfully', async () => {
-      mockUserRepository.findByEmail.mockResolvedValue(null);
-      mockUserRepository.findByPhone.mockResolvedValue(null);
-      mockUserRepository.createAdminUser.mockResolvedValue({
-        id: 'new-u-id',
-        role: UserRole.ADMIN,
-      });
-
-      const result = await service.create(createDto);
-
-      expect(result).toMatchObject({ id: 'new-u-id' });
-      expect(mockUserRepository.createAdminUser).toHaveBeenCalledWith(
-        expect.objectContaining({
-          email: 'admin@test.com',
-          role: UserRole.ADMIN,
-        }),
-        undefined,
-      );
-    });
-
-    it('should create doctor profile when role is DOCTOR', async () => {
-      mockUserRepository.findByEmail.mockResolvedValue(null);
-      mockUserRepository.createAdminUser.mockResolvedValue({
-        id: 'doc-1',
-        role: UserRole.DOCTOR,
-      });
-
-      const docDto = {
-        ...createDto,
-        role: UserRole.DOCTOR,
-        specialties: ['Cardiology'],
-        consultationFee: 200000,
-      };
-
-      await service.create(docDto);
-
-      expect(mockUserRepository.createAdminUser).toHaveBeenCalledWith(
-        expect.any(Object) as unknown,
-        expect.objectContaining({
-          specialties: ['Cardiology'],
-          consultationFee: 200000,
-        }),
-      );
-    });
   });
 
   describe('registerPatient', () => {

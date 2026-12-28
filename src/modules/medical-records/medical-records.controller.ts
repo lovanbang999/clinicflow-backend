@@ -3,11 +3,12 @@ import {
   Controller,
   Delete,
   Get,
+  HttpCode,
+  HttpStatus,
   Param,
   Patch,
   Post,
   Query,
-  UseGuards,
 } from '@nestjs/common';
 import {
   ApiBearerAuth,
@@ -16,12 +17,8 @@ import {
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
-import { UserRole, User } from '@prisma/client';
 
 import { CurrentUser } from 'src/common/decorators/current-user.decorator';
-import { Roles } from 'src/common/decorators/roles.decorator';
-import { JwtAuthGuard } from 'src/core/guards/jwt-auth.guard';
-import { RolesGuard } from 'src/core/guards/roles.guard';
 import { CreateMedicalRecordDto } from './dto/create-medical-record.dto';
 import { CreatePrescriptionDto } from './dto/create-prescription.dto';
 import { OrderServicesDto } from './dto/order-services.dto';
@@ -31,17 +28,17 @@ import { CompleteSpecialistExamDto } from './dto/complete-specialist-exam.dto';
 import { MedicalRecordsService } from './medical-records.service';
 import { ResponseMessage } from 'src/common/decorators/response-message.decorator';
 import { MessageCodes } from 'src/common/constants/message-codes.const';
+import { RequirePermission } from 'src/common/permissions/require-permission.decorator';
 
 @ApiTags('Medical Records')
 @ApiBearerAuth('access-token')
-@UseGuards(JwtAuthGuard, RolesGuard)
 @Controller('medical-records')
 export class MedicalRecordsController {
   constructor(private readonly medicalRecordsService: MedicalRecordsService) {}
 
   // LEGACY — kept for backward compatibility
   @Post()
-  @Roles(UserRole.DOCTOR)
+  @RequirePermission('emr.write')
   @ResponseMessage(
     MessageCodes.MEDICAL_RECORD_UPSERTED,
     'Medical record saved successfully',
@@ -50,14 +47,14 @@ export class MedicalRecordsController {
   @ApiResponse({ status: 200 })
   upsertMedicalRecord(
     @Body() dto: CreateMedicalRecordDto,
-    @CurrentUser() user: User,
+    @CurrentUser() user: Express.User,
   ) {
-    return this.medicalRecordsService.upsertMedicalRecord(dto, user.id, user);
+    return this.medicalRecordsService.upsertMedicalRecord(dto, user);
   }
 
   // Symptoms
   @Patch(':bookingId/symptoms')
-  @Roles(UserRole.DOCTOR)
+  @RequirePermission('emr.write')
   @ResponseMessage(
     MessageCodes.MEDICAL_RECORD_SYMPTOMS_SAVED,
     'Symptoms and clinical findings saved successfully',
@@ -66,19 +63,14 @@ export class MedicalRecordsController {
   saveSymptoms(
     @Param('bookingId') bookingId: string,
     @Body() dto: SaveSymptomsDto,
-    @CurrentUser() user: User,
+    @CurrentUser() user: Express.User,
   ) {
-    return this.medicalRecordsService.saveSymptoms(
-      bookingId,
-      dto,
-      user.id,
-      user,
-    );
+    return this.medicalRecordsService.saveSymptoms(bookingId, dto, user);
   }
 
   // Service Orders
   @Post(':bookingId/service-orders')
-  @Roles(UserRole.DOCTOR)
+  @RequirePermission('order.create')
   @ResponseMessage(
     MessageCodes.MEDICAL_RECORD_SERVICES_ORDERED,
     'Services ordered successfully',
@@ -87,18 +79,13 @@ export class MedicalRecordsController {
   orderServices(
     @Param('bookingId') bookingId: string,
     @Body() dto: OrderServicesDto,
-    @CurrentUser() user: User,
+    @CurrentUser() user: Express.User,
   ) {
-    return this.medicalRecordsService.orderServices(
-      bookingId,
-      dto,
-      user.id,
-      user,
-    );
+    return this.medicalRecordsService.orderServices(bookingId, dto, user);
   }
 
   @Delete(':bookingId/service-orders/:orderId')
-  @Roles(UserRole.DOCTOR)
+  @RequirePermission('order.create')
   @ResponseMessage(
     MessageCodes.MEDICAL_RECORD_SERVICE_ORDER_REMOVED,
     'Service order removed successfully',
@@ -107,19 +94,18 @@ export class MedicalRecordsController {
   removeServiceOrder(
     @Param('bookingId') bookingId: string,
     @Param('orderId') orderId: string,
-    @CurrentUser() user: User,
+    @CurrentUser() user: Express.User,
   ) {
     return this.medicalRecordsService.removeServiceOrder(
       bookingId,
       orderId,
-      user.id,
       user,
     );
   }
 
   // Results + Diagnosis
   @Get(':bookingId/results')
-  @Roles(UserRole.DOCTOR, UserRole.ADMIN)
+  @RequirePermission('emr.read')
   @ResponseMessage(
     MessageCodes.MEDICAL_RECORD_RESULTS_RETRIEVED,
     'Visit results retrieved successfully',
@@ -129,13 +115,13 @@ export class MedicalRecordsController {
   })
   getVisitResults(
     @Param('bookingId') bookingId: string,
-    @CurrentUser() user: User,
+    @CurrentUser() user: Express.User,
   ) {
     return this.medicalRecordsService.getVisitResults(bookingId, user);
   }
 
   @Patch(':bookingId/diagnose')
-  @Roles(UserRole.DOCTOR)
+  @RequirePermission('emr.sign')
   @ResponseMessage(
     MessageCodes.MEDICAL_RECORD_DIAGNOSIS_SAVED,
     'Diagnosis and treatment plan saved successfully',
@@ -144,19 +130,14 @@ export class MedicalRecordsController {
   saveDiagnosis(
     @Param('bookingId') bookingId: string,
     @Body() dto: SaveDiagnosisDto,
-    @CurrentUser() user: User,
+    @CurrentUser() user: Express.User,
   ) {
-    return this.medicalRecordsService.saveDiagnosis(
-      bookingId,
-      dto,
-      user.id,
-      user,
-    );
+    return this.medicalRecordsService.saveDiagnosis(bookingId, dto, user);
   }
 
   // Prescription
   @Post(':bookingId/prescriptions')
-  @Roles(UserRole.DOCTOR)
+  @RequirePermission('prescription.write')
   @ResponseMessage(
     MessageCodes.PRESCRIPTION_SAVED,
     'Prescription saved successfully',
@@ -167,19 +148,14 @@ export class MedicalRecordsController {
   savePrescription(
     @Param('bookingId') bookingId: string,
     @Body() dto: CreatePrescriptionDto,
-    @CurrentUser() user: User,
+    @CurrentUser() user: Express.User,
   ) {
-    return this.medicalRecordsService.savePrescription(
-      bookingId,
-      dto,
-      user.id,
-      user,
-    );
+    return this.medicalRecordsService.savePrescription(bookingId, dto, user);
   }
 
   // B8 — Fulfill Prescription (BN mua thuốc tại phòng khám)
   @Patch(':bookingId/prescriptions/fulfill')
-  @Roles(UserRole.RECEPTIONIST, UserRole.ADMIN)
+  @RequirePermission('prescription.dispense')
   @ResponseMessage(
     MessageCodes.PRESCRIPTION_FULFILLED,
     'Prescription marked as fulfilled successfully',
@@ -187,17 +163,50 @@ export class MedicalRecordsController {
   @ApiOperation({ summary: 'Mark prescription as fulfilled internally (B8)' })
   fulfillPrescription(
     @Param('bookingId') bookingId: string,
+    @CurrentUser() user: Express.User,
     @Body('pharmacyInvoiceId') pharmacyInvoiceId?: string,
   ) {
     return this.medicalRecordsService.fulfillPrescription(
       bookingId,
+      user,
       pharmacyInvoiceId,
     );
   }
 
+  @Get(':bookingId/prescription')
+  @RequirePermission('prescription.read')
+  @ResponseMessage(
+    MessageCodes.PRESCRIPTION_RETRIEVED,
+    'Prescription retrieved successfully',
+  )
+  @ApiOperation({ summary: 'Prescription and allergies, for the pharmacy' })
+  getPrescription(
+    @Param('bookingId') bookingId: string,
+    @CurrentUser() user: Express.User,
+  ) {
+    return this.medicalRecordsService.getPrescription(bookingId, user);
+  }
+
+  @Post(':bookingId/print')
+  @RequirePermission(
+    'emr.read',
+    'prescription.read',
+    'result.read',
+    'care.self',
+  )
+  @HttpCode(HttpStatus.OK)
+  @ResponseMessage(MessageCodes.RECORD_PRINT_LOGGED, 'Print logged')
+  @ApiOperation({ summary: 'Log that a part of the record is being printed' })
+  logPrint(
+    @Param('bookingId') bookingId: string,
+    @CurrentUser() user: Express.User,
+  ) {
+    return this.medicalRecordsService.logPrint(bookingId, user);
+  }
+
   // ICD-10 Search
   @Get('icd10')
-  @Roles(UserRole.DOCTOR, UserRole.ADMIN)
+  @RequirePermission('emr.write')
   @ResponseMessage(
     MessageCodes.ICD10_SEARCH_SUCCESS,
     'ICD-10 search completed successfully',
@@ -209,7 +218,7 @@ export class MedicalRecordsController {
 
   // Medicine Search
   @Get('medicines')
-  @Roles(UserRole.DOCTOR, UserRole.ADMIN)
+  @RequirePermission('prescription.write', 'prescription.dispense')
   @ResponseMessage(
     MessageCodes.MEDICINE_SEARCH_SUCCESS,
     'Medicine search completed successfully',
@@ -221,7 +230,7 @@ export class MedicalRecordsController {
 
   // Patient History
   @Get('patient/:patientProfileId/history')
-  @Roles(UserRole.DOCTOR, UserRole.ADMIN)
+  @RequirePermission('emr.read')
   @ResponseMessage(
     MessageCodes.PATIENT_HISTORY_RETRIEVED,
     'Patient visit history retrieved successfully',
@@ -231,9 +240,9 @@ export class MedicalRecordsController {
   @ApiQuery({ name: 'limit', required: false, type: Number })
   getPatientHistory(
     @Param('patientProfileId') patientProfileId: string,
+    @CurrentUser() user: Express.User,
     @Query('page') page?: number,
     @Query('limit') limit?: number,
-    @CurrentUser() user?: User,
   ) {
     return this.medicalRecordsService.getPatientHistory(
       patientProfileId,
@@ -245,7 +254,7 @@ export class MedicalRecordsController {
 
   // Patient self-service visits
   @Get('patient/my-visits')
-  @Roles(UserRole.PATIENT)
+  @RequirePermission('care.self')
   @ResponseMessage(
     MessageCodes.PATIENT_HISTORY_RETRIEVED,
     'Your visit history retrieved successfully',
@@ -254,45 +263,44 @@ export class MedicalRecordsController {
   @ApiQuery({ name: 'page', required: false, type: Number })
   @ApiQuery({ name: 'limit', required: false, type: Number })
   getMyVisits(
-    @CurrentUser() user: User,
+    @CurrentUser() user: Express.User,
     @Query('page') page?: number,
     @Query('limit') limit?: number,
   ) {
     return this.medicalRecordsService.getMyVisits(
-      user.id,
+      user,
       page ? Number(page) : 1,
       limit ? Number(limit) : 10,
-      user,
     );
   }
 
   // Patient visit stats
   @Get('patient/my-stats')
-  @Roles(UserRole.PATIENT)
+  @RequirePermission('care.self')
   @ResponseMessage(
     MessageCodes.PATIENT_STATS_RETRIEVED,
     'Patient visit stats retrieved successfully',
   )
   @ApiOperation({ summary: 'Patient visit stats for their dashboard' })
-  getPatientStats(@CurrentUser() user: User) {
-    return this.medicalRecordsService.getPatientStats(user.id, user);
+  getPatientStats(@CurrentUser() user: Express.User) {
+    return this.medicalRecordsService.getPatientStats(user.id);
   }
 
   // Doctor stats
   @Get('doctor/stats')
-  @Roles(UserRole.DOCTOR)
+  @RequirePermission('report.own')
   @ResponseMessage(
     MessageCodes.DOCTOR_STATS_RETRIEVED,
     'Doctor stats retrieved successfully',
   )
   @ApiOperation({ summary: 'Doctor stats for their dashboard panel' })
-  getDoctorStats(@CurrentUser() user: User) {
+  getDoctorStats(@CurrentUser() user: Express.User) {
     return this.medicalRecordsService.getDoctorStats(user.id);
   }
 
   // B4' — Specialist Workflow
   @Patch('specialist-orders/:vsoId/start')
-  @Roles(UserRole.DOCTOR)
+  @RequirePermission('emr.write')
   @ResponseMessage(
     MessageCodes.SPECIALIST_EXAM_STARTED,
     'Specialist examination started successfully',
@@ -302,16 +310,13 @@ export class MedicalRecordsController {
   })
   startSpecialistExamination(
     @Param('vsoId') vsoId: string,
-    @CurrentUser() user: User,
+    @CurrentUser() user: Express.User,
   ) {
-    return this.medicalRecordsService.startSpecialistExamination(
-      vsoId,
-      user.id,
-    );
+    return this.medicalRecordsService.startSpecialistExamination(vsoId, user);
   }
 
   @Patch('specialist-orders/:vsoId/complete')
-  @Roles(UserRole.DOCTOR)
+  @RequirePermission('emr.write')
   @ResponseMessage(
     MessageCodes.SPECIALIST_EXAM_COMPLETED,
     'Specialist examination completed successfully',
@@ -322,11 +327,11 @@ export class MedicalRecordsController {
   completeSpecialistExamination(
     @Param('vsoId') vsoId: string,
     @Body() dto: CompleteSpecialistExamDto,
-    @CurrentUser() user: User,
+    @CurrentUser() user: Express.User,
   ) {
     return this.medicalRecordsService.completeSpecialistExamination(
       vsoId,
-      user.id,
+      user,
       dto,
     );
   }

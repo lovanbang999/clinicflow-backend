@@ -36,6 +36,7 @@ describe('BillingService', () => {
   let notificationsServiceMock: Record<string, jest.Mock>;
   let labOrdersGatewayMock: {
     broadcastNewLabOrder: jest.Mock;
+    broadcastBillingRefresh: jest.Mock;
     server: {
       emit: jest.Mock;
     };
@@ -100,11 +101,12 @@ describe('BillingService', () => {
 
     notificationsServiceMock = {
       sendInvoiceEmail: jest.fn().mockResolvedValue(undefined),
-      notifyAdmins: jest.fn().mockResolvedValue(undefined),
+      notifyRole: jest.fn().mockResolvedValue(undefined),
     };
 
     labOrdersGatewayMock = {
       broadcastNewLabOrder: jest.fn(),
+      broadcastBillingRefresh: jest.fn(),
       server: {
         emit: jest.fn(),
       },
@@ -230,13 +232,16 @@ describe('BillingService', () => {
       financeRepositoryMock.createInvoiceTransaction.mockResolvedValue(
         mockCreatedInvoice,
       );
+      // The screen shows the items at once, so they must be in the answer
+      const mockDetail = { ...mockCreatedInvoice, items: [], payments: [] };
+      financeRepositoryMock.findInvoiceDetailById.mockResolvedValue(mockDetail);
 
       const result = await service.createInvoice({
         bookingId: 'booking-1',
         invoiceType: InvoiceType.CONSULTATION,
       });
 
-      expect(result).toEqual(mockCreatedInvoice);
+      expect(result).toEqual(mockDetail);
       expect(financeRepositoryMock.createInvoiceTransaction).toHaveBeenCalled();
     });
   });
@@ -308,9 +313,8 @@ describe('BillingService', () => {
       expect(
         financeRepositoryMock.syncLabInvoiceTransaction,
       ).toHaveBeenCalled();
-      expect(labOrdersGatewayMock.server.emit).toHaveBeenCalledWith(
-        'billing_list_refresh',
-        { bookingId: 'booking-1' },
+      expect(labOrdersGatewayMock.broadcastBillingRefresh).toHaveBeenCalledWith(
+        'booking-1',
       );
     });
   });
@@ -523,7 +527,7 @@ describe('BillingService', () => {
 
       expect(result).toEqual(mockUpdated);
       expect(notificationsServiceMock.sendInvoiceEmail).toHaveBeenCalled();
-      expect(notificationsServiceMock.notifyAdmins).toHaveBeenCalled();
+      expect(notificationsServiceMock.notifyRole).toHaveBeenCalled();
     });
   });
 
@@ -597,6 +601,42 @@ describe('BillingService', () => {
       expect(result.length).toBe(1);
       expect(result[0].currentStepCode).toBe('B8');
     });
+
+    it('counts an ordered test without an invoice as still to pay', async () => {
+      bookingRepositoryMock.findWorkspaceQueueBookings.mockResolvedValue([
+        {
+          id: 'booking-1',
+          status: BookingStatus.IN_PROGRESS,
+          patientProfile: { fullName: 'Name' },
+          medicalRecord: {
+            visitStep: VisitStep.SERVICES_ORDERED,
+            visitServiceOrders: [{ service: { price: 50000 } }],
+          },
+          labOrders: [{ service: { price: 150000 } }],
+          invoices: [
+            {
+              totalAmount: 300000,
+              status: InvoiceStatus.PAID,
+              invoiceType: InvoiceType.CONSULTATION,
+            },
+            {
+              totalAmount: 90000,
+              status: InvoiceStatus.CANCELLED,
+              invoiceType: InvoiceType.SERVICE,
+            },
+          ],
+        },
+      ]);
+
+      const [item] = await billingWorkspaceService.getWorkspaceQueue({});
+
+      expect(item).toMatchObject({
+        totalAmount: 500000,
+        paidAmount: 300000,
+        pendingAmount: 200000,
+        unbilledOrderCount: 2,
+      });
+    });
   });
 
   describe('getWorkspaceKpis', () => {
@@ -609,6 +649,10 @@ describe('BillingService', () => {
         [
           { invoices: [{ status: InvoiceStatus.PAID }] },
           { invoices: [{ status: InvoiceStatus.DRAFT }] },
+          {
+            invoices: [{ status: InvoiceStatus.PAID }],
+            labOrders: [{ service: { price: 150000 } }],
+          },
         ],
       );
 
@@ -616,7 +660,7 @@ describe('BillingService', () => {
 
       expect(result.totalRevenue).toBe(200000);
       expect(result.totalInvoicesValue).toBe(250000);
-      expect(result.awaitingPaymentCount).toBe(1);
+      expect(result.awaitingPaymentCount).toBe(2);
       expect(result.completedPaymentCount).toBe(1);
     });
   });

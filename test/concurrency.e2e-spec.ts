@@ -81,8 +81,8 @@ describe('Concurrency (e2e)', () => {
       ),
     );
     const login = await request(app.getHttpServer())
-      .post('/auth/login')
-      .send({ email: 'letan.huong@clinic.com', password: 'receptionist123' })
+      .post('/auth/staff/login')
+      .send({ username: 'letan.huong', password: 'receptionist123' })
       .expect(200);
     const { accessToken } = (login.body as { data: { accessToken: string } })
       .data;

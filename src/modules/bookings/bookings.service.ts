@@ -1,10 +1,5 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import {
-  BookingStatus,
-  NotificationType,
-  User,
-  UserRole,
-} from '@prisma/client';
+import { AccountType, BookingStatus, NotificationType } from '@prisma/client';
 import { MessageCodes } from 'src/common/constants/message-codes.const';
 import { ApiException } from 'src/common/exceptions/api.exception';
 import { QueueGateway } from 'src/modules/queue/queue.gateway';
@@ -35,10 +30,26 @@ import {
   I_VISIT_SERVICE_ORDER_REPOSITORY,
   IVisitServiceOrderRepository,
 } from 'src/core/database/interfaces/visit-service-order.repository.interface';
+import { BookingDetail } from 'src/core/database/types/prisma-payload.types';
+import { redact } from 'src/common/permissions/data-classes';
 import { RedisService } from 'src/core/redis/redis.service';
 import { BillingService } from 'src/modules/billing/billing.service';
+import {
+  hasPermission,
+  permissionsBesidesDoctor,
+} from 'src/common/permissions/permissions';
+import type { AuthUser } from 'src/common/types/express';
+import { PatientAccessService } from 'src/modules/access/patient-access.service';
+import { AuditService } from 'src/modules/access/audit.service';
 import { NotificationsService } from 'src/modules/notifications/notifications.service';
 import { invalidateDoctorSlotsCache } from 'src/modules/schedules/utils/slots-cache.util';
+import { startOfClinicDay } from 'src/common/utils/date.util';
+
+const EXAMINATION_STATUSES: BookingStatus[] = [
+  BookingStatus.IN_PROGRESS,
+  BookingStatus.AWAITING_RESULTS,
+  BookingStatus.COMPLETED,
+];
 
 @Injectable()
 export class BookingsService {
@@ -62,6 +73,8 @@ export class BookingsService {
     private readonly visitServiceOrderRepository: IVisitServiceOrderRepository,
     private readonly notificationsService: NotificationsService,
     private readonly redisService: RedisService,
+    private readonly patientAccess: PatientAccessService,
+    private readonly auditService: AuditService,
   ) {}
 
   /**
@@ -140,8 +153,8 @@ export class BookingsService {
       );
     }
 
-    // 5. Notify receptionists
-    await this.bookingNotification.notifyReceptionistsOfPayment(
+    // 5. Notify the cashiers
+    await this.bookingNotification.notifyCashiersOfPayment(
       booking,
       service.name,
     );
@@ -149,75 +162,101 @@ export class BookingsService {
     return updated;
   }
 
-  async findAll(filterDto: FilterBookingDto) {
-    const { page = 1, limit = 10 } = filterDto;
+  async findAll(filterDto: FilterBookingDto, user: AuthUser) {
+    // A doctor without another role that handles appointments sees only their own
+    const filter = permissionsBesidesDoctor(user).includes('appointment.read')
+      ? filterDto
+      : { ...filterDto, doctorId: user.id };
+    const { page = 1, limit = 10 } = filter;
     const [bookings, total] =
-      await this.bookingRepository.findBookingsPaginated(filterDto);
+      await this.bookingRepository.findBookingsPaginated(filter);
 
     return {
-      bookings,
+      bookings: this.patientAccess.redactOthers(user, bookings),
       pagination: buildPagination(total, page, limit),
     };
   }
 
-  /**
-   * Find one booking by ID with ownership validation
-   */
-  async findOne(id: string, currentUser?: Express.User) {
-    const booking = await this.bookingRepository.findBookingById(id);
+  /** One booking, with what this person may see of the visit. */
+  async findOne(id: string, user: AuthUser) {
+    const booking = await this.getBooking(id);
+    const entry = {
+      action: 'RECORD_VIEW',
+      entityType: 'Booking',
+      entityId: id,
+    } as const;
+    const permissions = await this.patientAccess.check(
+      user,
+      booking.patientProfileId,
+      ['appointment.read', 'care.self'],
+      entry,
+    );
+    if (
+      booking.medicalRecord &&
+      hasPermission({ permissions }, 'emr.read', 'vitals.read', 'care.self')
+    ) {
+      await this.auditService.record(user, {
+        ...entry,
+        patientProfileId: booking.patientProfileId,
+      });
+    }
+    return redact(booking, permissions);
+  }
 
+  private async getBooking(id: string) {
+    const booking = await this.bookingRepository.findBookingById(id);
     if (!booking) {
       throw new ApiException(
         MessageCodes.BOOKING_NOT_FOUND,
         'Booking not found',
         404,
-        'Booking retrieval failed',
       );
     }
-
-    // Ownership & Permission Validation
-    if (currentUser) {
-      const isPatient = currentUser.role === UserRole.PATIENT;
-      const isDoctor = currentUser.role === UserRole.DOCTOR;
-      const isStaff =
-        currentUser.role === UserRole.ADMIN ||
-        currentUser.role === UserRole.RECEPTIONIST;
-
-      if (isPatient) {
-        // Patient can only see their own bookings
-        if (booking.patientProfile.userId !== currentUser.id) {
-          throw new ApiException(
-            MessageCodes.UNAUTHORIZED,
-            'You are not authorized to view this booking',
-            403,
-          );
-        }
-      } else if (isDoctor) {
-        // Doctor can only see their assigned bookings
-        const isAssignedDoctor = booking.doctorId === currentUser.id;
-
-        // If not the main doctor, check if they are assigned to any PAID clinical service order for this booking
-        let isSpecialistDoctor = false;
-        if (!isAssignedDoctor) {
-          isSpecialistDoctor =
-            await this.visitServiceOrderRepository.hasAccessToVisitServiceOrder(
-              booking.id,
-              currentUser.id,
-            );
-        }
-
-        if (!isAssignedDoctor && !isSpecialistDoctor && !isStaff) {
-          throw new ApiException(
-            MessageCodes.UNAUTHORIZED,
-            'You are not authorized to view this booking',
-            403,
-          );
-        }
-      }
-      // Staff (Admin/Receptionist) always allowed
-    }
-
     return booking;
+  }
+
+  /**
+   * The front desk may change any booking and patients their own. A doctor may
+   * change only visits they hold, or where they perform an ordered service.
+   */
+  private async assertMayChange(
+    booking: BookingDetail,
+    user: AuthUser,
+  ): Promise<void> {
+    const allowed =
+      user.accountType === AccountType.PATIENT
+        ? booking.patientProfile.userId === user.id
+        : hasPermission(user, 'appointment.manage') ||
+          booking.doctorId === user.id ||
+          (await this.visitServiceOrderRepository.hasAccessToVisitServiceOrder(
+            booking.id,
+            user.id,
+          ));
+    if (!allowed) {
+      await this.patientAccess.refuse(user, booking.patientProfileId, {
+        action: 'RECORD_EDIT',
+        entityType: 'Booking',
+        entityId: booking.id,
+      });
+    }
+  }
+
+  /** Examining a patient, and writing about it, is not for the front desk. */
+  private assertMaySetStatus(
+    { status, doctorNotes }: UpdateBookingStatusDto,
+    user: AuthUser,
+  ): void {
+    if (
+      (doctorNotes && !hasPermission(user, 'emr.write')) ||
+      (EXAMINATION_STATUSES.includes(status) &&
+        !hasPermission(user, 'visit.examine'))
+    ) {
+      throw new ApiException(
+        MessageCodes.PERMISSION_DENIED,
+        'Only the doctor of the visit can do this',
+        403,
+      );
+    }
   }
 
   /**
@@ -231,15 +270,18 @@ export class BookingsService {
   ) {
     const { status, reason, doctorNotes } = updateStatusDto;
 
-    const booking = await this.findOne(id, currentUser);
-
-    if (!booking) {
-      throw new ApiException(
-        MessageCodes.BOOKING_NOT_FOUND,
-        'Booking not found',
-        404,
-        'Status update failed',
-      );
+    const booking = await this.getBooking(id);
+    if (currentUser) {
+      await this.assertMayChange(booking, currentUser);
+      this.assertMaySetStatus(updateStatusDto, currentUser);
+      if (doctorNotes) {
+        await this.auditService.record(currentUser, {
+          action: 'RECORD_EDIT',
+          entityType: 'Booking',
+          entityId: id,
+          patientProfileId: booking.patientProfileId,
+        });
+      }
     }
 
     this.validator.validateStatusTransition(booking.status, status);
@@ -321,7 +363,7 @@ export class BookingsService {
         });
     }
 
-    // Notify admins of status change
+    // Tell the front desk about the change
     const statusLabels: Record<string, string> = {
       CONFIRMED: 'đã xác nhận',
       CHECKED_IN: 'đã check-in',
@@ -329,7 +371,7 @@ export class BookingsService {
       CANCELLED: 'đã hủy',
     };
     if (statusLabels[status]) {
-      await this.bookingNotification.notifyAdminsOfBooking(
+      await this.bookingNotification.notifyFrontDeskOfBooking(
         updatedBooking,
         'UPDATED',
       );
@@ -352,7 +394,7 @@ export class BookingsService {
     id: string,
     userId: string,
     reason?: string,
-    currentUser?: User,
+    currentUser?: Express.User,
   ) {
     const booking = await this.updateStatus(
       id,
@@ -366,8 +408,7 @@ export class BookingsService {
 
     if (!booking) return null;
 
-    // Notify admins of cancellation
-    await this.bookingNotification.notifyAdminsOfBooking(
+    await this.bookingNotification.notifyFrontDeskOfBooking(
       booking,
       'CANCELLED',
       reason ? `Lý do: ${reason}` : undefined,
@@ -379,7 +420,7 @@ export class BookingsService {
   /**
    * Delete booking (soft delete — effectively cancel)
    */
-  async remove(id: string, userId: string, currentUser?: User) {
+  async remove(id: string, userId: string, currentUser?: Express.User) {
     const booking = await this.cancelBooking(
       id,
       userId,
@@ -398,16 +439,8 @@ export class BookingsService {
     userId: string,
     currentUser?: Express.User,
   ) {
-    const booking = await this.findOne(id, currentUser);
-
-    if (!booking) {
-      throw new ApiException(
-        MessageCodes.BOOKING_NOT_FOUND,
-        'Booking not found',
-        404,
-        'Start examination failed',
-      );
-    }
+    const booking = await this.getBooking(id);
+    if (currentUser) await this.assertMayChange(booking, currentUser);
 
     // Single Active Patient Rule: Check if doctor already has an active examination
     const activeExam = await this.bookingRepository.findActiveExamination(
@@ -516,9 +549,6 @@ export class BookingsService {
    * Get patient dashboard statistics
    */
   async getPatientDashboardStats(userId: string) {
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-
     // Find the PatientProfile belonging to this user
     const profile =
       await this.profileRepository.findPatientProfileByUserId(userId);
@@ -537,7 +567,7 @@ export class BookingsService {
 
     return this.bookingAnalyticsRepository.getPatientStatsAndNextBooking(
       profile.id,
-      today,
+      startOfClinicDay(),
     );
   }
 
@@ -551,7 +581,6 @@ export class BookingsService {
       search?: string;
       page?: number;
       limit?: number;
-      currentUser?: User;
     },
   ) {
     const { search, page = 1, limit = 10 } = options;
@@ -597,17 +626,13 @@ export class BookingsService {
   }
 
   async getReceptionistDashboardStats() {
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const tomorrow = new Date(today);
-    tomorrow.setDate(tomorrow.getDate() + 1);
-
     const result = await this.bookingAnalyticsRepository.getReceptionistStats(
-      today,
-      tomorrow,
+      startOfClinicDay(),
+      startOfClinicDay(new Date(), 1),
     );
 
     return {
+      total: { value: result.total, trend: 0, trendDir: 'neutral' },
       pending: { value: result.pending, trend: 0, trendDir: 'neutral' },
       confirmed: { value: result.confirmed, trend: 0, trendDir: 'neutral' },
       completed: { value: result.completed, trend: 0, trendDir: 'neutral' },

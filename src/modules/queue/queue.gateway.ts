@@ -15,6 +15,11 @@ import {
   AuthenticatedSocket,
   attachSocketAuthMiddleware,
 } from 'src/modules/auth/utils/socket-auth.util';
+import { redact } from 'src/common/permissions/data-classes';
+import {
+  hasPermission,
+  permissionsBesidesDoctor,
+} from 'src/common/permissions/permissions';
 import { getWebSocketCorsOptions } from 'src/config/cors.config';
 
 @WebSocketGateway({
@@ -45,9 +50,7 @@ export class QueueGateway
     const authSocket = client as AuthenticatedSocket;
     const user = authSocket.data?.user;
     if (user) {
-      this.logger.debug(
-        `Client connected: ${client.id}, User: ${user.email}, Role: ${user.role}`,
-      );
+      this.logger.debug(`Client connected: ${client.id}, User: ${user.id}`);
     } else {
       this.logger.warn(`Client connected without user data: ${client.id}`);
     }
@@ -92,31 +95,22 @@ export class QueueGateway
       return { event: 'error', data: 'Unauthorized' };
     }
 
-    // Role Validation
-    if (user.role === 'DOCTOR' && user.id !== doctorId) {
+    // A doctor without another role in the waiting room sees only their own queue
+    const mayJoin =
+      user.id === doctorId
+        ? hasPermission(user, 'queue.read')
+        : permissionsBesidesDoctor(user).includes('queue.read');
+    if (!mayJoin) {
       this.logger.warn(
-        `joinDoctorRoom failed: DOCTOR ${user.id} tried to join room for doctor ${doctorId}`,
+        `joinDoctorRoom failed: ${user.id} tried to join room for doctor ${doctorId}`,
       );
-      return {
-        event: 'error',
-        data: 'Forbidden: You can only join your own queue',
-      };
-    }
-
-    if (user.role === 'PATIENT') {
-      this.logger.warn(
-        `joinDoctorRoom failed: PATIENT ${user.id} tried to join room for doctor ${doctorId}`,
-      );
-      return {
-        event: 'error',
-        data: 'Forbidden: Patients cannot join doctor queue room',
-      };
+      return { event: 'error', data: 'Forbidden: not your queue' };
     }
 
     const roomName = `doctor_${doctorId}`;
     void client.join(roomName);
     this.logger.log(
-      `Client ${client.id} (User: ${user.email}, Role: ${user.role}) successfully joined room: ${roomName}`,
+      `Client ${client.id} (User: ${user.id}) successfully joined room: ${roomName}`,
     );
     return { event: 'roomJoined', data: roomName };
   }
@@ -146,7 +140,8 @@ export class QueueGateway
   }
 
   /**
-   * Server-side trigger to broadcast to interconnected clients sitting on `doctor_${doctorId}` room
+   * Tells everybody watching this doctor's queue. The front desk watches too,
+   * so whatever is not for everybody is left out; clients read it by API.
    */
   broadcastQueueUpdate(
     doctorId: string,
@@ -157,6 +152,10 @@ export class QueueGateway
     this.logger.log(
       `Broadcasting queueUpdated event to room: ${roomName} (type: ${type}, doctorId: ${doctorId})`,
     );
-    this.server.to(roomName).emit('queueUpdated', { type, doctorId, data });
+    this.server.to(roomName).emit('queueUpdated', {
+      type,
+      doctorId,
+      data: redact(data, []),
+    });
   }
 }

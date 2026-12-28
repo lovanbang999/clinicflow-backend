@@ -1,4 +1,5 @@
 import {
+  HttpStatus,
   Inject,
   Injectable,
   UnauthorizedException,
@@ -6,11 +7,18 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
-import { VerificationType } from '@prisma/client';
+import {
+  AccountType,
+  NotificationType,
+  StaffRole,
+  VerificationType,
+} from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import { randomInt } from 'crypto';
+import { permissionsFor } from 'src/common/permissions/permissions';
 import { MessageCodes } from 'src/common/constants/message-codes.const';
 import { ApiException } from 'src/common/exceptions/api.exception';
+import type { AuthUser } from 'src/common/types/express';
 import {
   ITokenRepository,
   I_TOKEN_REPOSITORY,
@@ -24,10 +32,10 @@ import { MailService } from 'src/modules/notifications/mail.service';
 import { NotificationsService } from 'src/modules/notifications/notifications.service';
 import { ForgotPasswordDto } from './dto/forgot-password.dto';
 import { LoginDto } from './dto/login.dto';
-import { RefreshTokenDto } from './dto/refresh-token.dto';
 import { RegisterDto } from './dto/register.dto';
 import { ResendOtpDto } from './dto/resend-otp.dto';
 import { ResetPasswordDto } from './dto/reset-password.dto';
+import { StaffLoginDto } from './dto/staff-login.dto';
 import { VerifyEmailDto } from './dto/verify-email.dto';
 import { VerifyOtpDto } from './dto/verify-otp.dto';
 import { OtpService } from './services/otp.service';
@@ -37,6 +45,9 @@ interface JwtPayload {
   sub: string;
   email: string;
 }
+
+/** Compared with when no account matches, so both answers take equally long. */
+const NO_ACCOUNT_HASH = bcrypt.hashSync(randomInt(1e12).toString(), 10);
 
 @Injectable()
 export class AuthService {
@@ -73,7 +84,7 @@ export class AuthService {
   }
 
   /**
-   * Register a new user (default role: PATIENT)
+   * Register a new patient
    */
   async register(registerDto: RegisterDto) {
     const { email, password, fullName, phone } = registerDto;
@@ -101,7 +112,6 @@ export class AuthService {
         password: hashedPassword,
         fullName,
         phone,
-        role: 'PATIENT',
         isActive: false,
       },
       { patientCode, fullName },
@@ -117,7 +127,9 @@ export class AuthService {
     await this.mailService.sendVerificationEmail(email, fullName, otpCode);
 
     // Notify admins of new registration
-    await this.notificationsService.notifyAdmins({
+    await this.notificationsService.notifyRole({
+      role: StaffRole.RECEPTIONIST,
+      type: NotificationType.SYSTEM,
       title: 'Thành viên mới',
       content: `${fullName} vừa đăng ký tài khoản bệnh nhân.`,
       metadata: { userId: user.id },
@@ -206,19 +218,9 @@ export class AuthService {
     await this.mailService.sendWelcomeEmail(email, user.fullName);
 
     // Generate tokens
-    const tokens = await this.tokenService.generateTokenPair(
-      user.id,
-      user.email,
-    );
+    const tokens = await this.tokenService.generateTokenPair(user);
 
-    // Remove password from response
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    const { password: _password, ...userWithoutPassword } = user;
-
-    return {
-      user: { ...userWithoutPassword, isActive: true },
-      ...tokens,
-    };
+    return { user: this.toProfile({ ...user, isActive: true }), ...tokens };
   }
 
   /**
@@ -267,7 +269,8 @@ export class AuthService {
 
     const user = await this.userRepository.findByEmail(email);
 
-    if (!user) {
+    // Staff get a new password from the clinic owner instead
+    if (user?.accountType !== AccountType.PATIENT) {
       // Don't throw error to prevent email enumeration, just return success
       return { email };
     }
@@ -435,29 +438,53 @@ export class AuthService {
       latestCode.id,
       hashedPassword,
     );
+    // Whoever knew the old password is signed out everywhere
+    await this.tokenRepository.revokeAllForUser(user.id);
 
     return { email };
   }
 
-  /**
-   * Login user
-   */
-  async login(loginDto: LoginDto) {
-    const { email, password } = loginDto;
+  /** Patients sign in with their email. */
+  login({ email, password }: LoginDto) {
+    return this.signIn(AccountType.PATIENT, email, password);
+  }
 
-    // Find user
-    const user = await this.userRepository.findByEmailWithProfile(email);
+  /** Staff sign in with the username the clinic gave them. */
+  staffLogin({ username, password }: StaffLoginDto) {
+    return this.signIn(AccountType.STAFF, username, password);
+  }
 
-    if (!user) {
+  private async signIn(
+    accountType: AccountType,
+    name: string,
+    password: string,
+  ) {
+    const user = await this.userRepository.findForLogin(accountType, name);
+
+    if (user && !(await this.userRepository.takeLoginAttempt(user.id))) {
       throw new ApiException(
-        MessageCodes.INVALID_CREDENTIALS,
-        'Invalid email or password',
-        401,
+        MessageCodes.ACCOUNT_LOCKED,
+        'Too many wrong passwords. Try again in 15 minutes.',
+        HttpStatus.LOCKED,
         'Login failed',
       );
     }
 
-    // Check if email is verified
+    const isPasswordValid = await this.comparePasswords(
+      password,
+      user?.password ?? NO_ACCOUNT_HASH,
+    );
+    if (!user || !isPasswordValid) {
+      throw new ApiException(
+        MessageCodes.INVALID_CREDENTIALS,
+        'Wrong name or password',
+        401,
+        'Login failed',
+      );
+    }
+    await this.userRepository.clearLoginAttempts(user.id);
+
+    // Only somebody who knows the password learns the state of the account
     if (!user.isVerified) {
       throw new ApiException(
         MessageCodes.ACCOUNT_NOT_VERIFIED,
@@ -466,7 +493,6 @@ export class AuthService {
         'Login failed',
       );
     }
-
     if (!user.isActive) {
       throw new ApiException(
         MessageCodes.ACCOUNT_INACTIVE,
@@ -476,47 +502,18 @@ export class AuthService {
       );
     }
 
-    // Verify password
-    const isPasswordValid = await this.comparePasswords(
-      password,
-      user.password,
-    );
-
-    if (!isPasswordValid) {
-      throw new ApiException(
-        MessageCodes.INVALID_CREDENTIALS,
-        'Invalid email or password',
-        401,
-        'Login failed',
-      );
-    }
-
-    // Generate tokens
-    const tokens = await this.tokenService.generateTokenPair(
-      user.id,
-      user.email,
-    );
-
-    // Remove password from response
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    const { password: _password, ...userWithoutPassword } = user;
-
-    return {
-      user: userWithoutPassword,
-      ...tokens,
-    };
+    const tokens = await this.tokenService.generateTokenPair(user);
+    return { user: this.toProfile(user), ...tokens };
   }
 
   /**
    * Refresh access token using refresh token
    */
-  async refreshToken(refreshTokenDto: RefreshTokenDto) {
-    const { refreshToken } = refreshTokenDto;
-    let payload: JwtPayload;
+  async refreshToken(refreshToken: string | undefined) {
+    if (!refreshToken) throw this.createInvalidRefreshTokenException();
 
     try {
-      // Verify refresh token
-      payload = this.jwtService.verify<JwtPayload>(refreshToken, {
+      this.jwtService.verify<JwtPayload>(refreshToken, {
         secret: this.configService.getOrThrow<string>('JWT_REFRESH_SECRET'),
       });
     } catch (error: unknown) {
@@ -554,23 +551,19 @@ export class AuthService {
       );
     }
 
-    // Revoke old refresh token before issuing a new pair
-    await this.tokenRepository.revokeToken(refreshToken);
+    // A token works once: of two requests at the same time, one is refused
+    if (!(await this.tokenRepository.revokeToken(refreshToken))) {
+      throw this.createInvalidRefreshTokenException();
+    }
 
-    // Generate new token pair
-    const tokens = await this.tokenService.generateTokenPair(
-      payload.sub,
-      payload.email,
-    );
-
-    return tokens;
+    return this.tokenService.generateTokenPair(storedToken.user);
   }
 
   /**
    * Logout - revoke refresh token
    */
-  async logout(refreshToken: string) {
-    await this.tokenRepository.revokeToken(refreshToken);
+  async logout(refreshToken: string | undefined) {
+    if (refreshToken) await this.tokenRepository.revokeToken(refreshToken);
 
     return null;
   }
@@ -606,13 +599,48 @@ export class AuthService {
     }
   }
 
+  /** The signed-in person, as guards, services and sockets see them. */
+  async getAuthUser(userId: string): Promise<AuthUser> {
+    const user = await this.validateUser(userId);
+    return {
+      id: user.id,
+      email: user.email,
+      fullName: user.fullName,
+      accountType: user.accountType,
+      roles: user.roles,
+      permissions: permissionsFor(user.accountType, user.roles),
+      isPasswordTemp: user.isPasswordTemp,
+    };
+  }
+
   /**
    * Get current user profile
    */
   async getProfile(userId: string) {
-    const user = await this.validateUser(userId);
+    return this.toProfile(await this.validateUser(userId));
+  }
 
-    return user;
+  /** What the interface needs about the signed-in person. */
+  private toProfile(user: UserWithProfile) {
+    return {
+      id: user.id,
+      email: user.email,
+      username: user.username,
+      fullName: user.fullName,
+      phone: user.phone,
+      avatar: user.avatar,
+      accountType: user.accountType,
+      roles: user.roles,
+      permissions: permissionsFor(user.accountType, user.roles),
+      isActive: user.isActive,
+      isPasswordTemp: user.isPasswordTemp,
+      createdAt: user.createdAt,
+      updatedAt: user.updatedAt,
+      patientProfile: user.patientProfile && {
+        id: user.patientProfile.id,
+        patientCode: user.patientProfile.patientCode,
+      },
+    };
   }
 
   /**

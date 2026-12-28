@@ -1,4 +1,7 @@
-import { ForbiddenException, NotFoundException } from '@nestjs/common';
+import { NotFoundException } from '@nestjs/common';
+import { StaffRole } from '@prisma/client';
+import { fakeAccess } from 'src/modules/access/testing/fake-access';
+import { patientUser, staffUser } from 'src/common/testing/auth-user';
 import { LabFilesService } from './lab-files.service';
 
 describe('LabFilesService', () => {
@@ -9,8 +12,7 @@ describe('LabFilesService', () => {
     contentType: jest.fn(),
   };
   const labOrders = { findLabFileOwner: jest.fn() };
-  const profiles = { findPatientProfileByUserId: jest.fn() };
-  const bookings = { hasTreatmentRelationship: jest.fn() };
+  let access: ReturnType<typeof fakeAccess>;
   let service: LabFilesService;
 
   beforeEach(() => {
@@ -22,61 +24,84 @@ describe('LabFilesService', () => {
       patientProfileId: 'profile-1',
       doctorId: 'doctor-1',
     });
-    profiles.findPatientProfileByUserId.mockResolvedValue({ id: 'profile-1' });
-    bookings.hasTreatmentRelationship.mockResolvedValue(null);
+    access = fakeAccess();
     service = new LabFilesService(
       storage as never,
       labOrders as never,
-      profiles as never,
-      bookings as never,
+      access.patientAccess,
     );
   });
 
-  const open = (role: string, id = 'user-1') =>
-    service.getFile(name, { id, role });
+  const refused = { status: 403 };
 
-  it.each(['ADMIN', 'TECHNICIAN', 'RECEPTIONIST', 'PATIENT'])(
-    'lets %s open the file of a result they may view',
+  it.each(['TECHNICIAN', 'CLINICAL_LEAD'] as const)(
+    'lets a %s open the file, and logs it',
     async (role) => {
-      await expect(open(role)).resolves.toEqual({
+      await expect(service.getFile(name, staffUser(role))).resolves.toEqual({
         content: Buffer.from('pdf'),
         contentType: 'application/pdf',
       });
+      expect(access.logged()).toEqual(['RECORD_VIEW']);
     },
   );
 
-  it('refuses a patient who does not own the result', async () => {
-    profiles.findPatientProfileByUserId.mockResolvedValue({ id: 'profile-2' });
-    await expect(open('PATIENT')).rejects.toThrow(ForbiddenException);
-    expect(storage.read).not.toHaveBeenCalled();
-  });
+  it.each(['RECEPTIONIST', 'CASHIER', 'NURSE', 'PHARMACIST', 'OWNER'] as const)(
+    'refuses a %s, and logs the attempt',
+    async (role) => {
+      await expect(
+        service.getFile(name, staffUser(role)),
+      ).rejects.toMatchObject(refused);
+      expect(storage.read).not.toHaveBeenCalled();
+      expect(access.logged()).toEqual(['RECORD_DENIED']);
+    },
+  );
 
-  it('refuses a user without a patient profile', async () => {
-    profiles.findPatientProfileByUserId.mockResolvedValue(null);
-    await expect(open('PATIENT')).rejects.toThrow(ForbiddenException);
-  });
-
-  it('lets the ordering doctor and a treating doctor in, not others', async () => {
-    await expect(open('DOCTOR', 'doctor-1')).resolves.toBeDefined();
-    await expect(open('DOCTOR', 'doctor-2')).rejects.toThrow(
-      ForbiddenException,
+  it('lets a patient open only their own', async () => {
+    await expect(service.getFile(name, patientUser())).rejects.toMatchObject(
+      refused,
     );
-    bookings.hasTreatmentRelationship.mockResolvedValue({ id: 'booking-1' });
-    await expect(open('DOCTOR', 'doctor-2')).resolves.toBeDefined();
+    access.repository.findPatientProfileId.mockResolvedValue('profile-2');
+    await expect(service.getFile(name, patientUser())).rejects.toMatchObject(
+      refused,
+    );
+    access.repository.findPatientProfileId.mockResolvedValue('profile-1');
+    await expect(service.getFile(name, patientUser())).resolves.toBeDefined();
+  });
+
+  it('lets a doctor in who treats the patient or has emergency access', async () => {
+    const doctor = staffUser('DOCTOR');
+    await expect(service.getFile(name, doctor)).rejects.toMatchObject(refused);
+    access.repository.isInCareOf.mockResolvedValue(true);
+    await expect(service.getFile(name, doctor)).resolves.toBeDefined();
+    access.repository.isInCareOf.mockResolvedValue(false);
+    access.repository.hasActiveEmergencyAccess.mockResolvedValue(true);
+    await expect(service.getFile(name, doctor)).resolves.toBeDefined();
   });
 
   it('shows an unattached file only to those who record results', async () => {
     labOrders.findLabFileOwner.mockResolvedValue(null);
-    await expect(open('TECHNICIAN')).resolves.toBeDefined();
-    for (const role of ['PATIENT', 'DOCTOR', 'RECEPTIONIST']) {
-      await expect(open(role)).rejects.toThrow(ForbiddenException);
+    for (const user of [
+      patientUser(),
+      ...Object.values(StaffRole).map((role) => staffUser(role)),
+    ]) {
+      const file = service.getFile(name, user);
+      if (user.roles.includes('TECHNICIAN')) {
+        await expect(file).resolves.toBeDefined();
+      } else {
+        await expect(file).rejects.toMatchObject(refused);
+      }
     }
   });
 
   it('answers 404 for a bad name or a missing file', async () => {
+    const technician = staffUser('TECHNICIAN');
     storage.read.mockResolvedValue(null);
-    await expect(open('ADMIN')).rejects.toThrow(NotFoundException);
+    await expect(service.getFile(name, technician)).rejects.toThrow(
+      NotFoundException,
+    );
     storage.isValidName.mockReturnValue(false);
-    await expect(open('PATIENT')).rejects.toThrow(NotFoundException);
+    await expect(service.getFile(name, patientUser())).rejects.toThrow(
+      NotFoundException,
+    );
   });
 });

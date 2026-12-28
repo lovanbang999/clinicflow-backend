@@ -5,6 +5,7 @@ import {
   BookingStatus,
   InvoiceStatus,
   Prisma,
+  StaffRole,
   VisitStep,
 } from '@prisma/client';
 
@@ -15,6 +16,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import {
   BookingDetail,
   BookingInclude,
+  PatientProfileSelect,
   BookingWithDuration,
   BookingWithRelations,
   ConfirmedBookingReminder,
@@ -29,6 +31,12 @@ import { getSkip } from 'src/common/utils/pagination.util';
 import { formatSequenceCode } from 'src/common/utils/code.util';
 import { containsText, matchesSearch } from 'src/common/utils/search-text.util';
 import { lockDoctor } from '../row-lock';
+import {
+  getClinicCompactDateString,
+  getClinicTodayUtc,
+  toDateColumn,
+} from 'src/common/utils/date.util';
+import { UnbilledOrdersInclude } from 'src/core/database/types/prisma-payload.types';
 
 const bookingInclude = BookingInclude;
 
@@ -90,7 +98,10 @@ export class PrismaBookingRepository implements IBookingRepository {
   ): Promise<ConfirmedBookingReminder[]> {
     return this.prisma.booking.findMany({
       where: {
-        bookingDate: { gte: startTime, lte: endTime },
+        bookingDate: {
+          gte: toDateColumn(startTime),
+          lte: toDateColumn(endTime),
+        },
         isPreBooked: true,
         startTime: { not: null },
         status: { in: [BookingStatus.CONFIRMED, BookingStatus.CHECKED_IN] },
@@ -393,7 +404,7 @@ export class PrismaBookingRepository implements IBookingRepository {
         }
       }
 
-      const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+      const dateStr = getClinicCompactDateString();
       const prefix = `INV-${dateStr}-`;
 
       const generateSequence = async (key: string): Promise<number> => {
@@ -608,7 +619,7 @@ export class PrismaBookingRepository implements IBookingRepository {
           });
           if (!existingConsultation) {
             const count = await tx.invoice.count();
-            const invoiceNumber = `INV-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${String(count + 1).padStart(4, '0')}`;
+            const invoiceNumber = `INV-${getClinicCompactDateString()}-${String(count + 1).padStart(4, '0')}`;
             await tx.invoice.create({
               data: {
                 bookingId,
@@ -703,7 +714,19 @@ export class PrismaBookingRepository implements IBookingRepository {
     const [bookings, total] = await Promise.all([
       this.prisma.booking.findMany({
         where,
-        include: bookingInclude,
+        include: {
+          ...bookingInclude,
+          patientProfile: {
+            select: {
+              ...PatientProfileSelect.select,
+              gender: true,
+              dateOfBirth: true,
+            },
+          },
+          medicalRecord: {
+            select: { id: true, isFinalized: true, visitStep: true },
+          },
+        },
         skip: getSkip(page, limit),
         take: limit,
         orderBy: [
@@ -871,7 +894,7 @@ export class PrismaBookingRepository implements IBookingRepository {
         queueRecord: true,
         statusHistory: {
           include: {
-            changedBy: { select: { id: true, fullName: true, role: true } },
+            changedBy: { select: { id: true, fullName: true, roles: true } },
           },
           orderBy: { createdAt: 'desc' },
         },
@@ -935,7 +958,10 @@ export class PrismaBookingRepository implements IBookingRepository {
     return this.prisma.booking.findMany({
       where: {
         doctorId,
-        bookingDate: { gte: startDate, lte: endDate },
+        bookingDate: {
+          gte: toDateColumn(startDate),
+          lte: toDateColumn(endDate),
+        },
         status: {
           in: [
             BookingStatus.PENDING,
@@ -977,18 +1003,6 @@ export class PrismaBookingRepository implements IBookingRepository {
     return this.prisma.booking.update(args);
   }
 
-  async findTreatmentRelationship(
-    doctorId: string,
-    patientProfileId: string,
-  ): Promise<any> {
-    return this.prisma.booking.findFirst({
-      where: {
-        doctorId,
-        patientProfileId,
-      },
-    });
-  }
-
   async findBookingForInvoiceCreation(bookingId: string): Promise<any> {
     return this.prisma.booking.findUnique({
       where: { id: bookingId },
@@ -1016,11 +1030,10 @@ export class PrismaBookingRepository implements IBookingRepository {
       include: {
         patientProfile: true;
         doctor: { select: { fullName: true } };
-        medicalRecord: true;
         invoices: {
           include: { items: true };
         };
-      };
+      } & typeof UnbilledOrdersInclude;
     }>[]
   > {
     const { todayStart, tomorrowStart, thirtyDaysAgo, search } = params;
@@ -1063,10 +1076,10 @@ export class PrismaBookingRepository implements IBookingRepository {
       include: {
         patientProfile: true,
         doctor: { select: { fullName: true } },
-        medicalRecord: true,
         invoices: {
           include: { items: true },
         },
+        ...UnbilledOrdersInclude,
       },
       orderBy: [{ priority: 'desc' }, { createdAt: 'desc' }],
     });
@@ -1078,34 +1091,9 @@ export class PrismaBookingRepository implements IBookingRepository {
     }>[]
   > {
     return this.prisma.user.findMany({
-      where: { role: 'TECHNICIAN' },
+      where: { roles: { has: StaffRole.TECHNICIAN } },
       select: { id: true },
     });
-  }
-
-  async hasTreatmentRelationship(
-    doctorId: string,
-    patientProfileId: string,
-  ): Promise<boolean> {
-    const booking = await this.prisma.booking.findFirst({
-      where: {
-        doctorId,
-        patientProfileId,
-        status: {
-          in: [
-            'CONFIRMED',
-            'CHECKED_IN',
-            'IN_PROGRESS',
-            'AWAITING_RESULTS',
-            'COMPLETED',
-            'PENDING',
-            'CANCELLED',
-          ],
-        },
-      },
-      select: { id: true },
-    });
-    return !!booking;
   }
 
   async countActiveBookingsForPatient(
@@ -1282,7 +1270,7 @@ export class PrismaBookingRepository implements IBookingRepository {
               BookingStatus.CHECKED_IN,
             ],
           },
-          bookingDate: { gte: today },
+          bookingDate: { gte: toDateColumn(today) },
         },
         orderBy: { bookingDate: 'asc' },
         distinct: ['patientProfileId'],
@@ -1310,14 +1298,10 @@ export class PrismaBookingRepository implements IBookingRepository {
       };
     }>[]
   > {
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const tomorrow = new Date(today.getTime() + 86400000);
-
     return this.prisma.booking.findMany({
       where: {
         doctorId: userId,
-        bookingDate: { gte: today, lt: tomorrow },
+        bookingDate: getClinicTodayUtc(),
       },
       select: {
         id: true,

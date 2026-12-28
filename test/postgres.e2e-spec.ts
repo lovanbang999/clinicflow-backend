@@ -4,7 +4,7 @@ import {
   BookingStatus,
   Prisma,
   ServiceOrderStatus,
-  UserRole,
+  StaffRole,
 } from '@prisma/client';
 import { Test } from '@nestjs/testing';
 import { MessageCodes } from '../src/common/constants/message-codes.const';
@@ -94,7 +94,9 @@ describe('PostgreSQL (e2e)', () => {
       data: {
         email: `${RUN}@test.local`,
         password: 'x',
-        role: UserRole.DOCTOR,
+        accountType: 'STAFF',
+        username: RUN,
+        staffRoles: { create: { role: StaffRole.DOCTOR } },
         fullName: 'BS. Kiểm Thử',
       },
     });
