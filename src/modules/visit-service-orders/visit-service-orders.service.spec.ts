@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   NotFoundException,
 } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
@@ -9,6 +10,7 @@ import {
   ServiceOrderStatus,
   VisitServiceOrder,
 } from '@prisma/client';
+import { I_BOOKING_REPOSITORY } from 'src/core/database/interfaces/booking.repository.interface';
 import { IClinicalRepository } from 'src/core/database/interfaces/clinical.repository.interface';
 import {
   I_VISIT_SERVICE_ORDER_REPOSITORY,
@@ -49,6 +51,7 @@ describe('VisitServiceOrdersService', () => {
   let service: VisitServiceOrdersService;
   let clinicalRepository: MockClinicalRepo;
   let notificationsService: { createInAppNotification: jest.Mock };
+  let bookingRepository: { hasTreatmentRelationship: jest.Mock };
 
   beforeEach(async () => {
     clinicalRepository = {
@@ -63,6 +66,10 @@ describe('VisitServiceOrdersService', () => {
       createInAppNotification: jest.fn().mockResolvedValue(undefined),
     };
 
+    bookingRepository = {
+      hasTreatmentRelationship: jest.fn().mockResolvedValue(false),
+    };
+
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         VisitServiceOrdersService,
@@ -70,6 +77,7 @@ describe('VisitServiceOrdersService', () => {
           provide: I_VISIT_SERVICE_ORDER_REPOSITORY,
           useValue: clinicalRepository,
         },
+        { provide: I_BOOKING_REPOSITORY, useValue: bookingRepository },
         { provide: NotificationsService, useValue: notificationsService },
       ],
     }).compile();
@@ -360,7 +368,10 @@ describe('VisitServiceOrdersService', () => {
       ).mockResolvedValue(detail);
 
       // Act
-      const result = await service.getOrderDetail('order-1');
+      const result = await service.getOrderDetail('order-1', {
+        id: 'tech-1',
+        role: 'TECHNICIAN',
+      });
 
       // Assert
       expect(result).toEqual(detail);
@@ -376,9 +387,52 @@ describe('VisitServiceOrdersService', () => {
       ).mockResolvedValue(null);
 
       // Act & Assert
-      await expect(service.getOrderDetail('missing')).rejects.toThrow(
-        NotFoundException,
+      await expect(
+        service.getOrderDetail('missing', { id: 'tech-1', role: 'TECHNICIAN' }),
+      ).rejects.toThrow(NotFoundException);
+    });
+
+    describe('when a doctor asks', () => {
+      const detail = {
+        id: 'order-1',
+        patientProfileId: 'patient-1',
+        orderedBy: 'doctor-ordering',
+        performedBy: 'doctor-specialist',
+        medicalRecord: { booking: { doctor: { id: 'doctor-in-charge' } } },
+      };
+
+      beforeEach(() => {
+        (
+          clinicalRepository.findVisitServiceOrderDetailById as jest.Mock
+        ).mockResolvedValue(detail);
+      });
+
+      it.each(['doctor-in-charge', 'doctor-ordering', 'doctor-specialist'])(
+        'should return the order to %s',
+        async (id) => {
+          await expect(
+            service.getOrderDetail('order-1', { id, role: 'DOCTOR' }),
+          ).resolves.toEqual(detail);
+        },
       );
+
+      it('should return the order to a doctor who treats the patient', async () => {
+        bookingRepository.hasTreatmentRelationship.mockResolvedValue(true);
+
+        await expect(
+          service.getOrderDetail('order-1', { id: 'doctor-2', role: 'DOCTOR' }),
+        ).resolves.toEqual(detail);
+        expect(bookingRepository.hasTreatmentRelationship).toHaveBeenCalledWith(
+          'doctor-2',
+          'patient-1',
+        );
+      });
+
+      it('should refuse an unrelated doctor', async () => {
+        await expect(
+          service.getOrderDetail('order-1', { id: 'doctor-2', role: 'DOCTOR' }),
+        ).rejects.toThrow(ForbiddenException);
+      });
     });
   });
 });

@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Inject,
   Injectable,
   Logger,
@@ -18,6 +19,10 @@ import {
 } from 'src/core/database/types/prisma-payload.types';
 
 import {
+  I_BOOKING_REPOSITORY,
+  IBookingRepository,
+} from 'src/core/database/interfaces/booking.repository.interface';
+import {
   I_VISIT_SERVICE_ORDER_REPOSITORY,
   IVisitServiceOrderRepository,
 } from 'src/core/database/interfaces/visit-service-order.repository.interface';
@@ -31,6 +36,8 @@ export class VisitServiceOrdersService {
   constructor(
     @Inject(I_VISIT_SERVICE_ORDER_REPOSITORY)
     private readonly visitServiceOrderRepository: IVisitServiceOrderRepository,
+    @Inject(I_BOOKING_REPOSITORY)
+    private readonly bookingRepository: IBookingRepository,
     private readonly notificationsService: NotificationsService,
   ) {}
 
@@ -123,12 +130,37 @@ export class VisitServiceOrdersService {
   }
 
   // Get detail of a single service order
-  async getOrderDetail(orderId: string): Promise<VisitServiceOrderDetail> {
+  async getOrderDetail(
+    orderId: string,
+    user: { id: string; role: string },
+  ): Promise<VisitServiceOrderDetail> {
     const order =
       await this.visitServiceOrderRepository.findVisitServiceOrderDetailById(
         orderId,
       );
     if (!order) throw new NotFoundException('Service order not found');
+    if (user.role === 'DOCTOR' && !(await this.canDoctorView(order, user.id))) {
+      throw new ForbiddenException('You are not allowed to view this order');
+    }
     return order;
+  }
+
+  /** Same rule as lab orders, plus the doctors who ordered or perform it. */
+  private async canDoctorView(
+    order: VisitServiceOrderDetail,
+    doctorId: string,
+  ): Promise<boolean> {
+    const involved = [
+      order.medicalRecord?.booking?.doctor?.id,
+      order.orderedBy,
+      order.performedBy,
+    ];
+    return (
+      involved.includes(doctorId) ||
+      this.bookingRepository.hasTreatmentRelationship(
+        doctorId,
+        order.patientProfileId,
+      )
+    );
   }
 }

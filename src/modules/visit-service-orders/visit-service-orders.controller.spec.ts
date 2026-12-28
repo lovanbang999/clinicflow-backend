@@ -48,9 +48,13 @@ describe('VisitServiceOrdersController', () => {
 
   it('getDetail should delegate to service.getOrderDetail', async () => {
     serviceMock.getOrderDetail.mockResolvedValue({ id: 'vso-1' });
-    const result = await controller.getDetail('vso-1');
+    const mockReq = { user: { id: 'u-1', role: 'DOCTOR' } };
+    const result = await controller.getDetail('vso-1', mockReq);
     expect(result).toEqual({ id: 'vso-1' });
-    expect(serviceMock.getOrderDetail).toHaveBeenCalledWith('vso-1');
+    expect(serviceMock.getOrderDetail).toHaveBeenCalledWith(
+      'vso-1',
+      mockReq.user,
+    );
   });
 
   it('startOrder should delegate to service.startOrder', async () => {
@@ -74,7 +78,8 @@ describe('VisitServiceOrdersController', () => {
     serviceMock.getOrderDetail.mockRejectedValue(
       new NotFoundException('Order not found'),
     );
-    await expect(controller.getDetail('non-existent')).rejects.toThrow(
+    const mockReq = { user: { id: 'u-1', role: 'TECHNICIAN' } };
+    await expect(controller.getDetail('non-existent', mockReq)).rejects.toThrow(
       NotFoundException,
     );
   });
