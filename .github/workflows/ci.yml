@@ -1,0 +1,92 @@
+name: 🔍 CI - Seedwell Clinic Backend
+
+# Pull request into development: format, lint and tests.
+# Pull request into main, and before every deployment: also type check and build.
+on:
+  pull_request:
+    branches:
+      - development
+      - main
+      - master
+  # deploy.yml runs these checks before it builds the image
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: 🔍 Checks
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: sclinic_test
+          POSTGRES_USER: sclinic
+          POSTGRES_PASSWORD: test
+          POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale-provider=icu --icu-locale=vi-VN"
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U sclinic -d sclinic_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+    # Values for this throwaway database only
+    env:
+      DATABASE_URL: postgresql://sclinic:test@localhost:5432/sclinic_test?schema=public
+      REDIS_HOST: localhost
+      REDIS_PORT: 6379
+      JWT_SECRET: ci-only-access-secret
+      JWT_REFRESH_SECRET: ci-only-refresh-secret
+      # The app does not start without one. No test calls Gemini.
+      GEMINI_API_KEY: ci-only-not-a-real-key
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "yarn"
+
+      - name: Install dependencies
+        run: yarn install --frozen-lockfile
+
+      - name: Generate Prisma Client
+        run: yarn prisma generate
+
+      - name: Format
+        run: yarn format:check
+
+      # Not "yarn lint": it uses --fix, which would hide errors here
+      - name: Lint
+        run: yarn eslint "{src,apps,libs,test}/**/*.ts"
+
+      - name: Type check
+        if: github.base_ref != 'development'
+        run: yarn tsc --noEmit
+
+      - name: Unit tests
+        run: yarn test
+
+      - name: Migrations match the schema
+        run: |
+          yarn prisma migrate deploy
+          yarn prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code
+
+      - name: Tests on PostgreSQL
+        run: |
+          yarn prisma db seed
+          yarn test:e2e --runInBand
+
+      - name: Build
+        if: github.base_ref != 'development'
+        run: yarn build
