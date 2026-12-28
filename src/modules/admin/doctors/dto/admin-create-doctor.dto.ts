@@ -13,7 +13,7 @@ import {
 export class AdminCreateDoctorDto {
   @ApiProperty({
     description: 'User email address',
-    example: 'doctor@smartclinic.com',
+    example: 'doctor@sclinic.tech',
   })
   @IsEmail({}, { message: 'Invalid email format' })
   @IsNotEmpty()

@@ -2,6 +2,7 @@ import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import helmet from 'helmet';
 import { AppModule } from './app.module';
+import { getBrandName } from './config/brand.config';
 import { getHttpCorsOptions } from './config/cors.config';
 import {
   isSwaggerEnabled,
@@ -29,7 +30,7 @@ async function bootstrap() {
 
   const url = `http://localhost:${port}`;
   new Logger('Bootstrap').log(
-    `Smart Clinic API running on ${url} (${process.env.NODE_ENV || 'development'})${enableSwagger ? ` | Docs: ${url}/${SWAGGER_PATH}` : ''}`,
+    `${getBrandName()} API running on ${url} (${process.env.NODE_ENV || 'development'})${enableSwagger ? ` | Docs: ${url}/${SWAGGER_PATH}` : ''}`,
   );
 }
 

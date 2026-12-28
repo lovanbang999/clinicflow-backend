@@ -64,6 +64,7 @@ export class UploadService {
       throw new BadRequestException('No file provided');
     }
 
+    // Existing files use this old name: keep it until REL-03 has moved them.
     return this.uploadBufferToCloudinary(file, 'smart-clinic/icons');
   }
 
@@ -80,6 +81,7 @@ export class UploadService {
       throw new BadRequestException('No file provided');
     }
 
+    // Old name kept until REL-03, as for icons.
     return this.uploadBufferToCloudinary(file, 'smart-clinic/avatars');
   }
 

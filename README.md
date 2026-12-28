@@ -1,6 +1,6 @@
-# Đồ án: Hệ thống Quản lý Đặt lịch khám và Xếp hàng thông minh (SmartClinic) - Backend API
+# Đồ án: Hệ thống Quản lý Đặt lịch khám và Xếp hàng thông minh (Seedwell Clinic) - Backend API
 
-Dự án này là phân hệ **Backend API** của hệ thống **SmartClinic** (Hệ thống Quản lý Đặt lịch khám và Xếp hàng thông minh). Hệ thống được thiết kế nhằm tối ưu hóa quy trình tiếp đón, đặt lịch và quản lý hàng đợi tại các phòng khám đa khoa, giúp giảm thiểu thời gian chờ đợi của bệnh nhân và nâng cao hiệu suất làm việc của đội ngũ y bác sĩ.
+Dự án này là phân hệ **Backend API** của hệ thống **Seedwell Clinic** (Hệ thống Quản lý Đặt lịch khám và Xếp hàng thông minh). Hệ thống được thiết kế nhằm tối ưu hóa quy trình tiếp đón, đặt lịch và quản lý hàng đợi tại các phòng khám đa khoa, giúp giảm thiểu thời gian chờ đợi của bệnh nhân và nâng cao hiệu suất làm việc của đội ngũ y bác sĩ.
 
 ---
 
@@ -23,8 +23,8 @@ Dự án này là phân hệ **Backend API** của hệ thống **SmartClinic** 
 ### Đặt vấn đề
 Quy trình khám chữa bệnh truyền thống thường gặp bất cập lớn trong việc xếp hàng chờ đợi và phân phối lịch khám của bác sĩ. Bệnh nhân mất nhiều thời gian chờ đợi tại phòng khám, trong khi bác sĩ có thể rơi vào tình trạng quá tải cục bộ ở một số khung giờ.
 
-### Giải pháp của SmartClinic
-SmartClinic giải quyết triệt để các vấn đề trên thông qua:
+### Giải pháp của Seedwell Clinic
+Seedwell Clinic giải quyết triệt để các vấn đề trên thông qua:
 1. **Đặt lịch khám linh hoạt:** Cho phép bệnh nhân chọn dịch vụ, bác sĩ và khung giờ trực tuyến.
 2. **Đề xuất lịch khám thông minh (Smart Suggestions):** Thuật toán gợi ý khung giờ trống tối ưu dựa trên lịch làm việc của bác sĩ và tải lượng hiện tại của hệ thống.
 3. **Quản lý hàng đợi thời gian thực (Real-time Queue Management):** Hệ thống tự động phân loại, xếp số thứ tự, dự báo thời gian chờ và tự động thăng hạng (auto-promotion) khi có chỗ trống.
@@ -166,7 +166,7 @@ backend/
 #### 1. Tải mã nguồn về máy
 ```bash
 git clone <repository-url>
-cd SmartClinic/backend
+cd sclinic-backend
 ```
 
 #### 2. Cài đặt các gói phụ thuộc
@@ -183,7 +183,7 @@ cp .env.example .env
 Mở file `.env` và thiết lập các thông số kết nối:
 ```env
 # Database kết nối PostgreSQL
-DATABASE_URL="postgresql://postgres:yourpassword@localhost:5432/smart_clinic_db?schema=public"
+DATABASE_URL="postgresql://postgres:yourpassword@localhost:5432/sclinic?schema=public"
 
 # Redis kết nối hàng đợi
 REDIS_URL="redis://localhost:6379"
@@ -194,9 +194,9 @@ NODE_ENV=development
 FRONTEND_URL=http://localhost:3000
 
 # Khóa bí mật mã hóa JWT (Thay đổi ở môi trường Production)
-JWT_SECRET=smart_clinic_jwt_access_secret_key_2026
+JWT_SECRET=sclinic_jwt_access_secret_key_2026
 JWT_EXPIRES_IN=7d
-JWT_REFRESH_SECRET=smart_clinic_jwt_refresh_secret_key_2026
+JWT_REFRESH_SECRET=sclinic_jwt_refresh_secret_key_2026
 JWT_REFRESH_EXPIRES_IN=30d
 
 # Cấu hình gửi mail OTP bằng Gmail (Môi trường Development)
@@ -204,17 +204,16 @@ MAIL_HOST=smtp.gmail.com
 MAIL_PORT=587
 MAIL_USER=your_gmail@gmail.com
 MAIL_PASSWORD=your_app_specific_password  # Mật khẩu ứng dụng Gmail (App Password)
-MAIL_FROM="SmartClinic <your_gmail@gmail.com>"
+MAIL_FROM="Seedwell Clinic <your_gmail@gmail.com>"
 
 # Cấu hình gửi mail thông báo chuyên nghiệp (Môi trường Production)
 RESEND_API_KEY=re_your_resend_api_key
-RESEND_FROM="SmartClinic <noreply@yourdomain.com>"
+RESEND_FROM="Seedwell Clinic <noreply@yourdomain.com>"
 
 # Cấu hình Cloudinary lưu ảnh tải lên
 CLOUDINARY_CLOUD_NAME=your_cloudinary_name
 CLOUDINARY_API_KEY=your_cloudinary_api_key
 CLOUDINARY_API_SECRET=your_cloudinary_api_secret
-CLOUDIARY_FOLDER=smart_clinic
 ```
 
 *(Lưu ý: Để gửi được email qua Gmail, bạn cần bật Xác thực 2 bước trên tài khoản Google và tạo mật khẩu ứng dụng (App Password) tại cài đặt Bảo mật).*
@@ -240,14 +239,14 @@ npx prisma db seed
 Nếu bạn có cài đặt Docker, bạn có thể khởi chạy nhanh DB và Redis bằng lệnh:
 ```bash
 # Khởi chạy Postgres container
-docker run --name smartclinic-postgres \
+docker run --name sclinic-postgres \
   -e POSTGRES_PASSWORD=yourpassword \
-  -e POSTGRES_DB=smart_clinic_db \
+  -e POSTGRES_DB=sclinic \
   -p 5432:5432 \
   -d postgres:17
 
 # Khởi chạy Redis container
-docker run --name smartclinic-redis -p 6379:6379 -d redis:alpine
+docker run --name sclinic-redis -p 6379:6379 -d redis:alpine
 ```
 Sau đó tiến hành chạy các lệnh `npx prisma migrate dev` và `npx prisma db seed` như ở trên.
 

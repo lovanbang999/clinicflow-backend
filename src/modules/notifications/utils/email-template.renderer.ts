@@ -2,6 +2,7 @@ import { Logger } from '@nestjs/common';
 import * as fs from 'fs';
 import * as Handlebars from 'handlebars';
 import * as path from 'path';
+import { getBrandName } from 'src/config/brand.config';
 
 const TEMPLATES_DIR = path.join(__dirname, '..', 'templates');
 
@@ -31,7 +32,8 @@ export class EmailTemplateRenderer {
       this.logger.error(`Template ${name} or layout not found`);
       return '';
     }
-    return this.layoutTemplate({ ...data, body: template(data) });
+    const context = { brandName: getBrandName(), ...data };
+    return this.layoutTemplate({ ...context, body: template(context) });
   }
 
   private load(name: string): Handlebars.TemplateDelegate | undefined {

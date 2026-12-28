@@ -1,4 +1,4 @@
-name: 🚀 CI/CD - SmartClinic Backend
+name: 🚀 CI/CD - Seedwell Clinic Backend
 
 on:
   push:

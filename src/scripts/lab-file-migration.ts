@@ -12,6 +12,7 @@ import {
 } from 'src/core/storage/lab-file.storage';
 
 const CLOUDINARY_HOST = 'res.cloudinary.com';
+// Existing files are stored under this old name. Keep it until REL-03 has moved them.
 const REMOTE_FOLDER = 'smart-clinic/lab-results/';
 const DOWNLOAD_TIMEOUT_MS = 30_000;
 

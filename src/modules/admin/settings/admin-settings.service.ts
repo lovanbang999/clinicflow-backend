@@ -80,6 +80,13 @@ export class AdminSettingsService {
     return data;
   }
 
+  /** Only the details that appear on printed documents. */
+  async getPrintedClinicProfile() {
+    const { name, address, phone, taxId } =
+      await this.getSettingsByCategory('CLINIC');
+    return { name, address, phone, taxId };
+  }
+
   /**
    * Get all settings grouped by category
    */

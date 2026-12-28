@@ -40,8 +40,8 @@ describe('AdminSettingsController', () => {
   describe('updateClinicProfile', () => {
     it('should forward clinic profile DTO and userId to service', async () => {
       const dto: UpdateClinicProfileDto = {
-        name: 'Smart Clinic',
-        email: 'info@smartclinic.com',
+        name: 'Seedwell Clinic',
+        email: 'info@sclinic.tech',
         phone: '1234567890',
         address: '123 Main St',
       };

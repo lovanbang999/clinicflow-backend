@@ -114,7 +114,7 @@ describe('AdminUsersController', () => {
   describe('createUser', () => {
     it('should forward DTO to service and return result', async () => {
       const dto: AdminCreateUserDto = {
-        email: 'receptionist@smartclinic.com',
+        email: 'receptionist@sclinic.tech',
         phone: '1234567890',
         fullName: 'Jane Doe',
         password: 'SecurePass123!',
@@ -131,7 +131,7 @@ describe('AdminUsersController', () => {
 
     it('should throw ForbiddenException if creating DOCTOR', () => {
       const dto: AdminCreateUserDto = {
-        email: 'doctor@smartclinic.com',
+        email: 'doctor@sclinic.tech',
         phone: '1234567890',
         fullName: 'Dr. Jane',
         password: 'SecurePass123!',
@@ -147,7 +147,7 @@ describe('AdminUsersController', () => {
 
     it('should throw ForbiddenException if creating PATIENT', () => {
       const dto: AdminCreateUserDto = {
-        email: 'patient@smartclinic.com',
+        email: 'patient@sclinic.tech',
         phone: '1234567890',
         fullName: 'Jane Patient',
         password: 'SecurePass123!',
@@ -163,7 +163,7 @@ describe('AdminUsersController', () => {
 
     it('should propagate ConflictException from service', async () => {
       const dto: AdminCreateUserDto = {
-        email: 'receptionist@smartclinic.com',
+        email: 'receptionist@sclinic.tech',
         phone: '1234567890',
         fullName: 'Jane Doe',
         password: 'SecurePass123!',

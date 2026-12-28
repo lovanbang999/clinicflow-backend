@@ -2,7 +2,7 @@ import { ApiPropertyOptional } from '@nestjs/swagger';
 import { IsOptional, IsString, IsEmail } from 'class-validator';
 
 export class UpdateClinicProfileDto {
-  @ApiPropertyOptional({ example: 'SmartClinic Central' })
+  @ApiPropertyOptional({ example: 'Seedwell Clinic Central' })
   @IsOptional()
   @IsString()
   name?: string;
@@ -17,7 +17,7 @@ export class UpdateClinicProfileDto {
   @IsString()
   phone?: string;
 
-  @ApiPropertyOptional({ example: 'contact@smartclinic.com' })
+  @ApiPropertyOptional({ example: 'contact@sclinic.tech' })
   @IsOptional()
   @IsEmail()
   email?: string;

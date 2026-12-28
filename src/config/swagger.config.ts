@@ -1,5 +1,6 @@
 import { INestApplication } from '@nestjs/common';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import { getBrandName } from './brand.config';
 
 export const SWAGGER_PATH = 'api-docs';
 
@@ -12,8 +13,10 @@ export function isSwaggerEnabled(): boolean {
 
 export function setupSwagger(app: INestApplication): void {
   const config = new DocumentBuilder()
-    .setTitle('Smart Clinic API')
-    .setDescription('API documentation for Smart Clinic Appointment System')
+    .setTitle(`${getBrandName()} API`)
+    .setDescription(
+      `API documentation for the ${getBrandName()} appointment system`,
+    )
     .setVersion('1.0')
     .addBearerAuth(
       {

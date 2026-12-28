@@ -1,6 +1,6 @@
 <h2>Chào {{patientName}},</h2>
 
-<p>Cảm ơn quý khách đã tin tưởng lựa chọn dịch vụ và thăm khám tại Smart Clinic ngày hôm nay. Buổi khám bệnh và tư vấn y khoa của quý khách với bác sĩ <strong>{{doctorName}}</strong> đã hoàn thành tốt đẹp.</p>
+<p>Cảm ơn quý khách đã tin tưởng lựa chọn dịch vụ và thăm khám tại {{brandName}} ngày hôm nay. Buổi khám bệnh và tư vấn y khoa của quý khách với bác sĩ <strong>{{doctorName}}</strong> đã hoàn thành tốt đẹp.</p>
 
 <div class="section-card">
     <div class="section-title">Tóm tắt thông tin buổi khám</div>
@@ -26,7 +26,7 @@
 {{#if hasPrescription}}
 <div class="status-alert pending">
     <div class="status-alert-title">Thông tin nhận đơn thuốc</div>
-    <div class="status-alert-body">Bác sĩ đã kê đơn thuốc điện tử cho quý khách. Kính mời quý khách di chuyển đến <strong>Quầy Dược / Nhà Thuốc của Smart Clinic</strong> để nhận thuốc và thanh toán chi phí đơn thuốc theo hướng dẫn của dược sĩ.</div>
+    <div class="status-alert-body">Bác sĩ đã kê đơn thuốc điện tử cho quý khách. Kính mời quý khách di chuyển đến <strong>Quầy Dược / Nhà Thuốc của {{brandName}}</strong> để nhận thuốc và thanh toán chi phí đơn thuốc theo hướng dẫn của dược sĩ.</div>
 </div>
 {{/if}}
 
@@ -34,4 +34,4 @@
 
 <p>Kính chúc quý khách và gia đình luôn dồi dào sức khỏe, bình an.</p>
 
-<p>Trân trọng,<br><strong>Đội ngũ phòng khám đa khoa Smart Clinic</strong></p>
+<p>Trân trọng,<br><strong>Đội ngũ {{brandName}}</strong></p>

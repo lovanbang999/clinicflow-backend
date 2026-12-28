@@ -28,7 +28,7 @@ describe('ValidationPipe', () => {
   });
 
   it('should pass if the validation succeeds', async () => {
-    const target = { name: 'SmartClinic', age: 5 };
+    const target = { name: 'Seedwell Clinic', age: 5 };
     const result = (await pipe.transform(target, metadata)) as TestDto;
     expect(result).toEqual(target);
   });
@@ -41,13 +41,17 @@ describe('ValidationPipe', () => {
   });
 
   it('should convert types implicitly due to enableImplicitConversion', async () => {
-    const target = { name: 'SmartClinic', age: '10' };
+    const target = { name: 'Seedwell Clinic', age: '10' };
     const result = (await pipe.transform(target, metadata)) as TestDto;
-    expect(result).toEqual({ name: 'SmartClinic', age: 10 }); // '10' converted to 10
+    expect(result).toEqual({ name: 'Seedwell Clinic', age: 10 }); // '10' converted to 10
   });
 
   it('should throw BadRequestException if forbidNonWhitelisted is active and non-whitelisted field is present', async () => {
-    const target = { name: 'SmartClinic', age: 10, unknownField: 'forbidden' };
+    const target = {
+      name: 'Seedwell Clinic',
+      age: 10,
+      unknownField: 'forbidden',
+    };
     await expect(pipe.transform(target, metadata)).rejects.toThrow(
       BadRequestException,
     );

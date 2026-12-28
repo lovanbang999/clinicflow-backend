@@ -15,7 +15,7 @@ import { UserRole } from '@prisma/client';
 export class AdminCreateUserDto {
   @ApiProperty({
     description: 'User email address',
-    example: 'john.doe@smartclinic.com',
+    example: 'john.doe@sclinic.tech',
   })
   @IsEmail({}, { message: 'Invalid email format' })
   @IsNotEmpty()
