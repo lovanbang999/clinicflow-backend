@@ -7,7 +7,9 @@ import {
   Min,
   Max,
   IsNumber,
+  MaxLength,
 } from 'class-validator';
+import { TEXT_LIMIT } from 'src/common/constants/text-limit.const';
 
 /**
  * DTO for PATCH /admin/doctors/:id/profile
@@ -23,6 +25,7 @@ export class AdminUpdateDoctorProfileDto {
   @IsOptional()
   @IsArray()
   @IsString({ each: true })
+  @MaxLength(TEXT_LIMIT.SHORT, { each: true })
   specialties?: string[];
 
   @ApiProperty({
@@ -34,6 +37,7 @@ export class AdminUpdateDoctorProfileDto {
   @IsOptional()
   @IsArray()
   @IsString({ each: true })
+  @MaxLength(TEXT_LIMIT.SHORT, { each: true })
   qualifications?: string[];
 
   @ApiProperty({
@@ -56,6 +60,7 @@ export class AdminUpdateDoctorProfileDto {
   })
   @IsOptional()
   @IsString()
+  @MaxLength(TEXT_LIMIT.LONG)
   bio?: string;
 
   @ApiProperty({
@@ -89,6 +94,7 @@ export class AdminUpdateDoctorProfileDto {
   @IsOptional()
   @IsArray()
   @IsString({ each: true })
+  @MaxLength(TEXT_LIMIT.SHORT, { each: true })
   serviceIds?: string[];
 
   @ApiProperty({
@@ -98,5 +104,6 @@ export class AdminUpdateDoctorProfileDto {
   })
   @IsOptional()
   @IsString()
+  @MaxLength(TEXT_LIMIT.SHORT)
   roomId?: string | null;
 }

@@ -1,11 +1,20 @@
-import { IsOptional, IsString, IsBoolean, IsInt, Min } from 'class-validator';
+import {
+  IsOptional,
+  IsString,
+  IsBoolean,
+  IsInt,
+  Min,
+  MaxLength,
+} from 'class-validator';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
+import { TEXT_LIMIT } from 'src/common/constants/text-limit.const';
 
 export class FilterRoomDto {
   @ApiPropertyOptional()
   @IsString()
   @IsOptional()
+  @MaxLength(TEXT_LIMIT.SHORT)
   search?: string;
 
   @ApiPropertyOptional()

@@ -9,16 +9,19 @@ import {
   IsBoolean,
 } from 'class-validator';
 import { Type } from 'class-transformer';
+import { TEXT_LIMIT } from 'src/common/constants/text-limit.const';
 
 export class AdminCreateMedicineDto {
   @ApiProperty({ example: 'MED-0001', description: 'Unique medicine code' })
   @IsString()
   @IsNotEmpty()
+  @MaxLength(TEXT_LIMIT.SHORT)
   code: string;
 
   @ApiProperty({ example: 'Paracetamol', description: 'Generic/chemical name' })
   @IsString()
   @IsNotEmpty()
+  @MaxLength(TEXT_LIMIT.SHORT)
   genericName: string;
 
   @ApiProperty({
@@ -28,21 +31,25 @@ export class AdminCreateMedicineDto {
   })
   @IsOptional()
   @IsString()
+  @MaxLength(TEXT_LIMIT.SHORT)
   brandName?: string;
 
   @ApiProperty({ required: false, example: '500mg' })
   @IsOptional()
   @IsString()
+  @MaxLength(TEXT_LIMIT.SHORT)
   concentration?: string;
 
   @ApiProperty({ required: false, example: 'Tablet / Viên nén' })
   @IsOptional()
   @IsString()
+  @MaxLength(TEXT_LIMIT.SHORT)
   dosageForm?: string;
 
   @ApiProperty({ required: false, default: 'viên' })
   @IsOptional()
   @IsString()
+  @MaxLength(TEXT_LIMIT.SHORT)
   defaultUnit?: string;
 
   @ApiProperty({
@@ -70,36 +77,43 @@ export class AdminCreateMedicineDto {
   @ApiProperty({ required: false, example: 'Take after meals' })
   @IsOptional()
   @IsString()
+  @MaxLength(TEXT_LIMIT.REPORT)
   notes?: string;
 
   @ApiProperty({ required: false, example: 'VD-21342-14' })
   @IsOptional()
   @IsString()
+  @MaxLength(TEXT_LIMIT.SHORT)
   registrationNumber?: string;
 
   @ApiProperty({ required: false, example: 'Paracetamol 500mg, Caffeine 65mg' })
   @IsOptional()
   @IsString()
+  @MaxLength(TEXT_LIMIT.REPORT)
   ingredients?: string;
 
   @ApiProperty({ required: false, example: 'Drowsiness, dry mouth' })
   @IsOptional()
   @IsString()
+  @MaxLength(TEXT_LIMIT.REPORT)
   sideEffects?: string;
 
   @ApiProperty({ required: false, example: 'Do not use with alcohol' })
   @IsOptional()
   @IsString()
+  @MaxLength(TEXT_LIMIT.REPORT)
   warnings?: string;
 
   @ApiProperty({ required: false, example: 'Sanofi' })
   @IsOptional()
   @IsString()
+  @MaxLength(TEXT_LIMIT.SHORT)
   manufacturerBrand?: string;
 
   @ApiProperty({ required: false, example: 'Vietnam' })
   @IsOptional()
   @IsString()
+  @MaxLength(TEXT_LIMIT.SHORT)
   country?: string;
 
   @ApiProperty({ required: false, example: 'https://example.com/med.png' })
@@ -114,10 +128,12 @@ export class AdminCreateMedicineDto {
   })
   @IsOptional()
   @IsString()
+  @MaxLength(TEXT_LIMIT.REPORT)
   usage?: string;
 
   @ApiProperty({ required: false, example: 'Pain relief, fever reduction' })
   @IsOptional()
   @IsString()
+  @MaxLength(TEXT_LIMIT.REPORT)
   uses?: string;
 }

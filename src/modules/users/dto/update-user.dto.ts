@@ -12,8 +12,11 @@ import {
   IsNumber,
 } from 'class-validator';
 import { UserRole, Gender } from '@prisma/client';
+import { TEXT_LIMIT } from 'src/common/constants/text-limit.const';
+import { NormalizeEmail } from 'src/common/decorators/normalize-email.decorator';
 
 export class UpdateUserDto {
+  @NormalizeEmail()
   @ApiProperty({
     description: 'User email address',
     example: 'john.doe@example.com',
@@ -99,6 +102,7 @@ export class UpdateUserDto {
   })
   @ValidateIf((o, v) => v !== undefined && v !== null)
   @IsString()
+  @MaxLength(TEXT_LIMIT.NOTE)
   lockReason?: string | null;
 
   @ApiProperty({
@@ -110,6 +114,7 @@ export class UpdateUserDto {
   @ValidateIf((o, v) => v !== undefined && v !== null && v !== '')
   @IsString()
   @MinLength(6, { message: 'Password must be at least 6 characters' })
+  @MaxLength(TEXT_LIMIT.PASSWORD)
   password?: string;
 
   @ApiProperty({
@@ -119,6 +124,7 @@ export class UpdateUserDto {
   })
   @ValidateIf((o, v) => v !== undefined && v !== null && v !== '')
   @IsString()
+  @MaxLength(TEXT_LIMIT.SHORT)
   bloodType?: string;
 
   @ApiProperty({
@@ -146,6 +152,7 @@ export class UpdateUserDto {
   })
   @ValidateIf((o, v) => v !== undefined && v !== null && v !== '')
   @IsString()
+  @MaxLength(TEXT_LIMIT.LONG)
   allergies?: string;
 
   @ApiProperty({
@@ -155,5 +162,6 @@ export class UpdateUserDto {
   })
   @ValidateIf((o, v) => v !== undefined && v !== null && v !== '')
   @IsString()
+  @MaxLength(TEXT_LIMIT.LONG)
   chronicConditions?: string;
 }

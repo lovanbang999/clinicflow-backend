@@ -647,9 +647,8 @@ export class BillingService {
         invoicePatientProfileFullName:
           invoice.booking?.patientProfile?.fullName,
         technicians,
-        generateQueueNumber: async (prefix: string) => {
-          return this.sequenceService.generateNextSequence(prefix);
-        },
+        generateQueueNumber: (prefix, tx) =>
+          this.sequenceService.generateNextSequence(prefix, tx),
       });
 
     // Add consultation booking to queue AFTER payment transaction commits

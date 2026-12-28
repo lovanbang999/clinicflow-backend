@@ -1,7 +1,14 @@
-import { IsOptional, IsString, IsBoolean, IsDateString } from 'class-validator';
+import {
+  IsOptional,
+  IsString,
+  IsBoolean,
+  IsDateString,
+  MaxLength,
+} from 'class-validator';
 import { Transform } from 'class-transformer';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { ScheduleSlotStatus } from '@prisma/client';
+import { TEXT_LIMIT } from 'src/common/constants/text-limit.const';
 
 export class FilterScheduleDto {
   @ApiPropertyOptional({
@@ -10,6 +17,7 @@ export class FilterScheduleDto {
   })
   @IsString()
   @IsOptional()
+  @MaxLength(TEXT_LIMIT.SHORT)
   doctorId?: string;
 
   @ApiPropertyOptional({

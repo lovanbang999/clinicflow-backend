@@ -7,8 +7,10 @@ import {
   IsOptional,
   Matches,
 } from 'class-validator';
+import { NormalizeEmail } from 'src/common/decorators/normalize-email.decorator';
 
 export class RegisterDto {
+  @NormalizeEmail()
   @ApiProperty({
     example: 'patient@clinic.com',
     description: 'User email address',

@@ -1,5 +1,12 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsBoolean, IsNotEmpty, IsOptional, IsString } from 'class-validator';
+import {
+  IsBoolean,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  MaxLength,
+} from 'class-validator';
+import { TEXT_LIMIT } from 'src/common/constants/text-limit.const';
 
 export class AdminSuspendUserDto {
   @ApiProperty({
@@ -18,5 +25,6 @@ export class AdminSuspendUserDto {
   })
   @IsString()
   @IsOptional()
+  @MaxLength(TEXT_LIMIT.NOTE)
   reason?: string;
 }

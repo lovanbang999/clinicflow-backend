@@ -10,6 +10,7 @@ import {
   IsBoolean,
 } from 'class-validator';
 import { Type } from 'class-transformer';
+import { TEXT_LIMIT } from 'src/common/constants/text-limit.const';
 
 export class AdminUpdateServiceDto {
   @ApiProperty({ required: false, example: 'General Checkup' })
@@ -28,6 +29,7 @@ export class AdminUpdateServiceDto {
   @ApiProperty({ required: false })
   @IsOptional()
   @IsString()
+  @MaxLength(TEXT_LIMIT.URL)
   iconUrl?: string;
 
   @ApiProperty({ required: false, example: 200000 })
@@ -62,6 +64,7 @@ export class AdminUpdateServiceDto {
   @ApiProperty({ required: false })
   @IsOptional()
   @IsString()
+  @MaxLength(TEXT_LIMIT.SHORT)
   categoryId?: string;
 
   @ApiProperty({ required: false })
@@ -73,5 +76,6 @@ export class AdminUpdateServiceDto {
   @ApiProperty({ required: false, type: [String] })
   @IsOptional()
   @IsString({ each: true })
+  @MaxLength(TEXT_LIMIT.SHORT, { each: true })
   tags?: string[];
 }

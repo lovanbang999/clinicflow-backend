@@ -1,6 +1,7 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsOptional, IsString, IsBoolean } from 'class-validator';
+import { IsOptional, IsString, IsBoolean, MaxLength } from 'class-validator';
 import { Transform } from 'class-transformer';
+import { TEXT_LIMIT } from 'src/common/constants/text-limit.const';
 
 export class FilterPatientDto {
   @ApiProperty({
@@ -23,6 +24,7 @@ export class FilterPatientDto {
   })
   @IsOptional()
   @IsString()
+  @MaxLength(TEXT_LIMIT.SHORT)
   search?: string;
 
   @ApiProperty({
@@ -51,6 +53,7 @@ export class FilterPatientDto {
   })
   @IsOptional()
   @IsString()
+  @MaxLength(TEXT_LIMIT.SHORT)
   gender?: string;
 
   @ApiProperty({
@@ -59,6 +62,7 @@ export class FilterPatientDto {
   })
   @IsOptional()
   @IsString()
+  @MaxLength(TEXT_LIMIT.SHORT)
   status?: string;
 
   @ApiProperty({
@@ -67,5 +71,6 @@ export class FilterPatientDto {
   })
   @IsOptional()
   @IsString()
+  @MaxLength(TEXT_LIMIT.SHORT)
   bloodType?: string;
 }

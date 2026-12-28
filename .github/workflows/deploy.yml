@@ -13,7 +13,7 @@ on:
 
 env:
   REGISTRY: ghcr.io
-  IMAGE_NAME: ${{ github.repository_owner }}/smartclinic-backend
+  IMAGE_NAME: ${{ github.repository_owner }}/sclinic-backend
 
 jobs:
   # ============================================================
@@ -22,6 +22,33 @@ jobs:
   check:
     name: 🔍 Checks
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: sclinic_test
+          POSTGRES_USER: sclinic
+          POSTGRES_PASSWORD: test
+          POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale-provider=icu --icu-locale=vi-VN"
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U sclinic -d sclinic_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+    # Values for this throwaway database only
+    env:
+      DATABASE_URL: postgresql://sclinic:test@localhost:5432/sclinic_test?schema=public
+      REDIS_HOST: localhost
+      REDIS_PORT: 6379
+      JWT_SECRET: ci-only-access-secret
+      JWT_REFRESH_SECRET: ci-only-refresh-secret
+
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -47,6 +74,16 @@ jobs:
 
       - name: Unit tests
         run: yarn test
+
+      - name: Migrations match the schema
+        run: |
+          yarn prisma migrate deploy
+          yarn prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code
+
+      - name: Tests on PostgreSQL
+        run: |
+          yarn prisma db seed
+          yarn test:e2e
 
       - name: Build
         run: yarn build
@@ -128,13 +165,16 @@ jobs:
             echo "📥 Pulling latest code..."
             git pull origin ${{ github.ref_name }}
 
+            if [ -z "${{ secrets.POSTGRES_PASSWORD }}" ]; then
+              echo "❌ The POSTGRES_* secrets are not set. Nothing was changed."
+              exit 1
+            fi
+
             echo "📝 Writing .env file from secrets..."
             cat > .env << 'ENVEOF'
-            MYSQL_ROOT_PASSWORD=${{ secrets.MYSQL_ROOT_PASSWORD }}
-            MYSQL_USER=${{ secrets.MYSQL_USER }}
-            MYSQL_PASSWORD=${{ secrets.MYSQL_PASSWORD }}
-            MYSQL_DATABASE=${{ secrets.MYSQL_DATABASE }}
-            DATABASE_URL=mysql://${{ secrets.MYSQL_USER }}:${{ secrets.MYSQL_PASSWORD }}@mysql:3306/${{ secrets.MYSQL_DATABASE }}
+            POSTGRES_DB=${{ secrets.POSTGRES_DB }}
+            POSTGRES_USER=${{ secrets.POSTGRES_USER }}
+            POSTGRES_PASSWORD=${{ secrets.POSTGRES_PASSWORD }}
             PORT=8080
             NODE_ENV=production
             JWT_SECRET=${{ secrets.JWT_SECRET }}
@@ -150,7 +190,6 @@ jobs:
             CLOUDINARY_CLOUD_NAME=${{ secrets.CLOUDINARY_CLOUD_NAME }}
             CLOUDINARY_API_KEY=${{ secrets.CLOUDINARY_API_KEY }}
             CLOUDINARY_API_SECRET=${{ secrets.CLOUDINARY_API_SECRET }}
-            CLOUDINARY_FOLDER=${{ secrets.CLOUDINARY_FOLDER }}
             GEMINI_API_KEY=${{ secrets.GEMINI_API_KEY }}
             CLOUDFLARE_ACCOUNT_ID=${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
             CLOUDFLARE_API_TOKEN=${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -163,20 +202,33 @@ jobs:
             REDIS_DB=0
             ENVEOF
 
+            # Backups run once their public key is set as a secret
+            if [ -n "${{ secrets.BACKUP_AGE_RECIPIENT }}" ]; then
+              {
+                echo "COMPOSE_FILE=docker-compose.yml:docker-compose.backup.yml"
+                echo "BACKUP_AGE_RECIPIENT=${{ secrets.BACKUP_AGE_RECIPIENT }}"
+                echo "BACKUP_REMOTE=${{ secrets.BACKUP_REMOTE }}"
+              } >> .env
+            fi
+
             echo "🔐 Logging into GitHub Container Registry..."
             echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
 
             echo "📦 Pulling latest Docker image..."
-            export BACKEND_IMAGE=ghcr.io/${{ github.repository_owner }}/smartclinic-backend:latest
+            export BACKEND_IMAGE=ghcr.io/${{ github.repository_owner }}/sclinic-backend:latest
             docker compose pull backend
 
-            echo "🗄️ Ensuring MySQL and Redis are running..."
-            docker compose up -d mysql redis
-            echo "⏳ Waiting for MySQL to be healthy..."
-            timeout 60 sh -c 'until docker compose exec mysql mysqladmin ping -h localhost -u"${{ secrets.MYSQL_USER }}" -p"${{ secrets.MYSQL_PASSWORD }}" 2>/dev/null; do sleep 2; done'
+            # Exists only on a server from before the rename. Stopped so that no
+            # result file arrives while the files are copied.
+            docker stop smartclinic_backend 2>/dev/null || true
+            sh scripts/copy-lab-files.sh
 
-            echo "🚀 Restarting backend service..."
-            docker compose up -d --no-deps --remove-orphans backend
+            echo "🚀 Starting PostgreSQL, Redis and the backend..."
+            docker compose up -d --build --wait --wait-timeout 120 postgres redis
+            if [ -n "${{ secrets.BACKUP_AGE_RECIPIENT }}" ]; then
+              docker compose up -d --build backup
+            fi
+            docker compose up -d --no-build --remove-orphans backend
 
             echo "🧹 Cleaning up old images..."
             docker image prune -f

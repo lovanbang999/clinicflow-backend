@@ -3,28 +3,34 @@ import {
   IsOptional,
   IsString,
   ValidateIf,
+  MaxLength,
 } from 'class-validator';
 import { ApiPropertyOptional } from '@nestjs/swagger';
+import { TEXT_LIMIT } from 'src/common/constants/text-limit.const';
 
 export class SaveDiagnosisDto {
   @ApiPropertyOptional({ description: 'ICD-10 code e.g. "M54.5"' })
   @IsOptional()
   @IsString()
+  @MaxLength(TEXT_LIMIT.SHORT)
   diagnosisCode?: string;
 
   @ApiPropertyOptional({ description: 'Human-readable diagnosis name' })
   @IsOptional()
   @IsString()
+  @MaxLength(TEXT_LIMIT.LONG)
   diagnosisName?: string;
 
   @ApiPropertyOptional({ description: 'Treatment plan' })
   @IsOptional()
   @IsString()
+  @MaxLength(TEXT_LIMIT.LONG)
   treatmentPlan?: string;
 
   @ApiPropertyOptional({ description: "Doctor's notes" })
   @IsOptional()
   @IsString()
+  @MaxLength(TEXT_LIMIT.LONG)
   doctorNotes?: string;
 
   @ApiPropertyOptional({
@@ -39,5 +45,6 @@ export class SaveDiagnosisDto {
   @ApiPropertyOptional({ description: 'Follow-up instructions' })
   @IsOptional()
   @IsString()
+  @MaxLength(TEXT_LIMIT.LONG)
   followUpNote?: string;
 }

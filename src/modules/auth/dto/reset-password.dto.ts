@@ -1,7 +1,16 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsEmail, IsString, Length, MinLength } from 'class-validator';
+import {
+  IsEmail,
+  IsString,
+  Length,
+  MinLength,
+  MaxLength,
+} from 'class-validator';
+import { TEXT_LIMIT } from 'src/common/constants/text-limit.const';
+import { NormalizeEmail } from 'src/common/decorators/normalize-email.decorator';
 
 export class ResetPasswordDto {
+  @NormalizeEmail()
   @ApiProperty({
     example: 'patient@clinic.com',
     description: 'User email address',
@@ -24,5 +33,6 @@ export class ResetPasswordDto {
   })
   @IsString()
   @MinLength(8, { message: 'Password must be at least 8 characters' })
+  @MaxLength(TEXT_LIMIT.PASSWORD)
   newPassword: string;
 }

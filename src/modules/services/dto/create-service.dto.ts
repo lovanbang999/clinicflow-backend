@@ -11,6 +11,7 @@ import {
   MaxLength,
 } from 'class-validator';
 import { Type } from 'class-transformer';
+import { TEXT_LIMIT } from 'src/common/constants/text-limit.const';
 
 export class CreateServiceDto {
   @ApiProperty({
@@ -42,6 +43,7 @@ export class CreateServiceDto {
   })
   @IsOptional()
   @IsString()
+  @MaxLength(TEXT_LIMIT.URL)
   iconUrl?: string;
 
   @ApiProperty({
@@ -86,5 +88,6 @@ export class CreateServiceDto {
   })
   @IsString()
   @IsNotEmpty({ message: 'Category is required' })
+  @MaxLength(TEXT_LIMIT.SHORT)
   categoryId: string;
 }

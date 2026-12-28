@@ -8,6 +8,7 @@ import {
 } from '@prisma/client';
 import { ILabOrderRepository } from '../interfaces/lab-order.repository.interface';
 import { PrismaService } from '../prisma/prisma.service';
+import { containsText, matchesSearch } from 'src/common/utils/search-text.util';
 
 @Injectable()
 export class PrismaLabOrderRepository implements ILabOrderRepository {
@@ -503,15 +504,8 @@ export class PrismaLabOrderRepository implements ILabOrderRepository {
     if (params.search) {
       where.booking = {
         OR: [
-          { bookingCode: { contains: params.search } },
-          {
-            patientProfile: {
-              OR: [
-                { fullName: { contains: params.search } },
-                { patientCode: { contains: params.search } },
-              ],
-            },
-          },
+          { bookingCode: containsText(params.search) },
+          { patientProfile: matchesSearch(params.search) },
         ],
       };
     }

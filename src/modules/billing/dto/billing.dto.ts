@@ -7,10 +7,12 @@ import {
   IsUUID,
   IsArray,
   ValidateNested,
+  MaxLength,
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { InvoiceStatus, InvoiceType, PaymentMethod } from '@prisma/client';
 import { Type } from 'class-transformer';
+import { TEXT_LIMIT } from 'src/common/constants/text-limit.const';
 
 export class CreateInvoiceDto {
   @ApiProperty({ description: 'Booking ID to create invoice for' })
@@ -30,6 +32,7 @@ export class CreateInvoiceDto {
   @ApiPropertyOptional()
   @IsString()
   @IsOptional()
+  @MaxLength(TEXT_LIMIT.NOTE)
   notes?: string;
 
   @ApiPropertyOptional({
@@ -81,6 +84,7 @@ export class AddInvoiceItemDto {
 
   @ApiProperty({ example: 'Khám tổng quát' })
   @IsString()
+  @MaxLength(TEXT_LIMIT.SHORT)
   itemName: string;
 
   @ApiProperty({ type: Number, example: 150000 })
@@ -134,6 +138,7 @@ export class ConfirmPaymentDto {
   })
   @IsString()
   @IsOptional()
+  @MaxLength(TEXT_LIMIT.SHORT)
   transactionRef?: string;
 
   @ApiPropertyOptional({
@@ -141,6 +146,7 @@ export class ConfirmPaymentDto {
   })
   @IsString()
   @IsOptional()
+  @MaxLength(TEXT_LIMIT.SHORT)
   insuranceNumber?: string;
 
   @ApiPropertyOptional({ description: 'Link payment to a specific lab order' })
@@ -151,5 +157,6 @@ export class ConfirmPaymentDto {
   @ApiPropertyOptional()
   @IsString()
   @IsOptional()
+  @MaxLength(TEXT_LIMIT.NOTE)
   notes?: string;
 }

@@ -4,8 +4,8 @@ import {
   OnModuleInit,
   OnModuleDestroy,
 } from '@nestjs/common';
-import { PrismaMariaDb } from '@prisma/adapter-mariadb';
 import { PrismaClient } from '@prisma/client';
+import { createPgAdapter } from './pg-adapter';
 
 @Injectable()
 export class PrismaService
@@ -15,16 +15,17 @@ export class PrismaService
   private readonly logger = new Logger(PrismaService.name);
 
   constructor() {
-    const url = new URL(process.env.DATABASE_URL!);
-    const adapter = new PrismaMariaDb({
-      host: url.hostname,
-      port: parseInt(url.port) || 3306,
-      user: url.username,
-      password: url.password,
-      database: url.pathname.replace('/', ''),
-      allowPublicKeyRetrieval: true,
+    super({
+      adapter: createPgAdapter(),
+      // Only for searching; it must not appear in API responses
+      omit: {
+        user: { searchText: true },
+        patientProfile: { searchText: true },
+        service: { searchText: true },
+        medicine: { searchText: true },
+        icd10Code: { searchText: true },
+      },
     });
-    super({ adapter });
   }
 
   async onModuleInit(): Promise<void> {

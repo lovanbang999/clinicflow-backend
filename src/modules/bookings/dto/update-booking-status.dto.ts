@@ -1,6 +1,7 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsEnum, IsOptional, IsString } from 'class-validator';
+import { IsEnum, IsOptional, IsString, MaxLength } from 'class-validator';
 import { BookingStatus } from '@prisma/client';
+import { TEXT_LIMIT } from 'src/common/constants/text-limit.const';
 
 export class UpdateBookingStatusDto {
   @ApiProperty({
@@ -18,6 +19,7 @@ export class UpdateBookingStatusDto {
   })
   @IsOptional()
   @IsString()
+  @MaxLength(TEXT_LIMIT.NOTE)
   reason?: string;
 
   @ApiProperty({
@@ -27,5 +29,6 @@ export class UpdateBookingStatusDto {
   })
   @IsOptional()
   @IsString()
+  @MaxLength(TEXT_LIMIT.LONG)
   doctorNotes?: string;
 }

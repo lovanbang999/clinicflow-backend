@@ -70,7 +70,7 @@ export interface IRedisClient {
         // CRITICAL: Prevent unhandled error event crashes in Node.js when Redis is offline!
         redis.on('error', (err: Error) => {
           logger.warn(
-            `Redis connection error: ${err.message}. Gracefully degraded to PostgreSQL/MySQL fallback.`,
+            `Redis connection error: ${err.message}. Gracefully degraded to PostgreSQL fallback.`,
           );
         });
 

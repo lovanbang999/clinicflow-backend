@@ -1,5 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsNotEmpty, IsString, MinLength } from 'class-validator';
+import { IsNotEmpty, IsString, MinLength, MaxLength } from 'class-validator';
+import { TEXT_LIMIT } from 'src/common/constants/text-limit.const';
 
 export class CancelBookingDto {
   @ApiProperty({
@@ -12,5 +13,6 @@ export class CancelBookingDto {
   @MinLength(10, {
     message: 'Please provide a more detailed reason (at least 10 characters)',
   })
+  @MaxLength(TEXT_LIMIT.NOTE)
   reason: string;
 }

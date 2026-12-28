@@ -15,6 +15,7 @@ import {
 } from '../interfaces/user.repository.interface';
 import { PrismaService } from '../prisma/prisma.service';
 import { getSkip } from 'src/common/utils/pagination.util';
+import { matchesSearch } from 'src/common/utils/search-text.util';
 
 @Injectable()
 export class PrismaStaffRepository implements IStaffRepository {
@@ -394,10 +395,7 @@ export class PrismaStaffRepository implements IStaffRepository {
     }
 
     if (search) {
-      where.OR = [
-        { fullName: { contains: search } },
-        { email: { contains: search } },
-      ];
+      Object.assign(where, matchesSearch(search));
     }
 
     if (specialty) {

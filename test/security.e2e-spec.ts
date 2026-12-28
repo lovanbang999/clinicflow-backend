@@ -45,6 +45,7 @@ describe('Security & OTP Policy (e2e)', () => {
   it('should block OTP after 5 failed attempts (Brute-force protection)', async () => {
     // Send 6 invalid requests sequentially to prevent Supertest race conditions
     const email = 'bruteforce@example.com';
+    const statuses: number[] = [];
     for (let i = 0; i < 6; i++) {
       const res = (await request(app.getHttpServer())
         .post('/auth/verify-email')
@@ -52,7 +53,10 @@ describe('Security & OTP Policy (e2e)', () => {
           email,
           code: '000000',
         })) as request.Response;
-      expect([404, 400]).toContain(res.status);
+      statuses.push(res.status);
     }
+    // Five tries a minute per address, then the rate limit answers
+    statuses.slice(0, 5).forEach((s) => expect([404, 400]).toContain(s));
+    expect(statuses[5]).toBe(429);
   });
 });

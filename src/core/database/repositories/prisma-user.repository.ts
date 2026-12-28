@@ -8,6 +8,7 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { UserFilterInput } from '../types/user.repository.types';
 import { getSkip } from 'src/common/utils/pagination.util';
+import { matchesSearch } from 'src/common/utils/search-text.util';
 
 const USER_SORT_FIELDS = new Set([
   'createdAt',
@@ -130,11 +131,7 @@ export class PrismaUserRepository implements IUserRepository {
     }
 
     if (search) {
-      where.OR = [
-        { fullName: { contains: search } },
-        { email: { contains: search } },
-        { phone: { contains: search } },
-      ];
+      Object.assign(where, matchesSearch(search));
     }
 
     const safeSortBy = USER_SORT_FIELDS.has(sortBy) ? sortBy : 'createdAt';

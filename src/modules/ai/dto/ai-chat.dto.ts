@@ -10,6 +10,7 @@ import {
   MaxLength,
   Min,
 } from 'class-validator';
+import { TEXT_LIMIT } from 'src/common/constants/text-limit.const';
 
 export class ChatStreamDto {
   @IsOptional()
@@ -23,6 +24,7 @@ export class ChatStreamDto {
 
   @IsOptional()
   @IsString()
+  @MaxLength(TEXT_LIMIT.SHORT)
   sessionId?: string;
 }
 

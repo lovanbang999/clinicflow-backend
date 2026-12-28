@@ -1,7 +1,9 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { IsEmail, IsString, MaxLength, MinLength } from 'class-validator';
+import { NormalizeEmail } from 'src/common/decorators/normalize-email.decorator';
 
 export class LoginDto {
+  @NormalizeEmail()
   @ApiProperty({
     example: 'patient@clinic.com',
     description: 'User email address',

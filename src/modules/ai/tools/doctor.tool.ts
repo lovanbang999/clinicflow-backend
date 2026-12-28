@@ -4,6 +4,7 @@ import {
   I_USER_REPOSITORY,
 } from 'src/core/database/interfaces/user.repository.interface';
 import { CLINIC_TIMEZONE } from 'src/common/utils/date.util';
+import { matchesSearch } from 'src/common/utils/search-text.util';
 
 @Injectable()
 export class DoctorTool {
@@ -19,7 +20,7 @@ export class DoctorTool {
       where: {
         role: 'DOCTOR',
         isActive: true,
-        ...(doctorName ? { fullName: { contains: doctorName } } : {}),
+        ...(doctorName ? matchesSearch(doctorName) : {}),
       },
       select: {
         id: true,

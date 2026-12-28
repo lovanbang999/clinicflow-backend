@@ -10,8 +10,11 @@ import {
   IsNotEmpty,
 } from 'class-validator';
 import { UserRole } from '@prisma/client';
+import { TEXT_LIMIT } from 'src/common/constants/text-limit.const';
+import { NormalizeEmail } from 'src/common/decorators/normalize-email.decorator';
 
 export class CreateUserDto {
+  @NormalizeEmail()
   @ApiProperty({
     description: 'User email address',
     example: 'john.doe@example.com',
@@ -28,6 +31,7 @@ export class CreateUserDto {
   @IsString()
   @IsNotEmpty()
   @MinLength(8, { message: 'Password must be at least 8 characters' })
+  @MaxLength(TEXT_LIMIT.PASSWORD)
   password: string;
 
   @ApiProperty({
@@ -64,16 +68,19 @@ export class CreateUserDto {
   @ApiProperty({ required: false })
   @IsOptional()
   @IsString({ each: true })
+  @MaxLength(TEXT_LIMIT.SHORT, { each: true })
   specialties?: string[];
 
   @ApiProperty({ required: false })
   @IsOptional()
   @IsString({ each: true })
+  @MaxLength(TEXT_LIMIT.SHORT, { each: true })
   qualifications?: string[];
 
   @ApiProperty({ required: false })
   @IsOptional()
   @IsString()
+  @MaxLength(TEXT_LIMIT.LONG)
   bio?: string;
 
   @ApiProperty({ required: false })

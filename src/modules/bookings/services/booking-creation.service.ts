@@ -237,6 +237,7 @@ export class BookingCreationService {
       doctorId,
       new Date(`${bookingDate}T00:00:00.000Z`),
     );
+    const maxWalkIns = slot?.maxQueueSize ?? 10;
 
     if (isPreBooked) {
       // Mô hình A: Pre-booking requires startTime, but serviceId is optional
@@ -263,11 +264,10 @@ export class BookingCreationService {
           new Date(`${bookingDate}T00:00:00.000Z`),
         );
 
-      const maxQueue = slot?.maxQueueSize ?? 10;
-      if (walkInCount >= maxQueue) {
+      if (walkInCount >= maxWalkIns) {
         throw new ApiException(
           MessageCodes.QUEUE_SLOT_FULL,
-          `Walk-in queue is full for this doctor today (max ${maxQueue})`,
+          `Walk-in queue is full for this doctor today (max ${maxWalkIns})`,
           409,
           'Booking creation failed',
         );
@@ -293,6 +293,7 @@ export class BookingCreationService {
         createdById,
         roomId: slot?.roomId || undefined,
         maxSlotsPerHour,
+        maxWalkIns,
       });
 
     this.bookingNotification.sendBookingNotification(booking).catch((error) => {
@@ -388,6 +389,7 @@ export class BookingCreationService {
       doctorId,
       new Date(`${bookingDate}T00:00:00.000Z`),
     );
+    const maxWalkIns = slot?.maxQueueSize ?? 10;
 
     if (!isPreBooked) {
       const walkInCount =
@@ -395,11 +397,10 @@ export class BookingCreationService {
           doctorId,
           new Date(`${bookingDate}T00:00:00.000Z`),
         );
-      const maxQueue = slot?.maxQueueSize ?? 10;
-      if (walkInCount >= maxQueue) {
+      if (walkInCount >= maxWalkIns) {
         throw new ApiException(
           MessageCodes.QUEUE_SLOT_FULL,
-          `Walk-in queue is full for this doctor today (max ${maxQueue})`,
+          `Walk-in queue is full for this doctor today (max ${maxWalkIns})`,
           409,
           'Direct service booking failed',
         );
@@ -444,6 +445,7 @@ export class BookingCreationService {
         roomId: slot?.roomId ?? undefined,
         maxSlotsPerHour:
           primaryService.maxSlotsPerHour ?? slot?.maxPatients ?? 1,
+        maxWalkIns,
         services: services.map((s) => ({
           id: s.id,
           name: s.name,

@@ -5,18 +5,21 @@ generator client {
 }
 
 datasource db {
-  provider = "mysql"
+  provider = "postgresql"
 }
 
 model Icd10Code {
-  id        String   @id @default(uuid())
-  code      String   @unique
-  name      String
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id         String   @id @default(uuid())
+  code       String   @unique
+  name       String
+  createdAt  DateTime @default(now())
+  /// Filled in by a database trigger, see migration search_and_guards. Never write to it.
+  searchText String   @default("")
+  updatedAt  DateTime @updatedAt
 
   @@index([code])
   @@index([name])
+  @@index([searchText(ops: raw("gin_trgm_ops"))], type: Gin)
   @@map("icd10_codes")
 }
 
@@ -37,6 +40,8 @@ model User {
   isPasswordTemp                Boolean                    @default(false)
   deletedAt                     DateTime?
   createdAt                     DateTime                   @default(now())
+  /// Filled in by a database trigger, see migration search_and_guards. Never write to it.
+  searchText                    String                     @default("")
   updatedAt                     DateTime                   @updatedAt
   aiChatSessions                AiChatSession[]
   auditLogs                     AuditLog[]                 @relation("ActorLogs")
@@ -64,6 +69,7 @@ model User {
   @@index([email])
   @@index([role])
   @@index([phone])
+  @@index([searchText(ops: raw("gin_trgm_ops"))], type: Gin)
   @@map("users")
 }
 
@@ -166,7 +172,7 @@ model DoctorOffDay {
 
   @@unique([doctorId, offDate])
   @@index([doctorId])
-  @@index([approvedBy], map: "doctor_off_days_approvedBy_fkey")
+  @@index([approvedBy])
   @@map("doctor_off_days")
 }
 
@@ -261,6 +267,8 @@ model PatientProfile {
   occupation               String?
   ethnicity                String?
   createdAt                DateTime  @default(now())
+  /// Filled in by a database trigger, see migration search_and_guards. Never write to it.
+  searchText               String    @default("")
   updatedAt                DateTime  @updatedAt
   bookings                 Booking[]
   user                     User?     @relation(fields: [userId], references: [id])
@@ -269,6 +277,7 @@ model PatientProfile {
   @@index([patientCode])
   @@index([phone])
   @@index([nationalId])
+  @@index([searchText(ops: raw("gin_trgm_ops"))], type: Gin)
   @@map("patient_profiles")
 }
 
@@ -320,6 +329,8 @@ model Service {
   isActive           Boolean             @default(true)
   deletedAt          DateTime?
   createdAt          DateTime            @default(now())
+  /// Filled in by a database trigger, see migration search_and_guards. Never write to it.
+  searchText         String              @default("")
   updatedAt          DateTime            @updatedAt
   labFormType        LabFormType         @default(GENERAL)
   bookings           Booking[]
@@ -333,6 +344,7 @@ model Service {
   @@index([categoryId])
   @@index([serviceCode])
   @@index([performerType])
+  @@index([searchText(ops: raw("gin_trgm_ops"))], type: Gin)
   @@map("services")
 }
 
@@ -386,10 +398,10 @@ model Booking {
   @@index([doctorId, bookingDate, status])
   @@index([patientProfileId, status])
   @@index([bookingDate, status])
-  @@index([bookedBy], map: "bookings_bookedBy_fkey")
-  @@index([cancelledBy], map: "bookings_cancelledBy_fkey")
-  @@index([roomId], map: "bookings_roomId_fkey")
-  @@index([serviceId], map: "bookings_serviceId_fkey")
+  @@index([bookedBy])
+  @@index([cancelledBy])
+  @@index([roomId])
+  @@index([serviceId])
   @@map("bookings")
 }
 
@@ -423,8 +435,8 @@ model BookingQueue {
   updatedAt            DateTime  @updatedAt
   booking              Booking   @relation(fields: [bookingId], references: [id], onDelete: Cascade)
 
+  @@unique([doctorId, queueDate, queuePosition])
   @@index([doctorId, queueDate])
-  @@index([doctorId, queueDate, queuePosition])
   @@index([doctorId, queueDate, isPreBooked, scheduledTime])
   @@map("booking_queue")
 }
@@ -443,7 +455,7 @@ model BookingStatusHistory {
 
   @@index([bookingId])
   @@index([createdAt])
-  @@index([changedById], map: "booking_status_history_changedById_fkey")
+  @@index([changedById])
   @@map("booking_status_history")
 }
 
@@ -527,9 +539,9 @@ model VisitServiceOrder {
   @@index([patientProfileId])
   @@index([bookingId])
   @@index([status])
-  @@index([serviceId], map: "visit_service_orders_serviceId_fkey")
-  @@index([roomId], map: "visit_service_orders_roomId_fkey")
-  @@index([performedBy], map: "visit_service_orders_performedBy_fkey")
+  @@index([serviceId])
+  @@index([roomId])
+  @@index([performedBy])
   @@map("visit_service_orders")
 }
 
@@ -560,8 +572,8 @@ model LabOrder {
 
   @@index([patientProfileId])
   @@index([medicalRecordId])
-  @@index([bookingId], map: "lab_orders_bookingId_fkey")
-  @@index([serviceId], map: "lab_orders_serviceId_fkey")
+  @@index([bookingId])
+  @@index([serviceId])
   @@index([doctorId])
   @@index([status])
   @@index([assignedTechnicianId])
@@ -583,7 +595,7 @@ model LabResult {
   recordedByUser User     @relation("RecordedByUser", fields: [recordedBy], references: [id])
 
   @@index([labOrderId])
-  @@index([recordedBy], map: "lab_results_recordedBy_fkey")
+  @@index([recordedBy])
   @@map("lab_results")
 }
 
@@ -612,12 +624,15 @@ model Medicine {
   usage              String?            @db.Text
   uses               String?            @db.Text
   createdAt          DateTime           @default(now())
+  /// Filled in by a database trigger, see migration search_and_guards. Never write to it.
+  searchText         String             @default("")
   updatedAt          DateTime           @updatedAt
   prescriptionItems  PrescriptionItem[]
 
   @@index([genericName])
   @@index([code])
   @@index([isActive])
+  @@index([searchText(ops: raw("gin_trgm_ops"))], type: Gin)
   @@map("medicines")
 }
 
@@ -640,7 +655,7 @@ model Prescription {
 
   @@index([patientProfileId])
   @@index([medicalRecordId])
-  @@index([pharmacyInvoiceId], map: "prescriptions_pharmacyInvoiceId_fkey")
+  @@index([pharmacyInvoiceId])
   @@map("prescriptions")
 }
 
@@ -666,9 +681,9 @@ model PrescriptionItem {
   visitServiceOrder   VisitServiceOrder? @relation(fields: [visitServiceOrderId], references: [id])
 
   @@index([prescriptionId])
-  @@index([labOrderId], map: "prescription_items_labOrderId_fkey")
-  @@index([visitServiceOrderId], map: "prescription_items_visitServiceOrderId_fkey")
-  @@index([medicineId], map: "prescription_items_medicineId_fkey")
+  @@index([labOrderId])
+  @@index([visitServiceOrderId])
+  @@index([medicineId])
   @@map("prescription_items")
 }
 
@@ -752,7 +767,7 @@ model Payment {
 
   @@index([invoiceId])
   @@index([paidAt])
-  @@index([confirmedBy], map: "payments_confirmedBy_fkey")
+  @@index([confirmedBy])
   @@map("payments")
 }
 
@@ -818,7 +833,7 @@ model SystemConfig {
   updatedByUser User?    @relation("UpdatedByUser", fields: [updatedBy], references: [id])
 
   @@index([category])
-  @@index([updatedBy], map: "system_configs_updatedBy_fkey")
+  @@index([updatedBy])
   @@map("system_configs")
 }
 
@@ -844,7 +859,7 @@ model AiChatSession {
   @@index([userId, startedAt(sort: Desc)])
   @@index([outcome])
   @@index([startedAt])
-  @@index([bookingId], map: "ai_chat_sessions_bookingId_fkey")
+  @@index([bookingId])
   @@map("ai_chat_sessions")
 }
 

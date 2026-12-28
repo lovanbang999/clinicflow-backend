@@ -6,17 +6,21 @@ import {
   Min,
   Max,
   IsBoolean,
+  MaxLength,
 } from 'class-validator';
+import { TEXT_LIMIT } from 'src/common/constants/text-limit.const';
 
 export class UpdateBookingRulesDto {
   @ApiPropertyOptional({ example: '08:00' })
   @IsOptional()
   @IsString()
+  @MaxLength(TEXT_LIMIT.SHORT)
   openTime?: string;
 
   @ApiPropertyOptional({ example: '17:00' })
   @IsOptional()
   @IsString()
+  @MaxLength(TEXT_LIMIT.SHORT)
   closeTime?: string;
 
   @ApiPropertyOptional({ example: 15, description: 'Slot duration in minutes' })

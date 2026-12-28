@@ -1,5 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsNotEmpty, IsOptional, IsString } from 'class-validator';
+import { IsNotEmpty, IsOptional, IsString, MaxLength } from 'class-validator';
+import { TEXT_LIMIT } from 'src/common/constants/text-limit.const';
 
 export class CreateLabOrderDto {
   @ApiProperty({
@@ -8,6 +9,7 @@ export class CreateLabOrderDto {
   })
   @IsString()
   @IsNotEmpty()
+  @MaxLength(TEXT_LIMIT.SHORT)
   bookingId: string;
 
   @ApiProperty({
@@ -16,6 +18,7 @@ export class CreateLabOrderDto {
   })
   @IsString()
   @IsNotEmpty()
+  @MaxLength(TEXT_LIMIT.SHORT)
   testName: string;
 
   @ApiProperty({
@@ -25,6 +28,7 @@ export class CreateLabOrderDto {
   })
   @IsString()
   @IsOptional()
+  @MaxLength(TEXT_LIMIT.LONG)
   testDescription?: string;
 
   @ApiPropertyOptional({
@@ -32,6 +36,7 @@ export class CreateLabOrderDto {
   })
   @IsString()
   @IsOptional()
+  @MaxLength(TEXT_LIMIT.SHORT)
   serviceId?: string;
 
   @ApiPropertyOptional({
@@ -41,5 +46,6 @@ export class CreateLabOrderDto {
   })
   @IsString()
   @IsOptional()
+  @MaxLength(TEXT_LIMIT.SHORT)
   assignedTechnicianId?: string;
 }

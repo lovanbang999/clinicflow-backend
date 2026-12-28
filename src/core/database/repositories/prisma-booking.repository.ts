@@ -27,6 +27,8 @@ import {
 } from '../types/repository-input.types';
 import { getSkip } from 'src/common/utils/pagination.util';
 import { formatSequenceCode } from 'src/common/utils/code.util';
+import { containsText, matchesSearch } from 'src/common/utils/search-text.util';
+import { lockDoctor } from '../row-lock';
 
 const bookingInclude = BookingInclude;
 
@@ -116,7 +118,7 @@ export class PrismaBookingRepository implements IBookingRepository {
   ): Promise<BookingWithRelations> {
     return this.prisma.$transaction(async (tx) => {
       // Acquire row lock on doctor to serialize concurrent slot reservations/bookings
-      await tx.$queryRaw`SELECT id FROM users WHERE id = ${input.doctorId} FOR UPDATE`;
+      await lockDoctor(tx, input.doctorId);
 
       const confirmedBookings = await tx.booking.count({
         where: {
@@ -193,7 +195,7 @@ export class PrismaBookingRepository implements IBookingRepository {
   ): Promise<BookingWithRelations> {
     return this.prisma.$transaction(async (tx) => {
       if (input.isPreBooked && input.startTime) {
-        await tx.$queryRaw`SELECT id FROM users WHERE id = ${input.doctorId} FOR UPDATE`;
+        await lockDoctor(tx, input.doctorId);
 
         const confirmedBookings = await tx.booking.count({
           where: {
@@ -219,6 +221,8 @@ export class PrismaBookingRepository implements IBookingRepository {
             409,
           );
         }
+      } else if (!input.isPreBooked) {
+        await this.requireWalkInPlace(tx, input);
       }
 
       const newBooking = await tx.booking.create({
@@ -268,7 +272,7 @@ export class PrismaBookingRepository implements IBookingRepository {
   ): Promise<BookingWithRelations> {
     return this.prisma.$transaction(async (tx) => {
       if (input.isPreBooked && input.startTime) {
-        await tx.$queryRaw`SELECT id FROM users WHERE id = ${input.doctorId} FOR UPDATE`;
+        await lockDoctor(tx, input.doctorId);
 
         const confirmedBookings = await tx.booking.count({
           where: {
@@ -294,6 +298,8 @@ export class PrismaBookingRepository implements IBookingRepository {
             409,
           );
         }
+      } else if (!input.isPreBooked) {
+        await this.requireWalkInPlace(tx, input);
       }
 
       const primaryService = input.services[0];
@@ -689,20 +695,8 @@ export class PrismaBookingRepository implements IBookingRepository {
 
     if (search) {
       where.OR = [
-        { bookingCode: { contains: search } },
-        {
-          patientProfile: {
-            fullName: { contains: search },
-          },
-        },
-        {
-          patientProfile: {
-            patientCode: { contains: search },
-          },
-        },
-        {
-          patientProfile: { phone: { contains: search } },
-        },
+        { bookingCode: containsText(search) },
+        { patientProfile: matchesSearch(search) },
       ];
     }
 
@@ -712,7 +706,10 @@ export class PrismaBookingRepository implements IBookingRepository {
         include: bookingInclude,
         skip: getSkip(page, limit),
         take: limit,
-        orderBy: [{ bookingDate: 'desc' }, { startTime: 'desc' }],
+        orderBy: [
+          { bookingDate: 'desc' },
+          { startTime: { sort: 'desc', nulls: 'last' } },
+        ],
       }),
       this.prisma.booking.count({ where }),
     ]);
@@ -769,7 +766,10 @@ export class PrismaBookingRepository implements IBookingRepository {
         },
         skip: getSkip(page, limit),
         take: limit,
-        orderBy: [{ bookingDate: 'desc' }, { startTime: 'desc' }],
+        orderBy: [
+          { bookingDate: 'desc' },
+          { startTime: { sort: 'desc', nulls: 'last' } },
+        ],
       }),
       this.prisma.booking.count({ where }),
     ]);
@@ -783,14 +783,9 @@ export class PrismaBookingRepository implements IBookingRepository {
     page: number,
     limit: number,
   ): Promise<{ patients: any[]; total: number }> {
-    const patientWhere: Prisma.PatientProfileWhereInput = {};
-    if (search) {
-      patientWhere.OR = [
-        { fullName: { contains: search } },
-        { patientCode: { contains: search } },
-        { phone: { contains: search } },
-      ];
-    }
+    const patientWhere: Prisma.PatientProfileWhereInput = search
+      ? matchesSearch(search)
+      : {};
 
     // Get distinct patientProfileIds that have at least one COMPLETED booking with this doctor
     const completedPatientIds = await this.prisma.booking.findMany({
@@ -950,7 +945,7 @@ export class PrismaBookingRepository implements IBookingRepository {
         },
       },
       include: BookingInclude,
-      orderBy: { startTime: 'asc' },
+      orderBy: { startTime: { sort: 'asc', nulls: 'first' } },
     });
   }
 
@@ -1049,16 +1044,8 @@ export class PrismaBookingRepository implements IBookingRepository {
     const searchFilter: Prisma.BookingWhereInput | undefined = search
       ? {
           OR: [
-            { bookingCode: { contains: search } },
-            {
-              patientProfile: {
-                OR: [
-                  { fullName: { contains: search } },
-                  { phone: { contains: search } },
-                  { patientCode: { contains: search } },
-                ],
-              },
-            },
+            { bookingCode: containsText(search) },
+            { patientProfile: matchesSearch(search) },
           ],
         }
       : undefined;
@@ -1137,8 +1124,9 @@ export class PrismaBookingRepository implements IBookingRepository {
   async countActiveWalkInBookings(
     doctorId: string,
     bookingDate: Date,
+    client: Prisma.TransactionClient = this.prisma,
   ): Promise<number> {
-    return this.prisma.booking.count({
+    return client.booking.count({
       where: {
         doctorId,
         bookingDate,
@@ -1148,6 +1136,27 @@ export class PrismaBookingRepository implements IBookingRepository {
         },
       },
     });
+  }
+
+  /** The service checks this too, but only the lock stops two desks at once. */
+  private async requireWalkInPlace(
+    tx: Prisma.TransactionClient,
+    input: { doctorId: string; bookingDate: Date; maxWalkIns: number },
+  ): Promise<void> {
+    await lockDoctor(tx, input.doctorId);
+    const count = await this.countActiveWalkInBookings(
+      input.doctorId,
+      input.bookingDate,
+      tx,
+    );
+    if (count >= input.maxWalkIns) {
+      throw new ApiException(
+        MessageCodes.QUEUE_SLOT_FULL,
+        `Walk-in queue is full for this doctor today (max ${input.maxWalkIns})`,
+        409,
+        'Booking creation failed',
+      );
+    }
   }
 
   async findActiveBookingForPatient(
@@ -1319,7 +1328,7 @@ export class PrismaBookingRepository implements IBookingRepository {
         patientProfile: { select: { fullName: true } },
         service: { select: { name: true } },
       },
-      orderBy: { startTime: 'asc' },
+      orderBy: { startTime: { sort: 'asc', nulls: 'first' } },
     });
   }
 

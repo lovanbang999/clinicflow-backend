@@ -124,7 +124,10 @@ export class PrismaBookingAnalyticsRepository implements IBookingAnalyticsReposi
         service: { select: { id: true, name: true } },
         doctor: { select: { id: true, fullName: true, avatar: true } },
       },
-      orderBy: [{ bookingDate: 'asc' }, { startTime: 'asc' }],
+      orderBy: [
+        { bookingDate: 'asc' },
+        { startTime: { sort: 'asc', nulls: 'first' } },
+      ],
     });
 
     return {
@@ -499,7 +502,10 @@ export class PrismaBookingAnalyticsRepository implements IBookingAnalyticsReposi
         service: { select: { name: true } },
         medicalRecord: { select: { diagnosisName: true } },
       },
-      orderBy: [{ bookingDate: 'desc' }, { startTime: 'desc' }],
+      orderBy: [
+        { bookingDate: 'desc' },
+        { startTime: { sort: 'desc', nulls: 'last' } },
+      ],
       take: limit,
     });
   }

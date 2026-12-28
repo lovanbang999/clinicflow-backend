@@ -3,6 +3,7 @@ import { Medicine, Prisma } from '@prisma/client';
 import { IMedicineRepository } from '../interfaces/medicine.repository.interface';
 import { PrismaService } from '../prisma/prisma.service';
 import { getSkip } from 'src/common/utils/pagination.util';
+import { containsText, matchesSearch } from 'src/common/utils/search-text.util';
 
 @Injectable()
 export class PrismaMedicineRepository implements IMedicineRepository {
@@ -34,11 +35,9 @@ export class PrismaMedicineRepository implements IMedicineRepository {
 
     if (search) {
       where.OR = [
-        { genericName: { contains: search } },
-        { brandName: { contains: search } },
-        { code: { contains: search } },
-        { notes: { contains: search } },
-        { ingredients: { contains: search } },
+        matchesSearch(search),
+        { notes: containsText(search) },
+        { ingredients: containsText(search) },
       ];
     }
 
@@ -120,10 +119,7 @@ export class PrismaMedicineRepository implements IMedicineRepository {
     return this.prisma.medicine.findMany({
       where: {
         isActive: true,
-        OR: [
-          { brandName: { contains: query } },
-          { genericName: { contains: query } },
-        ],
+        ...matchesSearch(query),
       },
       take: 20,
       orderBy: { brandName: 'asc' },

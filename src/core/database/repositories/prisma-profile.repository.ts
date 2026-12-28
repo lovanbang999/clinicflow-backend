@@ -5,6 +5,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { TransactionClient } from '../interfaces/clinical.repository.interface';
 import { PatientFilterInput } from '../types/user.repository.types';
 import { getSkip } from 'src/common/utils/pagination.util';
+import { containsText, matchesSearch } from 'src/common/utils/search-text.util';
 
 @Injectable()
 export class PrismaProfileRepository implements IProfileRepository {
@@ -48,11 +49,11 @@ export class PrismaProfileRepository implements IProfileRepository {
 
   async findHighestPatientCodeNumber(prefix: string): Promise<number> {
     // Compare as numbers: as text, "10000" sorts before "9999"
-    const [row] = await this.prisma.$queryRaw<{ highest: bigint | null }[]>`
-      SELECT MAX(CAST(SUBSTRING(patientCode, ${prefix.length + 1}) AS UNSIGNED)) AS highest
+    const [row] = await this.prisma.$queryRaw<{ highest: number | null }[]>`
+      SELECT MAX(CAST(SUBSTRING("patientCode" FROM ${prefix.length + 1}::int) AS INTEGER)) AS highest
       FROM patient_profiles
-      WHERE patientCode LIKE ${`${prefix}%`}`;
-    return Number(row?.highest ?? 0);
+      WHERE "patientCode" ~ ${`^${prefix}[0-9]{1,9}$`}`;
+    return row?.highest ?? 0;
   }
 
   createPatientProfile(
@@ -136,12 +137,7 @@ export class PrismaProfileRepository implements IProfileRepository {
     const where: Prisma.PatientProfileWhereInput = {};
 
     if (search) {
-      where.OR = [
-        { fullName: { contains: search } },
-        { phone: { contains: search } },
-        { patientCode: { contains: search } },
-        { nationalId: { contains: search } },
-      ];
+      where.OR = [matchesSearch(search), { nationalId: containsText(search) }];
     }
 
     if (isGuest !== undefined) {
@@ -292,17 +288,14 @@ export class PrismaProfileRepository implements IProfileRepository {
     }
 
     if (patientCode) {
-      where.patientCode = { contains: patientCode };
+      where.patientCode = containsText(patientCode);
     }
 
     if (search) {
       where.OR = [
-        { fullName: { contains: search } },
-        { email: { contains: search } },
-        { phone: { contains: search } },
-        { patientCode: { contains: search } },
-        { insuranceNumber: { contains: search } },
-        { nationalId: { contains: search } },
+        matchesSearch(search),
+        { insuranceNumber: containsText(search) },
+        { nationalId: containsText(search) },
       ];
     }
 
