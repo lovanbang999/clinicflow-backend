@@ -41,7 +41,6 @@ export class MyBookingsTool {
         startTime: true,
         endTime: true,
         status: true,
-        patientNotes: true,
         doctor: { select: { fullName: true } },
         service: { select: { name: true } },
         room: { select: { name: true } },
@@ -76,7 +75,6 @@ export class MyBookingsTool {
         doctorName: b.doctor?.fullName,
         serviceName: b.service?.name,
         roomName: b.room?.name,
-        patientNotes: b.patientNotes,
       })),
     };
   }

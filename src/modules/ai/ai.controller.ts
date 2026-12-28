@@ -18,7 +18,6 @@ import { Response } from 'express';
 import { AiSessionOutcome } from '@prisma/client';
 import { AiService } from './ai.service';
 import { AiSessionService } from './ai-session.service';
-import { PatientContext } from './ai.provider';
 import {
   ChatStreamDto,
   ListSessionsQueryDto,
@@ -56,12 +55,12 @@ export class AiController {
 
     const sessionId =
       incomingSessionId ?? (await this.aiSessionService.createSession(user.id));
-    const { context, profileId } = await this.resolvePatientContext(user.id);
+    const profileId = await this.resolvePatientProfileId(user.id);
 
     this.initSseHeaders(res, sessionId);
 
     const subscription = this.aiService
-      .chatStream(history, message, profileId, user.id, sessionId, context)
+      .chatStream(history, message, profileId, user.id, sessionId)
       .subscribe({
         next: (data: unknown) => res.write(`data: ${JSON.stringify(data)}\n\n`),
         error: (e: unknown) => {
@@ -135,38 +134,16 @@ export class AiController {
 
   // ─── Private Helpers ───
 
-  private async resolvePatientContext(
-    userId: string,
-  ): Promise<{ context: PatientContext | undefined; profileId: string }> {
+  /** Only the profile id is used, for local tools. Health data stays here. */
+  private async resolvePatientProfileId(userId: string): Promise<string> {
     try {
       const profile = await this.profileRepository.findFirstPatientProfile({
         where: { userId },
-        select: {
-          id: true,
-          fullName: true,
-          gender: true,
-          dateOfBirth: true,
-          bloodType: true,
-          allergies: true,
-          chronicConditions: true,
-        },
+        select: { id: true },
       });
-
-      if (!profile) return { context: undefined, profileId: userId };
-
-      return {
-        profileId: profile.id,
-        context: {
-          fullName: profile.fullName,
-          gender: profile.gender,
-          dateOfBirth: profile.dateOfBirth ?? undefined,
-          bloodType: profile.bloodType,
-          allergies: profile.allergies,
-          chronicConditions: profile.chronicConditions,
-        },
-      };
+      return profile?.id ?? userId;
     } catch {
-      return { context: undefined, profileId: userId };
+      return userId;
     }
   }
 

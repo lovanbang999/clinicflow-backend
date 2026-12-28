@@ -56,12 +56,6 @@ describe('AiController', () => {
 
       profileRepositoryMock.findFirstPatientProfile.mockResolvedValue({
         id: 'p-1',
-        fullName: 'John Doe',
-        gender: 'MALE',
-        dateOfBirth: new Date('1990-01-01'),
-        bloodType: 'O+',
-        allergies: 'none',
-        chronicConditions: 'none',
       });
 
       aiSessionServiceMock.createSession.mockResolvedValue('sess-123');
@@ -73,6 +67,19 @@ describe('AiController', () => {
         mockRes,
       );
 
+      expect(
+        profileRepositoryMock.findFirstPatientProfile,
+      ).toHaveBeenCalledWith({
+        where: { userId: 'u-1' },
+        select: { id: true },
+      });
+      expect(aiServiceMock.chatStream).toHaveBeenCalledWith(
+        [],
+        'Hi',
+        'p-1',
+        'u-1',
+        'sess-123',
+      );
       expect(aiSessionServiceMock.createSession).toHaveBeenCalledWith('u-1');
       expect(mockRes.setHeader).toHaveBeenCalledWith(
         'Content-Type',

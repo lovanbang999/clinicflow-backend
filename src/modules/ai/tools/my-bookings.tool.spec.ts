@@ -61,6 +61,16 @@ describe('MyBookingsTool', () => {
       expect(callArgs.where.status).toBeDefined();
     });
 
+    it('should keep patient notes out of the data sent to the AI', async () => {
+      mockBookingRepository.findManyBooking.mockResolvedValue([
+        makeBooking('1'),
+      ]);
+
+      const result = await tool.execute({ patientProfileId: 'profile-1' });
+
+      expect(JSON.stringify(result)).not.toContain('Checkup notes');
+    });
+
     it('should bypass status filter when includeAll is true', async () => {
       mockBookingRepository.findManyBooking.mockResolvedValue([
         makeBooking('1', { status: BookingStatus.COMPLETED }),

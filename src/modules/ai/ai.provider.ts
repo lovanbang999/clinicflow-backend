@@ -2,16 +2,6 @@ import { GoogleGenAI, Type } from '@google/genai';
 import { CLINIC_TIMEZONE } from 'src/common/utils/date.util';
 import { ConfigService } from '@nestjs/config';
 
-// ─── Patient Context Type ─────────────────────────────────────────────────────
-export interface PatientContext {
-  fullName?: string;
-  gender?: string | null;
-  dateOfBirth?: Date | string | null;
-  bloodType?: string | null;
-  allergies?: string | null;
-  chronicConditions?: string | null;
-}
-
 export function isValidUuid(v?: string): boolean {
   return (
     !!v &&
@@ -20,32 +10,18 @@ export function isValidUuid(v?: string): boolean {
   );
 }
 
-// ─── Prompt Injection Sanitizer ───────────────────────────────────────────────
-
-/**
- * Strip control characters and prompt-breaking sequences from user-supplied
- * strings before embedding them into the system prompt.
- */
-function sanitizeForPrompt(value: string | null | undefined): string | null {
-  if (value == null) return null;
-  return value
-    .replace(/[\r\n\t]+/g, ' ') // collapse line breaks / tabs into spaces
-    .replace(/[`#*[\]<>]/g, '') // strip markdown/injection chars
-    .replace(/\binstructions?\b/gi, '') // strip instruction-override keywords
-    .trim()
-    .slice(0, 200); // cap length to limit injection surface
-}
-
 // ─── System Prompt Builder ─────────────────────────────────────────────────────
 
 /**
  * Builds a dynamic system prompt with:
  *  - Current date/time (Vietnam timezone)
- *  - Patient personal context (if available)
  *  - Symptom-to-specialty mapping guide
  *  - Behavior rules and safety guardrails
+ *
+ * The prompt goes to AI providers outside Vietnam, so it must never contain
+ * patient data (name, age, allergies, conditions...).
  */
-export function buildSystemPrompt(patient?: PatientContext): string {
+export function buildSystemPrompt(): string {
   const now = new Date().toLocaleString('vi-VN', {
     timeZone: CLINIC_TIMEZONE,
     weekday: 'long',
@@ -56,34 +32,12 @@ export function buildSystemPrompt(patient?: PatientContext): string {
     minute: '2-digit',
   });
 
-  // Compute age if date of birth is provided
-  let age: number | null = null;
-  if (patient?.dateOfBirth) {
-    const dob = new Date(patient.dateOfBirth);
-    age = new Date().getFullYear() - dob.getFullYear();
-  }
-
-  const patientBlock = patient
-    ? `
-### THÔNG TIN BỆNH NHÂN HIỆN TẠI:
-- Tên: ${sanitizeForPrompt(patient.fullName) ?? 'Không rõ'}
-- Giới tính: ${patient.gender === 'MALE' ? 'Nam' : patient.gender === 'FEMALE' ? 'Nữ' : 'Không rõ'}
-- Tuổi: ${age !== null ? `${age} tuổi` : 'Không rõ'}
-- Nhóm máu: ${sanitizeForPrompt(patient.bloodType) ?? 'Không có thông tin'}
-- Dị ứng đã biết: ${sanitizeForPrompt(patient.allergies) ?? 'Không có'}
-- Bệnh mãn tính: ${sanitizeForPrompt(patient.chronicConditions) ?? 'Không có'}
-
-Hãy ghi nhớ thông tin này khi tư vấn. Ví dụ: nếu bệnh nhân có dị ứng, hãy lưu ý khi gợi ý xét nghiệm hay dịch vụ.
-`
-    : '';
-
   return `
 Bạn là "Trợ lý Điều phối Y tế" thông minh của SmartClinic (tên thương hiệu: Smart Clinic). Nhiệm vụ chính là giúp bệnh nhân tìm đúng chuyên khoa, tra cứu bác sĩ, xem lịch hẹn hiện có, và đặt lịch khám thuận tiện nhất.
 
 ### THỜI GIAN HIỆN TẠI:
 ${now}
 (Dùng để giải thích "hôm nay", "ngày mai", "tuần sau", "sáng mai", v.v.)
-${patientBlock}
 ---
 ## QUY TẮC GIAO TIẾP
 1. **Ngôn ngữ**: Luôn trả lời bằng tiếng Việt. Xưng "Tôi", gọi người dùng là "Bạn" hoặc "Quý khách". Thân thiện nhưng chuyên nghiệp.
@@ -275,11 +229,6 @@ const createBookingFromChatTool = {
   parameters: {
     type: Type.OBJECT,
     properties: {
-      patientProfileId: {
-        type: Type.STRING,
-        description:
-          'UUID của bệnh nhân (có thể suy ra từ patientContext nếu được cung cấp, nếu không thì lấy từ ngữ cảnh)',
-      },
       doctorId: {
         type: Type.STRING,
         description:
@@ -299,7 +248,6 @@ const createBookingFromChatTool = {
       endTime: { type: Type.STRING, description: 'HH:mm' },
     },
     required: [
-      'patientProfileId',
       'doctorId',
       'serviceId',
       'slotId',

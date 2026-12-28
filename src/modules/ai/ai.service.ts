@@ -8,12 +8,7 @@ import {
 } from '@google/genai';
 import { AiSessionOutcome, AiMessageRole } from '@prisma/client';
 import { Observable, Subscriber } from 'rxjs';
-import {
-  AI_PROVIDER,
-  CHATBOT_TOOLS,
-  PatientContext,
-  buildSystemPrompt,
-} from './ai.provider';
+import { AI_PROVIDER, CHATBOT_TOOLS, buildSystemPrompt } from './ai.provider';
 import { SpecialtyTool } from './tools/specialty.tool';
 import { ScheduleTool } from './tools/schedule.tool';
 import { BookingTool } from './tools/booking.tool';
@@ -156,7 +151,6 @@ export class AiService {
     patientId: string,
     userId: string,
     sessionId: string,
-    patientContext?: PatientContext,
   ): Observable<unknown> {
     return new Observable((subscriber: Subscriber<unknown>) => {
       this.processChat(
@@ -166,7 +160,6 @@ export class AiService {
         userId,
         sessionId,
         subscriber,
-        patientContext,
       ).catch(async (err) => {
         if (!this.isRetryableError(err)) {
           this.logger.error('Chat error:', err);
@@ -187,7 +180,6 @@ export class AiService {
             userId,
             sessionId,
             subscriber,
-            patientContext,
           );
         } catch {
           const fallbackArgs = [
@@ -232,7 +224,6 @@ export class AiService {
     userId: string,
     sessionId: string,
     subscriber: Subscriber<unknown>,
-    patientContext?: PatientContext,
   ): Promise<void> {
     void this.aiSessionService.saveMessage(
       sessionId,
@@ -240,7 +231,7 @@ export class AiService {
       userMessage,
     );
 
-    const systemInstruction = buildSystemPrompt(patientContext);
+    const systemInstruction = buildSystemPrompt();
 
     const chat = this.pickAiInstance().chats.create({
       model: 'gemini-2.0-flash',
