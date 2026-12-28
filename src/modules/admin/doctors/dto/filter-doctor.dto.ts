@@ -6,8 +6,10 @@ import {
   IsInt,
   Min,
   Max,
+  MaxLength,
 } from 'class-validator';
 import { Transform } from 'class-transformer';
+import { TEXT_LIMIT } from 'src/common/constants/text-limit.const';
 
 /**
  * Query DTO for GET /admin/doctors
@@ -21,6 +23,7 @@ export class FilterDoctorDto {
   })
   @IsOptional()
   @IsString()
+  @MaxLength(TEXT_LIMIT.SHORT)
   specialty?: string;
 
   @ApiProperty({
@@ -43,6 +46,7 @@ export class FilterDoctorDto {
   })
   @IsOptional()
   @IsString()
+  @MaxLength(TEXT_LIMIT.SHORT)
   search?: string;
 
   @ApiProperty({ description: 'Page number', required: false, default: 1 })

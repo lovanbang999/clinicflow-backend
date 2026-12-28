@@ -16,6 +16,11 @@ describe('AppController (e2e)', () => {
     await app.init();
   });
 
+  // An open Redis connection keeps Jest running for ever
+  afterEach(async () => {
+    await app.close();
+  });
+
   it('/ (GET)', async () => {
     const res = await request(app.getHttpServer()).get('/').expect(200);
     const body = res.body as { success: boolean; data: string };

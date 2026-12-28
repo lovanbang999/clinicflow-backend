@@ -6,7 +6,9 @@ import {
   Matches,
   IsNotEmpty,
   IsOptional,
+  MaxLength,
 } from 'class-validator';
+import { TEXT_LIMIT } from 'src/common/constants/text-limit.const';
 
 export class CreateBreakTimeDto {
   @ApiProperty({
@@ -50,5 +52,6 @@ export class CreateBreakTimeDto {
   })
   @IsOptional()
   @IsString()
+  @MaxLength(TEXT_LIMIT.NOTE)
   reason?: string;
 }

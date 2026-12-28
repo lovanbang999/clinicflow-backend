@@ -12,6 +12,7 @@ import {
   IsBoolean,
 } from 'class-validator';
 import { Type } from 'class-transformer';
+import { TEXT_LIMIT } from 'src/common/constants/text-limit.const';
 
 export class AdminCreateServiceDto {
   @ApiProperty({ example: 'General Checkup', minLength: 2, maxLength: 100 })
@@ -30,6 +31,7 @@ export class AdminCreateServiceDto {
   @ApiProperty({ required: false, example: '/uploads/icons/checkup.png' })
   @IsOptional()
   @IsString()
+  @MaxLength(TEXT_LIMIT.URL)
   iconUrl?: string;
 
   @ApiProperty({ example: 200000, minimum: 0, description: 'Price in VND' })
@@ -63,6 +65,7 @@ export class AdminCreateServiceDto {
   @ApiProperty({ required: false })
   @IsOptional()
   @IsString()
+  @MaxLength(TEXT_LIMIT.SHORT)
   categoryId?: string;
 
   @ApiProperty({ required: false })
@@ -74,5 +77,6 @@ export class AdminCreateServiceDto {
   @ApiProperty({ required: false, type: [String] })
   @IsOptional()
   @IsString({ each: true })
+  @MaxLength(TEXT_LIMIT.SHORT, { each: true })
   tags?: string[];
 }

@@ -1,5 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsUUID, IsOptional, IsString } from 'class-validator';
+import { IsUUID, IsOptional, IsString, MaxLength } from 'class-validator';
+import { TEXT_LIMIT } from 'src/common/constants/text-limit.const';
 
 export class PromoteQueueDto {
   @ApiProperty({
@@ -16,5 +17,6 @@ export class PromoteQueueDto {
   })
   @IsOptional()
   @IsString()
+  @MaxLength(TEXT_LIMIT.NOTE)
   reason?: string;
 }

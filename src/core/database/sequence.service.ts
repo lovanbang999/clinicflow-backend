@@ -9,17 +9,25 @@ export class SequenceService {
   /**
    * Generates the next atomic sequence number for a given key.
    * This ensures there are no race conditions when generating unique codes.
+   *
+   * Inside a transaction, pass its client: a second connection from there can
+   * use up the pool, and every payment then waits for the others.
    */
-  async generateNextSequence(key: string): Promise<number> {
+  async generateNextSequence(
+    key: string,
+    client: Prisma.TransactionClient = this.prisma,
+  ): Promise<number> {
     try {
-      const result = await this.prisma.sequenceCounter.upsert({
+      const result = await client.sequenceCounter.upsert({
         where: { key },
         create: { key, value: 1 },
         update: { value: { increment: 1 } },
       });
       return result.value;
     } catch (error) {
+      // A failed statement ends a PostgreSQL transaction, so only retry outside one
       if (
+        client === this.prisma &&
         error instanceof Prisma.PrismaClientKnownRequestError &&
         error.code === 'P2002'
       ) {

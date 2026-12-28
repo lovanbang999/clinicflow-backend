@@ -18,6 +18,7 @@ import {
   MedicalRecordDetail,
   PatientHistoryItem,
 } from '../types/prisma-payload.types';
+import { matchesSearch } from 'src/common/utils/search-text.util';
 
 @Injectable()
 export class PrismaClinicalRepository implements IClinicalRepository {
@@ -447,9 +448,7 @@ export class PrismaClinicalRepository implements IClinicalRepository {
       });
     }
     return this.prisma.icd10Code.findMany({
-      where: {
-        OR: [{ code: { contains: query } }, { name: { contains: query } }],
-      },
+      where: matchesSearch(query),
       take: 20,
       orderBy: { code: 'asc' },
     });

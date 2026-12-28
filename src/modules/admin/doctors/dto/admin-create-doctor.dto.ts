@@ -9,8 +9,11 @@ import {
   Matches,
   IsNotEmpty,
 } from 'class-validator';
+import { TEXT_LIMIT } from 'src/common/constants/text-limit.const';
+import { NormalizeEmail } from 'src/common/decorators/normalize-email.decorator';
 
 export class AdminCreateDoctorDto {
+  @NormalizeEmail()
   @ApiProperty({
     description: 'User email address',
     example: 'doctor@sclinic.tech',
@@ -27,6 +30,7 @@ export class AdminCreateDoctorDto {
   @IsString()
   @IsNotEmpty()
   @MinLength(8, { message: 'Password must be at least 8 characters' })
+  @MaxLength(TEXT_LIMIT.PASSWORD)
   password: string;
 
   @ApiProperty({

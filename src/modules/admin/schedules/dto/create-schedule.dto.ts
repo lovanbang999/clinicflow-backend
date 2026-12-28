@@ -7,9 +7,11 @@ import {
   IsOptional,
   IsBoolean,
   IsEnum,
+  MaxLength,
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { ScheduleSlotStatus } from '@prisma/client';
+import { TEXT_LIMIT } from 'src/common/constants/text-limit.const';
 
 export class CreateScheduleDto {
   @ApiProperty({
@@ -18,6 +20,7 @@ export class CreateScheduleDto {
   })
   @IsString()
   @IsNotEmpty()
+  @MaxLength(TEXT_LIMIT.SHORT)
   doctorId: string;
 
   @ApiProperty({
@@ -34,6 +37,7 @@ export class CreateScheduleDto {
   })
   @IsString()
   @IsNotEmpty()
+  @MaxLength(TEXT_LIMIT.SHORT)
   startTime: string;
 
   @ApiProperty({
@@ -42,6 +46,7 @@ export class CreateScheduleDto {
   })
   @IsString()
   @IsNotEmpty()
+  @MaxLength(TEXT_LIMIT.SHORT)
   endTime: string;
 
   @ApiProperty({
@@ -60,6 +65,7 @@ export class CreateScheduleDto {
   })
   @IsString()
   @IsOptional()
+  @MaxLength(TEXT_LIMIT.SHORT)
   roomId?: string;
 
   @ApiPropertyOptional({
@@ -68,6 +74,7 @@ export class CreateScheduleDto {
   })
   @IsString()
   @IsOptional()
+  @MaxLength(TEXT_LIMIT.SHORT)
   type?: string;
 
   @ApiPropertyOptional({
@@ -76,6 +83,7 @@ export class CreateScheduleDto {
   })
   @IsString()
   @IsOptional()
+  @MaxLength(TEXT_LIMIT.NOTE)
   notes?: string;
 
   @ApiPropertyOptional({

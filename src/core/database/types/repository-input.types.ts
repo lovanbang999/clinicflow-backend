@@ -30,6 +30,8 @@ export interface CreateReceptionistBookingInput {
   createdById: string;
   roomId?: string;
   maxSlotsPerHour: number;
+  /** Most walk-in patients for this doctor on this day */
+  maxWalkIns: number;
 }
 
 export interface CreateDirectServiceBookingInput {
@@ -45,6 +47,8 @@ export interface CreateDirectServiceBookingInput {
   createdById: string;
   roomId?: string;
   maxSlotsPerHour: number;
+  /** Most walk-in patients for this doctor on this day */
+  maxWalkIns: number;
   services: Array<{
     id: string;
     name: string;

@@ -7,8 +7,10 @@ import {
   Matches,
   IsEnum,
   IsBoolean,
+  MaxLength,
 } from 'class-validator';
 import { BookingSource, BookingPriority } from '@prisma/client';
+import { TEXT_LIMIT } from 'src/common/constants/text-limit.const';
 
 export class CreateBookingDto {
   @ApiProperty({
@@ -93,5 +95,6 @@ export class CreateBookingDto {
   })
   @IsOptional()
   @IsString()
+  @MaxLength(TEXT_LIMIT.NOTE)
   patientNotes?: string;
 }

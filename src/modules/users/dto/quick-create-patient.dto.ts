@@ -9,6 +9,8 @@ import {
   IsEmail,
 } from 'class-validator';
 import { Gender } from '@prisma/client';
+import { TEXT_LIMIT } from 'src/common/constants/text-limit.const';
+import { NormalizeEmail } from 'src/common/decorators/normalize-email.decorator';
 
 export class BasePatientProfileDto {
   @ApiProperty({
@@ -38,6 +40,7 @@ export class BasePatientProfileDto {
   })
   @IsOptional()
   @IsString()
+  @MaxLength(TEXT_LIMIT.SHORT)
   dateOfBirth?: string;
 
   @ApiProperty({
@@ -52,20 +55,24 @@ export class BasePatientProfileDto {
   @ApiProperty({ required: false })
   @IsOptional()
   @IsString()
+  @MaxLength(TEXT_LIMIT.NOTE)
   address?: string;
 
   @ApiProperty({ required: false })
   @IsOptional()
   @IsString()
+  @MaxLength(TEXT_LIMIT.SHORT)
   nationalId?: string;
 
   @ApiProperty({ required: false })
   @IsOptional()
   @IsString()
+  @MaxLength(TEXT_LIMIT.SHORT)
   bloodType?: string;
 }
 
 export class RegisterPatientDto extends BasePatientProfileDto {
+  @NormalizeEmail()
   @ApiProperty({
     description: 'Patient email - Required for system accounts',
     example: 'patient@example.com',

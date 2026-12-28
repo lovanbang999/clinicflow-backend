@@ -158,7 +158,7 @@ backend/
 ### Yêu cầu hệ thống
 - **Node.js**: Phiên bản 18.x trở lên.
 - **Yarn**: Quản lý gói phụ thuộc (`npm install -g yarn`).
-- **PostgreSQL**: Phiên bản 14 trở lên (hoặc chạy qua Docker).
+- **PostgreSQL**: Phiên bản 17 (hoặc chạy qua Docker).
 - **Redis**: Phục vụ hàng đợi thời gian thực.
 
 ### Các bước cài đặt
@@ -183,7 +183,7 @@ cp .env.example .env
 Mở file `.env` và thiết lập các thông số kết nối:
 ```env
 # Database kết nối PostgreSQL
-DATABASE_URL="postgresql://postgres:yourpassword@localhost:5432/sclinic?schema=public"
+DATABASE_URL="postgresql://sclinic:sclinic_dev_password@localhost:5432/sclinic?schema=public"
 
 # Redis kết nối hàng đợi
 REDIS_URL="redis://localhost:6379"
@@ -227,7 +227,7 @@ Khởi động service PostgreSQL và Redis trên hệ điều hành của bạn
 
 #### Chạy Migration để khởi tạo các bảng trong database:
 ```bash
-npx prisma migrate dev --name init
+npx prisma migrate deploy
 ```
 
 #### Đẩy dữ liệu mẫu (Seed Data):
@@ -236,19 +236,22 @@ npx prisma db seed
 ```
 
 ### Trường hợp 2: Chạy PostgreSQL và Redis nhanh chóng qua Docker
-Nếu bạn có cài đặt Docker, bạn có thể khởi chạy nhanh DB và Redis bằng lệnh:
+Nếu bạn có cài đặt Docker, chỉ cần khởi chạy DB và Redis bằng Compose. Database được tạo sẵn với cách sắp xếp tiếng Việt:
 ```bash
-# Khởi chạy Postgres container
-docker run --name sclinic-postgres \
-  -e POSTGRES_PASSWORD=yourpassword \
-  -e POSTGRES_DB=sclinic \
-  -p 5432:5432 \
-  -d postgres:17
-
-# Khởi chạy Redis container
-docker run --name sclinic-redis -p 6379:6379 -d redis:alpine
+cp .env.example .env
+docker compose up -d postgres redis
+npx prisma migrate deploy
+npx prisma db seed
 ```
-Sau đó tiến hành chạy các lệnh `npx prisma migrate dev` và `npx prisma db seed` như ở trên.
+
+### Trường hợp 3: Chạy toàn bộ bằng Docker
+```bash
+cp .env.example .env
+docker compose up
+```
+Migration chạy tự động khi backend khởi động. Dữ liệu mẫu thì không, vì lệnh seed xóa hết dữ liệu trước khi nạp: chạy `npx prisma db seed` từ máy của bạn nếu cần.
+
+Sao lưu và khôi phục: xem [docs/backup-and-restore.md](docs/backup-and-restore.md). Chuyển dữ liệu từ bản MySQL cũ: xem [docs/move-from-mysql.md](docs/move-from-mysql.md).
 
 ---
 

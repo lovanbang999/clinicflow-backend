@@ -31,6 +31,8 @@ import {
   InvoiceDetailResult,
   InvoiceWithBooking,
 } from '../types/prisma-payload.types';
+import { containsText, matchesSearch } from 'src/common/utils/search-text.util';
+import { lockInvoice } from '../row-lock';
 
 @Injectable()
 export class PrismaFinanceRepository implements IFinanceRepository {
@@ -275,21 +277,8 @@ export class PrismaFinanceRepository implements IFinanceRepository {
     if (invoiceType) where.invoiceType = invoiceType;
     if (search) {
       where.OR = [
-        { invoiceNumber: { contains: search } },
-        {
-          booking: {
-            patientProfile: {
-              fullName: { contains: search },
-            },
-          },
-        },
-        {
-          booking: {
-            patientProfile: {
-              patientCode: { contains: search },
-            },
-          },
-        },
+        { invoiceNumber: containsText(search) },
+        { booking: { patientProfile: matchesSearch(search) } },
       ];
     }
     if (startDate || endDate) {
@@ -362,21 +351,8 @@ export class PrismaFinanceRepository implements IFinanceRepository {
     if (invoiceType) where.invoiceType = invoiceType;
     if (search) {
       where.OR = [
-        { invoiceNumber: { contains: search } },
-        {
-          booking: {
-            patientProfile: {
-              fullName: { contains: search },
-            },
-          },
-        },
-        {
-          booking: {
-            patientProfile: {
-              patientCode: { contains: search },
-            },
-          },
-        },
+        { invoiceNumber: containsText(search) },
+        { booking: { patientProfile: matchesSearch(search) } },
       ];
     }
     if (startDate || endDate) {
@@ -562,6 +538,8 @@ export class PrismaFinanceRepository implements IFinanceRepository {
     return this.prisma.$transaction(async (tx) => {
       const { invoiceId, pendingLabs, pendingVsos } = params;
 
+      await lockInvoice(tx, invoiceId);
+
       const existingItems = await tx.invoiceItem.findMany({
         where: { invoiceId },
       });
@@ -663,6 +641,7 @@ export class PrismaFinanceRepository implements IFinanceRepository {
   }): Promise<InvoiceItem> {
     return this.prisma.$transaction(async (tx) => {
       const { invoiceId, item, quantity, totalPrice } = params;
+      await lockInvoice(tx, invoiceId);
       const newItem = await tx.invoiceItem.create({
         data: {
           invoiceId,
@@ -687,6 +666,7 @@ export class PrismaFinanceRepository implements IFinanceRepository {
     itemId: string,
   ): Promise<void> {
     return this.prisma.$transaction(async (tx) => {
+      await lockInvoice(tx, invoiceId);
       await tx.invoiceItem.delete({ where: { id: itemId } });
       await this.recalculateTotals(tx, invoiceId);
     });
@@ -708,7 +688,10 @@ export class PrismaFinanceRepository implements IFinanceRepository {
     invoicePatientProfileFullName?: string | null;
     technicians: Array<{ id: string }>;
     onQueueAdd?: () => Promise<any>;
-    generateQueueNumber: (prefix: string) => Promise<number>;
+    generateQueueNumber: (
+      prefix: string,
+      tx: Prisma.TransactionClient,
+    ) => Promise<number>;
   }): Promise<{
     paidVsoIds: string[];
     broadcastPayload: {
@@ -736,7 +719,7 @@ export class PrismaFinanceRepository implements IFinanceRepository {
       } = params;
 
       // Acquire row lock on invoice to serialize concurrent payments
-      await tx.$queryRaw`SELECT id FROM invoices WHERE id = ${invoiceId} FOR UPDATE`;
+      await lockInvoice(tx, invoiceId);
 
       const lockedInvoice = await tx.invoice.findUnique({
         where: { id: invoiceId },
@@ -859,6 +842,7 @@ export class PrismaFinanceRepository implements IFinanceRepository {
               for (const vsoId of vsoIds) {
                 const nextQueueNumber = await generateQueueNumber(
                   `QUEUE_VSO_${dateStr}`,
+                  tx,
                 );
                 await tx.visitServiceOrder.update({
                   where: { id: vsoId },
@@ -877,6 +861,7 @@ export class PrismaFinanceRepository implements IFinanceRepository {
             for (const labOrderId of labOrderIds) {
               const nextQueueNumber = await generateQueueNumber(
                 `QUEUE_LAB_${dateStrLab}`,
+                tx,
               );
               await tx.labOrder.update({
                 where: { id: labOrderId },
@@ -976,6 +961,7 @@ export class PrismaFinanceRepository implements IFinanceRepository {
             for (const vsoId of directVsoIds) {
               const nextVsoQueueNumber = await generateQueueNumber(
                 `QUEUE_VSO_${dateStrVso}`,
+                tx,
               );
               await tx.visitServiceOrder.update({
                 where: { id: vsoId },

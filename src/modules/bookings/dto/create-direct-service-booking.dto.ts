@@ -8,8 +8,10 @@ import {
   Matches,
   IsArray,
   ArrayMinSize,
+  MaxLength,
 } from 'class-validator';
 import { BookingPriority } from '@prisma/client';
+import { TEXT_LIMIT } from 'src/common/constants/text-limit.const';
 
 /**
  * DTO for Mode B — "Đặt thẳng dịch vụ" walk-in.
@@ -106,5 +108,6 @@ export class CreateDirectServiceBookingDto {
   })
   @IsOptional()
   @IsString()
+  @MaxLength(TEXT_LIMIT.NOTE)
   patientNotes?: string;
 }

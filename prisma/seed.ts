@@ -15,7 +15,7 @@ import {
   Category,
 } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
-import { PrismaMariaDb } from '@prisma/adapter-mariadb';
+import { createPgAdapter } from '../src/core/database/prisma/pg-adapter';
 import * as fs from 'fs';
 import * as path from 'path';
 import Redis from 'ioredis';
@@ -23,26 +23,16 @@ import Redis from 'ioredis';
 // ============================================
 // CONFIG & CLIENT
 // ============================================
-const databaseUrl = process.env.DATABASE_URL!;
-const url = new URL(databaseUrl);
-const adapter = new PrismaMariaDb({
-  host: url.hostname,
-  port: parseInt(url.port) || 3306,
-  user: url.username,
-  password: url.password,
-  database: url.pathname.replace('/', ''),
-  allowPublicKeyRetrieval: true,
-});
-const prisma = new PrismaClient({ adapter });
+const prisma = new PrismaClient({ adapter: createPgAdapter() });
 
 // ============================================
 // SHARED HELPERS
 // ============================================
-let patientCodeCounter = 1;
+const PATIENT_CODE_PREFIX = `BN-${new Date().getFullYear()}-`;
+let lastPatientNumber = 0;
 function generatePatientCode(): string {
-  const code = `BN-2026-${String(patientCodeCounter).padStart(4, '0')}`;
-  patientCodeCounter++;
-  return code;
+  lastPatientNumber++;
+  return `${PATIENT_CODE_PREFIX}${String(lastPatientNumber).padStart(4, '0')}`;
 }
 
 const hashPassword = async (password: string) => {
@@ -697,6 +687,12 @@ const SERVICE_IMAGE_BY_NAME: Record<string, string> = {
 // MAIN SEED FUNCTION
 // ============================================
 async function main() {
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error(
+      'The seed deletes all data first, so it does not run with NODE_ENV=production',
+    );
+  }
+
   console.log('🌱 Starting database seed v4.0 (Modular & Expanded)...');
 
   // Define static, deterministic IDs for key system accounts to prevent JWT/Session validation issues after seeds
@@ -713,86 +709,40 @@ async function main() {
   // 1. DELETE ALL DATA
   console.log('\n🗑️  Clearing existing data...');
 
-  // List of functions to delete data in order
-  const deleteActions = [
-    () => prisma.aiChatMessage.deleteMany(),
-    () => prisma.aiChatSession.deleteMany(),
-    () => prisma.payment.deleteMany(),
-    () => prisma.invoiceItem.deleteMany(),
-    () => prisma.invoice.deleteMany(),
-    () => prisma.labResult.deleteMany(),
-    () => prisma.labOrder.deleteMany(),
-    () => prisma.prescriptionItem.deleteMany(),
-    () => prisma.prescription.deleteMany(),
-    () => prisma.visitServiceOrder.deleteMany(),
-    () => prisma.medicalRecord.deleteMany(),
-    () => prisma.bookingStatusHistory.deleteMany(),
-    () => prisma.bookingQueue.deleteMany(),
-    () => prisma.booking.deleteMany(),
-    () => prisma.doctorService.deleteMany(),
-    () => prisma.doctorBreakTime.deleteMany(),
-    () => prisma.doctorOffDay.deleteMany(),
-    () => prisma.doctorScheduleSlot.deleteMany(),
-    () => prisma.doctorWorkingHours.deleteMany(),
-    () => prisma.doctorProfile.deleteMany(),
-    () => prisma.patientProfile.deleteMany(),
-    () => prisma.notification.deleteMany(),
-    () => prisma.auditLog.deleteMany(),
-    () => prisma.systemConfig.deleteMany(),
-    () => prisma.refreshToken.deleteMany(),
-    () => prisma.verificationCode.deleteMany(),
-    () => prisma.icd10Code.deleteMany(),
-    () => prisma.service.deleteMany(),
-    () => prisma.category.deleteMany(),
-    () => prisma.room.deleteMany(),
-    () => prisma.medicine.deleteMany(),
-    () => prisma.slotReservation.deleteMany(),
-    () => prisma.user.deleteMany(),
-  ];
-
-  try {
-    // Disable foreign key checks to make deletion deterministic, fast, and prevent transaction deadlocks
-    await prisma.$executeRawUnsafe('SET FOREIGN_KEY_CHECKS = 0;');
-    for (const action of deleteActions) {
-      try {
-        await action();
-      } catch {
-        // Ignore errors for individual tables
-      }
-    }
-    await prisma.$executeRawUnsafe('SET FOREIGN_KEY_CHECKS = 1;');
-    console.log('  ✅ All data cleared successfully');
-  } catch {
-    console.log(
-      '  ⚠️ Failed to clear database with raw checks. Falling back to normal sequence...',
-    );
-    for (const action of deleteActions) {
-      try {
-        await action();
-      } catch {
-        // Ignore fallback errors
-      }
-    }
-    console.log('  ✅ Fallback data clearing completed');
-  }
+  // One statement for every table, so the order of foreign keys does not matter.
+  // _prisma_migrations stays: it records which migrations have run.
+  const tables = await prisma.$queryRaw<{ tablename: string }[]>`
+    SELECT tablename FROM pg_tables
+    WHERE schemaname = current_schema() AND tablename <> '_prisma_migrations'`;
+  const tableList = tables.map((t) => `"${t.tablename}"`).join(', ');
+  await prisma.$executeRawUnsafe(`TRUNCATE TABLE ${tableList} CASCADE`);
+  console.log(`  ✅ Cleared ${tables.length} tables`);
 
   // 1.5. CLEAR REDIS CACHE
   console.log('\n🧹 Clearing Redis cache...');
+  const redis = new Redis({
+    host: process.env.REDIS_HOST || 'localhost',
+    port: parseInt(process.env.REDIS_PORT || '6379', 10),
+    password: process.env.REDIS_PASSWORD,
+    db: parseInt(process.env.REDIS_DB || '0', 10),
+    lazyConnect: true,
+    // Without Redis there is no cache to clear: one try, then carry on
+    retryStrategy: () => null,
+  });
+  redis.on('error', () => undefined); // reported below, by connect()
   try {
-    const redis = new Redis({
-      host: process.env.REDIS_HOST || 'localhost',
-      port: parseInt(process.env.REDIS_PORT || '6379', 10),
-      password: process.env.REDIS_PASSWORD,
-      db: parseInt(process.env.REDIS_DB || '0', 10),
-    });
-    await redis.flushall();
-    console.log('  ✅ Redis cache cleared successfully');
-    redis.disconnect();
+    await redis.connect();
+    // Only this project's keys: other projects may use the same Redis
+    const keys = await redis.keys('cache:*');
+    if (keys.length) await redis.del(keys);
+    console.log(`  ✅ ${keys.length} cached answers cleared`);
   } catch (error) {
     console.log(
       '  ⚠️ Could not clear Redis cache:',
       error instanceof Error ? error.message : String(error),
     );
+  } finally {
+    redis.disconnect();
   }
 
   // 2. SEED ROOMS
@@ -1235,7 +1185,7 @@ async function main() {
     ];
 
     // Use VN timezone to get the correct "today" date string, then construct
-    // a UTC midnight Date so MySQL @db.Date stores the correct VN date.
+    // a UTC midnight Date: @db.Date keeps the UTC day, which is then the VN day.
     const todayVN = new Intl.DateTimeFormat('en-CA', {
       timeZone: 'Asia/Ho_Chi_Minh',
     }).format(new Date()); // e.g. "2026-04-20"
@@ -1258,7 +1208,7 @@ async function main() {
     }[] = [];
     for (let dayOffset = 0; dayOffset < 30; dayOffset++) {
       const slotDate = new Date(today);
-      slotDate.setDate(today.getDate() + dayOffset);
+      slotDate.setUTCDate(today.getUTCDate() + dayOffset);
 
       for (let di = 0; di < allDoctors.length; di++) {
         const doc = allDoctors[di];
@@ -1340,6 +1290,10 @@ async function main() {
       },
     });
   }
+  // The app continues from here, so its next patient code is free
+  await prisma.sequenceCounter.create({
+    data: { key: PATIENT_CODE_PREFIX, value: lastPatientNumber },
+  });
   console.log('  ✅ Patients created');
 
   // 12. SEED ICD10 CODES

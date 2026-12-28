@@ -6,7 +6,9 @@ import {
   IsNotEmpty,
   IsOptional,
   IsBoolean,
+  MaxLength,
 } from 'class-validator';
+import { TEXT_LIMIT } from 'src/common/constants/text-limit.const';
 
 export class CreateOffDayDto {
   @ApiProperty({
@@ -32,6 +34,7 @@ export class CreateOffDayDto {
   })
   @IsOptional()
   @IsString()
+  @MaxLength(TEXT_LIMIT.NOTE)
   reason?: string;
 
   @ApiProperty({

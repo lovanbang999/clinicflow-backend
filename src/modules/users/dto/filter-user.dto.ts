@@ -8,9 +8,11 @@ import {
   IsInt,
   Min,
   Max,
+  MaxLength,
 } from 'class-validator';
 import { Transform, Type } from 'class-transformer';
 import { UserRole } from '@prisma/client';
+import { TEXT_LIMIT } from 'src/common/constants/text-limit.const';
 
 export const USER_SORT_FIELDS = [
   'createdAt',
@@ -67,6 +69,7 @@ export class FilterUserDto {
   })
   @IsOptional()
   @IsString()
+  @MaxLength(TEXT_LIMIT.SHORT)
   search?: string;
 
   @ApiProperty({

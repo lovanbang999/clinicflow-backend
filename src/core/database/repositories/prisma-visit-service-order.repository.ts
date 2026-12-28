@@ -18,6 +18,7 @@ import {
   VisitServiceOrderDetail,
   VisitServiceOrderWorklistItem,
 } from '../types/prisma-payload.types';
+import { lockMedicalRecord } from '../row-lock';
 
 @Injectable()
 export class PrismaVisitServiceOrderRepository implements IVisitServiceOrderRepository {
@@ -166,6 +167,7 @@ export class PrismaVisitServiceOrderRepository implements IVisitServiceOrderRepo
     include?: Prisma.MedicalRecordInclude,
   ): Promise<{ advanced: boolean; record?: MedicalRecordDetail | null }> {
     const finalInclude = include === undefined ? this.visitIncludes : include;
+    await lockMedicalRecord(tx, medicalRecordId);
     const allVso = await tx.visitServiceOrder.findMany({
       where: { medicalRecordId },
       select: { status: true },
@@ -344,6 +346,7 @@ export class PrismaVisitServiceOrderRepository implements IVisitServiceOrderRepo
       });
 
       // Auto-advance MedicalRecord to RESULTS_READY if all sibling orders are done
+      await lockMedicalRecord(tx, completedOrder.medicalRecordId);
       const allSiblings = await tx.visitServiceOrder.findMany({
         where: { medicalRecordId: completedOrder.medicalRecordId },
         select: { id: true, status: true },
@@ -485,7 +488,7 @@ export class PrismaVisitServiceOrderRepository implements IVisitServiceOrderRepo
           },
         },
       },
-      orderBy: { queueNumber: 'asc' },
+      orderBy: { queueNumber: { sort: 'asc', nulls: 'first' } },
     });
   }
 }

@@ -9,6 +9,7 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { Category, Prisma, Service, Room } from '@prisma/client';
 import { getSkip } from 'src/common/utils/pagination.util';
+import { containsText, matchesSearch } from 'src/common/utils/search-text.util';
 
 @Injectable()
 export class PrismaCatalogRepository implements ICatalogRepository {
@@ -201,8 +202,8 @@ export class PrismaCatalogRepository implements ICatalogRepository {
 
     if (filters?.search) {
       where.OR = [
-        { name: { contains: filters.search } },
-        { description: { contains: filters.search } },
+        matchesSearch(filters.search),
+        { description: containsText(filters.search) },
       ];
     }
 
@@ -284,8 +285,8 @@ export class PrismaCatalogRepository implements ICatalogRepository {
 
     if (filters.search) {
       where.OR = [
-        { name: { contains: filters.search } },
-        { notes: { contains: filters.search } },
+        { name: containsText(filters.search) },
+        { notes: containsText(filters.search) },
       ];
     }
 
@@ -369,11 +370,7 @@ export class PrismaCatalogRepository implements ICatalogRepository {
     }
 
     if (search) {
-      where.OR = [
-        { name: { contains: search } },
-        { description: { contains: search } },
-        { tags: { string_contains: search } },
-      ];
+      where.OR = [matchesSearch(search), { description: containsText(search) }];
     }
 
     const [services, total] = await Promise.all([

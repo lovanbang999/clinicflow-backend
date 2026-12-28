@@ -8,8 +8,10 @@ import {
   IsString,
   Min,
   ValidateNested,
+  MaxLength,
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { TEXT_LIMIT } from 'src/common/constants/text-limit.const';
 
 export class PrescriptionItemDto {
   @ApiPropertyOptional({
@@ -19,6 +21,7 @@ export class PrescriptionItemDto {
   })
   @IsOptional()
   @IsString()
+  @MaxLength(TEXT_LIMIT.SHORT)
   visitServiceOrderId?: string;
 
   @ApiPropertyOptional({
@@ -27,18 +30,22 @@ export class PrescriptionItemDto {
   })
   @IsOptional()
   @IsString()
+  @MaxLength(TEXT_LIMIT.SHORT)
   labOrderId?: string;
 
   @ApiProperty({ example: 'Ibuprofen' })
   @IsString()
+  @MaxLength(TEXT_LIMIT.SHORT)
   medicineName: string;
 
   @ApiProperty({ example: '400mg' })
   @IsString()
+  @MaxLength(TEXT_LIMIT.SHORT)
   dosage: string;
 
   @ApiProperty({ example: '3 lần/ngày' })
   @IsString()
+  @MaxLength(TEXT_LIMIT.SHORT)
   frequency: string;
 
   @ApiPropertyOptional({ example: 7 })
@@ -55,11 +62,13 @@ export class PrescriptionItemDto {
   @ApiPropertyOptional({ example: 'viên' })
   @IsOptional()
   @IsString()
+  @MaxLength(TEXT_LIMIT.SHORT)
   unit?: string;
 
   @ApiPropertyOptional({ example: 'Uống sau ăn' })
   @IsOptional()
   @IsString()
+  @MaxLength(TEXT_LIMIT.NOTE)
   instructions?: string;
 
   @ApiPropertyOptional({ example: 0 })
@@ -71,6 +80,7 @@ export class PrescriptionItemDto {
   @ApiPropertyOptional({ example: 'medicine-uuid' })
   @IsOptional()
   @IsString()
+  @MaxLength(TEXT_LIMIT.SHORT)
   medicineId?: string;
 
   @ApiPropertyOptional({ example: 15000 })
@@ -84,6 +94,7 @@ export class CreatePrescriptionDto {
   @ApiPropertyOptional({ description: 'General prescription notes' })
   @IsOptional()
   @IsString()
+  @MaxLength(TEXT_LIMIT.NOTE)
   notes?: string;
 
   @ApiProperty({ type: [PrescriptionItemDto] })

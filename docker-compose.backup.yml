@@ -1,0 +1,64 @@
+# Adds backups to docker-compose.yml. See docs/backup-and-restore.md.
+# To switch on, put in .env:
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.backup.yml
+#   BACKUP_AGE_RECIPIENT=age1...
+services:
+  # The volume belongs to root at first; PostgreSQL runs as user 70 in this image
+  wal-permissions:
+    image: postgres:17-alpine
+    user: root
+    entrypoint: ["chown", "70:70", "/wal-archive"]
+    volumes:
+      - wal_archive:/wal-archive
+    restart: "no"
+
+  postgres:
+    command:
+      - postgres
+      - -c
+      - archive_mode=on
+      - -c
+      # Refuses to overwrite, so two servers cannot mix their files
+      - archive_command=test ! -f /wal-archive/%f && cp %p /wal-archive/%f.tmp && mv /wal-archive/%f.tmp /wal-archive/%f
+      - -c
+      # Hand over a half-full file after this long: at most this much is lost
+      - archive_timeout=15min
+    volumes:
+      - wal_archive:/wal-archive
+    depends_on:
+      wal-permissions:
+        condition: service_completed_successfully
+
+  backup:
+    build: ./docker/backup
+    image: sclinic-backup:local
+    container_name: sclinic-backup
+    restart: unless-stopped
+    environment:
+      PGHOST: postgres
+      PGUSER: ${POSTGRES_USER:-sclinic}
+      PGPASSWORD: ${POSTGRES_PASSWORD:-sclinic_dev_password}
+      PGDATABASE: ${POSTGRES_DB:-sclinic}
+      BACKUP_AGE_RECIPIENT: ${BACKUP_AGE_RECIPIENT:?Set BACKUP_AGE_RECIPIENT, see docs/backup-and-restore.md}
+      BACKUP_REMOTE: ${BACKUP_REMOTE:-}
+      BACKUP_HOUR: ${BACKUP_HOUR:-2}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+      TZ: Asia/Ho_Chi_Minh
+    volumes:
+      - backups:/backups
+      - wal_archive:/wal-archive
+      - lab_files:/lab-files:ro
+      - rclone_config:/config/rclone
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - sclinic-backend-net
+
+volumes:
+  wal_archive:
+    name: sclinic_wal_archive
+  backups:
+    name: sclinic_backups
+  rclone_config:
+    name: sclinic_rclone_config

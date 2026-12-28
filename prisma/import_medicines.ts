@@ -1,23 +1,13 @@
 import 'dotenv/config';
 import { PrismaClient } from '@prisma/client';
-import { PrismaMariaDb } from '@prisma/adapter-mariadb';
+import { createPgAdapter } from '../src/core/database/prisma/pg-adapter';
 import * as fs from 'fs';
 import * as path from 'path';
 
 // ============================================
 // CLIENT SETUP
 // ============================================
-const databaseUrl = process.env.DATABASE_URL!;
-const url = new URL(databaseUrl);
-const adapter = new PrismaMariaDb({
-  host: url.hostname,
-  port: parseInt(url.port) || 3306,
-  user: url.username,
-  password: url.password,
-  database: url.pathname.replace('/', ''),
-  allowPublicKeyRetrieval: true,
-});
-const prisma = new PrismaClient({ adapter });
+const prisma = new PrismaClient({ adapter: createPgAdapter() });
 
 async function main() {
   console.log('🤖 Starting standalone medicine import...');

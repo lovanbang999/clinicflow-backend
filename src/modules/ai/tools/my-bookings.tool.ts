@@ -45,7 +45,10 @@ export class MyBookingsTool {
         service: { select: { name: true } },
         room: { select: { name: true } },
       },
-      orderBy: [{ bookingDate: 'asc' }, { startTime: 'asc' }],
+      orderBy: [
+        { bookingDate: 'asc' },
+        { startTime: { sort: 'asc', nulls: 'first' } },
+      ],
       take: 10,
     });
 

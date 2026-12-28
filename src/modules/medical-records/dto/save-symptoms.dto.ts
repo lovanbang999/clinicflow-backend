@@ -1,10 +1,12 @@
-import { IsOptional, IsString } from 'class-validator';
+import { IsOptional, IsString, MaxLength } from 'class-validator';
 import { ApiPropertyOptional } from '@nestjs/swagger';
+import { TEXT_LIMIT } from 'src/common/constants/text-limit.const';
 
 export class SaveSymptomsDto {
   @ApiPropertyOptional({ description: 'Chief complaint / Lý do khám' })
   @IsOptional()
   @IsString()
+  @MaxLength(TEXT_LIMIT.LONG)
   chiefComplaint?: string;
 
   @ApiPropertyOptional({
@@ -12,16 +14,19 @@ export class SaveSymptomsDto {
   })
   @IsOptional()
   @IsString()
+  @MaxLength(TEXT_LIMIT.LONG)
   clinicalFindings?: string;
 
   @ApiPropertyOptional({ description: "Doctor's notes" })
   @IsOptional()
   @IsString()
+  @MaxLength(TEXT_LIMIT.LONG)
   doctorNotes?: string;
 
   @ApiPropertyOptional({ example: '120/80' })
   @IsOptional()
   @IsString()
+  @MaxLength(TEXT_LIMIT.SHORT)
   bloodPressure?: string;
 
   @ApiPropertyOptional({ example: 72 })
@@ -51,16 +56,19 @@ export class SaveSymptomsDto {
   @ApiPropertyOptional({ description: 'Visit-specific medical history' })
   @IsOptional()
   @IsString()
+  @MaxLength(TEXT_LIMIT.LONG)
   medicalHistory?: string;
 
   @ApiPropertyOptional({ description: 'Visit-specific allergies' })
   @IsOptional()
   @IsString()
+  @MaxLength(TEXT_LIMIT.LONG)
   allergies?: string;
 
   @ApiPropertyOptional({ description: 'Additional symptoms' })
   @IsOptional()
   @IsString()
+  @MaxLength(TEXT_LIMIT.LONG)
   additionalSymptoms?: string;
 
   @ApiPropertyOptional({
@@ -68,5 +76,6 @@ export class SaveSymptomsDto {
   })
   @IsOptional()
   @IsString()
+  @MaxLength(TEXT_LIMIT.LONG)
   followUpNote?: string;
 }

@@ -6,8 +6,10 @@ import {
   Min,
   Max,
   IsBoolean,
+  MaxLength,
 } from 'class-validator';
 import { Type, Transform } from 'class-transformer';
+import { TEXT_LIMIT } from 'src/common/constants/text-limit.const';
 
 export class PatientSearchQueryDto {
   @ApiPropertyOptional({
@@ -15,6 +17,7 @@ export class PatientSearchQueryDto {
   })
   @IsOptional()
   @IsString()
+  @MaxLength(TEXT_LIMIT.SHORT)
   search?: string;
 
   @ApiPropertyOptional({
@@ -24,6 +27,7 @@ export class PatientSearchQueryDto {
   })
   @IsOptional()
   @IsString()
+  @MaxLength(TEXT_LIMIT.SHORT)
   gender?: string;
 
   @ApiPropertyOptional({
@@ -33,6 +37,7 @@ export class PatientSearchQueryDto {
   })
   @IsOptional()
   @IsString()
+  @MaxLength(TEXT_LIMIT.SHORT)
   status?: string;
 
   @ApiPropertyOptional({
@@ -42,6 +47,7 @@ export class PatientSearchQueryDto {
   })
   @IsOptional()
   @IsString()
+  @MaxLength(TEXT_LIMIT.SHORT)
   bloodType?: string;
 
   @ApiPropertyOptional({
@@ -49,6 +55,7 @@ export class PatientSearchQueryDto {
   })
   @IsOptional()
   @IsString()
+  @MaxLength(TEXT_LIMIT.SHORT)
   patientCode?: string;
 
   @ApiPropertyOptional({

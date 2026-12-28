@@ -14,6 +14,7 @@ import {
   BookingInclude,
 } from '../types/prisma-payload.types';
 import { getSkip } from 'src/common/utils/pagination.util';
+import { lockDoctor } from '../row-lock';
 
 @Injectable()
 export class PrismaQueueRepository implements IQueueRepository {
@@ -30,7 +31,7 @@ export class PrismaQueueRepository implements IQueueRepository {
   ): Promise<{ booking: BookingWithRelations; queue: BookingQueue }> {
     return this.prisma.$transaction(async (tx) => {
       // Serialize concurrent queue check-ins for the same doctor
-      await tx.$queryRaw`SELECT id FROM users WHERE id = ${doctorId} FOR UPDATE`;
+      await lockDoctor(tx, doctorId);
 
       const existingQueue = await tx.bookingQueue.findUnique({
         where: { bookingId },
@@ -319,11 +320,7 @@ export class PrismaQueueRepository implements IQueueRepository {
     reason: string,
   ): Promise<any> {
     return this.prisma.$transaction(async (tx) => {
-      const queueRecord = await tx.bookingQueue.findUnique({
-        where: { bookingId },
-        include: { booking: { include: BookingInclude } },
-      });
-
+      const queueRecord = await this.lockQueueOf(tx, bookingId);
       if (!queueRecord) return null;
 
       const updatedBooking = await tx.booking.update({
@@ -354,27 +351,7 @@ export class PrismaQueueRepository implements IQueueRepository {
 
       await tx.bookingQueue.delete({ where: { bookingId } });
 
-      const affectedQueues = await tx.bookingQueue.findMany({
-        where: {
-          booking: {
-            doctorId: queueRecord.booking.doctorId,
-            bookingDate: queueRecord.booking.bookingDate,
-            startTime: queueRecord.booking.startTime,
-            status: BookingStatus.CHECKED_IN,
-          },
-          queuePosition: { gt: queueRecord.queuePosition },
-        },
-      });
-
-      for (const queue of affectedQueues) {
-        await tx.bookingQueue.update({
-          where: { id: queue.id },
-          data: {
-            queuePosition: queue.queuePosition - 1,
-            estimatedWaitMinutes: queue.estimatedWaitMinutes - 30,
-          },
-        });
-      }
+      await this.closeGap(tx, queueRecord);
 
       return updatedBooking;
     });
@@ -401,35 +378,72 @@ export class PrismaQueueRepository implements IQueueRepository {
 
   async removeFromQueueAndShiftTransaction(bookingId: string): Promise<void> {
     await this.prisma.$transaction(async (tx) => {
-      const queueRecord = await tx.bookingQueue.findUnique({
-        where: { bookingId },
-        include: { booking: true },
-      });
+      const queueRecord = await this.lockQueueOf(tx, bookingId);
       if (!queueRecord) return;
 
       await tx.bookingQueue.delete({ where: { bookingId } });
 
-      const affectedQueues = await tx.bookingQueue.findMany({
-        where: {
-          booking: {
-            doctorId: queueRecord.booking.doctorId,
-            bookingDate: queueRecord.booking.bookingDate,
-            startTime: queueRecord.booking.startTime,
-            status: BookingStatus.CHECKED_IN,
-          },
-          queuePosition: { gt: queueRecord.queuePosition },
+      await this.closeGap(tx, queueRecord);
+    });
+  }
+
+  /** Lock the doctor's queue, then read the record: it may have moved meanwhile. */
+  private async lockQueueOf(tx: Prisma.TransactionClient, bookingId: string) {
+    const found = await tx.bookingQueue.findUnique({
+      where: { bookingId },
+      select: { doctorId: true },
+    });
+    if (!found) return null;
+
+    await lockDoctor(tx, found.doctorId);
+    return tx.bookingQueue.findUnique({
+      where: { bookingId },
+      include: { booking: { select: { startTime: true } } },
+    });
+  }
+
+  /**
+   * Move everyone behind the removed record up by one. Numbers are unique per
+   * doctor and day, so the whole day moves, lowest number first; only patients
+   * still waiting for the same time slot get a shorter wait.
+   */
+  private async closeGap(
+    tx: Prisma.TransactionClient,
+    removed: {
+      doctorId: string;
+      queueDate: Date;
+      queuePosition: number;
+      booking: { startTime: string | null };
+    },
+  ): Promise<void> {
+    const behind = await tx.bookingQueue.findMany({
+      where: {
+        doctorId: removed.doctorId,
+        queueDate: removed.queueDate,
+        queuePosition: { gt: removed.queuePosition },
+      },
+      select: {
+        id: true,
+        queuePosition: true,
+        estimatedWaitMinutes: true,
+        booking: { select: { startTime: true, status: true } },
+      },
+      orderBy: { queuePosition: 'asc' },
+    });
+
+    for (const queue of behind) {
+      const waitsForSameSlot =
+        queue.booking.status === BookingStatus.CHECKED_IN &&
+        queue.booking.startTime === removed.booking.startTime;
+      await tx.bookingQueue.update({
+        where: { id: queue.id },
+        data: {
+          queuePosition: queue.queuePosition - 1,
+          ...(waitsForSameSlot && {
+            estimatedWaitMinutes: queue.estimatedWaitMinutes - 30,
+          }),
         },
       });
-
-      for (const queue of affectedQueues) {
-        await tx.bookingQueue.update({
-          where: { id: queue.id },
-          data: {
-            queuePosition: queue.queuePosition - 1,
-            estimatedWaitMinutes: queue.estimatedWaitMinutes - 30,
-          },
-        });
-      }
-    });
+    }
   }
 }

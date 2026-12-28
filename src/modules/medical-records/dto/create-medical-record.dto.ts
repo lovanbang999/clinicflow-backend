@@ -10,7 +10,9 @@ import {
   IsDateString,
   IsNotEmpty,
   Min,
+  MaxLength,
 } from 'class-validator';
+import { TEXT_LIMIT } from 'src/common/constants/text-limit.const';
 
 export class PrescriptionItemDto {
   @ApiProperty({
@@ -19,6 +21,7 @@ export class PrescriptionItemDto {
   })
   @IsString()
   @IsNotEmpty()
+  @MaxLength(TEXT_LIMIT.SHORT)
   medicineName: string;
 
   @ApiProperty({
@@ -27,6 +30,7 @@ export class PrescriptionItemDto {
   })
   @IsString()
   @IsNotEmpty()
+  @MaxLength(TEXT_LIMIT.SHORT)
   dosage: string;
 
   @ApiProperty({
@@ -35,6 +39,7 @@ export class PrescriptionItemDto {
   })
   @IsString()
   @IsNotEmpty()
+  @MaxLength(TEXT_LIMIT.SHORT)
   frequency: string;
 
   @ApiProperty({
@@ -59,6 +64,7 @@ export class PrescriptionItemDto {
     default: 'viên',
   })
   @IsString()
+  @MaxLength(TEXT_LIMIT.SHORT)
   unit: string;
 
   @ApiProperty({
@@ -68,6 +74,7 @@ export class PrescriptionItemDto {
   })
   @IsOptional()
   @IsString()
+  @MaxLength(TEXT_LIMIT.NOTE)
   instructions?: string;
 
   @ApiProperty({
@@ -77,6 +84,7 @@ export class PrescriptionItemDto {
   })
   @IsOptional()
   @IsString()
+  @MaxLength(TEXT_LIMIT.SHORT)
   medicineId?: string;
 
   @ApiProperty({
@@ -97,6 +105,7 @@ export class CreateMedicalRecordDto {
   })
   @IsString()
   @IsNotEmpty()
+  @MaxLength(TEXT_LIMIT.SHORT)
   bookingId: string;
 
   @ApiProperty({
@@ -106,6 +115,7 @@ export class CreateMedicalRecordDto {
   })
   @IsOptional()
   @IsString()
+  @MaxLength(TEXT_LIMIT.LONG)
   chiefComplaint?: string;
 
   @ApiProperty({
@@ -115,6 +125,7 @@ export class CreateMedicalRecordDto {
   })
   @IsOptional()
   @IsString()
+  @MaxLength(TEXT_LIMIT.LONG)
   clinicalFindings?: string;
 
   @ApiProperty({
@@ -124,6 +135,7 @@ export class CreateMedicalRecordDto {
   })
   @IsOptional()
   @IsString()
+  @MaxLength(TEXT_LIMIT.SHORT)
   diagnosisCode?: string;
 
   @ApiProperty({
@@ -133,6 +145,7 @@ export class CreateMedicalRecordDto {
   })
   @IsOptional()
   @IsString()
+  @MaxLength(TEXT_LIMIT.LONG)
   diagnosisName?: string;
 
   @ApiProperty({
@@ -142,6 +155,7 @@ export class CreateMedicalRecordDto {
   })
   @IsOptional()
   @IsString()
+  @MaxLength(TEXT_LIMIT.LONG)
   treatmentPlan?: string;
 
   @ApiProperty({
@@ -151,6 +165,7 @@ export class CreateMedicalRecordDto {
   })
   @IsOptional()
   @IsString()
+  @MaxLength(TEXT_LIMIT.LONG)
   doctorNotes?: string;
 
   @ApiProperty({
@@ -169,6 +184,7 @@ export class CreateMedicalRecordDto {
   })
   @IsOptional()
   @IsString()
+  @MaxLength(TEXT_LIMIT.LONG)
   followUpNote?: string;
 
   @ApiProperty({

@@ -7,8 +7,10 @@ import {
   Min,
   Max,
   IsString,
+  MaxLength,
 } from 'class-validator';
 import { Type } from 'class-transformer';
+import { TEXT_LIMIT } from 'src/common/constants/text-limit.const';
 
 export class QueueFilterDto {
   @ApiProperty({
@@ -35,6 +37,7 @@ export class QueueFilterDto {
   })
   @IsOptional()
   @IsString()
+  @MaxLength(TEXT_LIMIT.SHORT)
   timeSlot?: string;
 
   @ApiProperty({

@@ -3,7 +3,7 @@ import { buildFrontendUrl, getFrontendOrigins } from './frontend.config';
 
 describe('config', () => {
   const env = {
-    DATABASE_URL: 'mysql://db',
+    DATABASE_URL: 'postgresql://db',
     JWT_SECRET: 'a',
     JWT_REFRESH_SECRET: 'b',
   };
@@ -13,7 +13,7 @@ describe('config', () => {
   });
 
   it('lists every missing variable', () => {
-    expect(() => validateEnv({ DATABASE_URL: 'mysql://db' })).toThrow(
+    expect(() => validateEnv({ DATABASE_URL: 'postgresql://db' })).toThrow(
       'Missing environment variables: JWT_SECRET, JWT_REFRESH_SECRET',
     );
   });

@@ -136,7 +136,10 @@ export interface IFinanceRepository {
     invoicePatientProfileFullName?: string | null;
     technicians: Array<{ id: string }>;
     onQueueAdd?: () => Promise<any>;
-    generateQueueNumber: (prefix: string) => Promise<number>;
+    generateQueueNumber: (
+      prefix: string,
+      tx: Prisma.TransactionClient,
+    ) => Promise<number>;
   }): Promise<{
     paidVsoIds: string[];
     broadcastPayload: {

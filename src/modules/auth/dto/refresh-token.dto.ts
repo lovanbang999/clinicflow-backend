@@ -1,5 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsString, IsNotEmpty } from 'class-validator';
+import { IsString, IsNotEmpty, MaxLength } from 'class-validator';
+import { TEXT_LIMIT } from 'src/common/constants/text-limit.const';
 
 export class RefreshTokenDto {
   @ApiProperty({
@@ -8,5 +9,6 @@ export class RefreshTokenDto {
   })
   @IsString()
   @IsNotEmpty()
+  @MaxLength(TEXT_LIMIT.URL)
   refreshToken: string;
 }

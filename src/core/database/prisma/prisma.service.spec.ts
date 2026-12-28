@@ -14,9 +14,9 @@ jest.mock('@prisma/client', () => {
   };
 });
 
-jest.mock('@prisma/adapter-mariadb', () => {
+jest.mock('@prisma/adapter-pg', () => {
   return {
-    PrismaMariaDb: jest.fn().mockImplementation(() => {
+    PrismaPg: jest.fn().mockImplementation(() => {
       return {};
     }),
   };
@@ -26,7 +26,7 @@ describe('PrismaService', () => {
   let service: PrismaService;
 
   beforeAll(() => {
-    process.env.DATABASE_URL = 'mysql://user:pass@localhost:3306/db';
+    process.env.DATABASE_URL = 'postgresql://user:pass@localhost:5432/db';
   });
 
   beforeEach(async () => {
