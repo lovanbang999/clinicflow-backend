@@ -13,7 +13,7 @@ export class UploadLabResultDto {
 
   @ApiProperty({
     description: 'URL to the uploaded result file (PDF/Image)',
-    example: 'https://res.cloudinary.com/xyz',
+    example: '/lab-files/0f1e2d3c4b5a69788796a5b4c3d2e1f0.pdf',
     required: false,
   })
   @IsString()

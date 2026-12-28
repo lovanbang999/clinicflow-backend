@@ -226,6 +226,10 @@ export interface ILabOrderRepository {
     },
   ): Promise<LabOrder>;
   updateLabOrderStatus(labOrderId: string, status: string): Promise<LabOrder>;
+  /** Patient and doctor of the result a stored file is attached to, if any. */
+  findLabFileOwner(
+    fileName: string,
+  ): Promise<{ patientProfileId: string; doctorId: string } | null>;
   findLabOrderForDeletion(id: string): Promise<Prisma.LabOrderGetPayload<{
     include: {
       invoiceItem: {

@@ -23,7 +23,8 @@
     "prisma:reset": "prisma migrate reset",
     "prisma:seed": "ts-node prisma/seed.ts",
     "prisma:resetandseed": "prisma migrate reset --force && ts-node prisma/seed.ts",
-    "prisma:studio": "prisma studio"
+    "prisma:studio": "prisma studio",
+    "lab-files:migrate": "node dist/src/scripts/migrate-lab-files"
   },
   "dependencies": {
     "@google/genai": "^1.48.0",

@@ -8,10 +8,14 @@ import { extname } from 'path';
 import * as streamifier from 'streamifier';
 import { v2 as CloudinaryType } from 'cloudinary';
 import { CLOUDINARY } from 'src/core/storage/cloudinary.provider';
+import {
+  LAB_FILE_URL_PREFIX,
+  LabFileStorage,
+} from 'src/core/storage/lab-file.storage';
 
 type UploadResult = {
-  url: string; // secure URL of the uploaded image
-  publicId: string; // Cloudinary public ID of the uploaded image
+  url: string; // Cloudinary URL, or an API path for lab results
+  publicId: string; // Cloudinary public ID, or the stored file name
 };
 
 type UploadValidationConfig = {
@@ -46,6 +50,7 @@ const LAB_RESULT_UPLOAD_CONFIG: UploadValidationConfig = {
 export class UploadService {
   constructor(
     @Inject(CLOUDINARY) private readonly cloudinary: typeof CloudinaryType,
+    private readonly labFileStorage: LabFileStorage,
   ) {}
 
   private readonly logger = new Logger(UploadService.name);
@@ -78,19 +83,18 @@ export class UploadService {
     return this.uploadBufferToCloudinary(file, 'smart-clinic/avatars');
   }
 
+  /** Lab results are health data: kept on the clinic's own server, never on Cloudinary. */
   async uploadLabResult(
     file: Express.Multer.File | undefined,
   ): Promise<UploadResult> {
     this.validateFile(file, LAB_RESULT_UPLOAD_CONFIG);
     if (!file) throw new BadRequestException('No file provided');
 
-    return this.uploadBufferToCloudinary(
-      file,
-      'smart-clinic/lab-results',
-      file.mimetype.includes('pdf') || file.mimetype.includes('word')
-        ? 'auto'
-        : 'image',
+    const name = await this.labFileStorage.save(
+      file.buffer,
+      extname(file.originalname).toLowerCase(),
     );
+    return { url: `${LAB_FILE_URL_PREFIX}${name}`, publicId: name };
   }
 
   async deleteAvatar(publicId: string | null | undefined): Promise<void> {
@@ -118,7 +122,6 @@ export class UploadService {
   private async uploadBufferToCloudinary(
     file: Express.Multer.File,
     folder: string,
-    resourceType: 'image' | 'video' | 'raw' | 'auto' = 'image',
   ): Promise<UploadResult> {
     const toError = (e: unknown, fallback: string) =>
       e instanceof Error ? e : new Error(typeof e === 'string' ? e : fallback);
@@ -127,7 +130,7 @@ export class UploadService {
       const uploadStream = this.cloudinary.uploader.upload_stream(
         {
           folder,
-          resource_type: resourceType,
+          resource_type: 'image',
           unique_filename: true,
           overwrite: false,
         },

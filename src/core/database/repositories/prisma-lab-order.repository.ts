@@ -599,6 +599,32 @@ export class PrismaLabOrderRepository implements ILabOrderRepository {
     });
   }
 
+  async findLabFileOwner(
+    fileName: string,
+  ): Promise<{ patientProfileId: string; doctorId: string } | null> {
+    const result = await this.prisma.labResult.findFirst({
+      where: { resultFileUrl: { contains: fileName } },
+      select: {
+        labOrder: { select: { patientProfileId: true, doctorId: true } },
+      },
+    });
+    if (result) return result.labOrder;
+
+    const order = await this.prisma.visitServiceOrder.findFirst({
+      where: { resultFileUrl: { contains: fileName } },
+      select: {
+        patientProfileId: true,
+        medicalRecord: { select: { doctorId: true } },
+      },
+    });
+    return order
+      ? {
+          patientProfileId: order.patientProfileId,
+          doctorId: order.medicalRecord.doctorId,
+        }
+      : null;
+  }
+
   async updateLabOrderStatus(
     labOrderId: string,
     status: string,

@@ -18,6 +18,7 @@ import { JwtAuthGuard } from './core/guards/jwt-auth.guard';
 import { UploadModule } from './modules/upload/upload.module';
 import { AdminModule } from './modules/admin/admin.module';
 import { MedicalRecordsModule } from './modules/medical-records/medical-records.module';
+import { LabFilesModule } from './modules/lab-files/lab-files.module';
 import { LabOrdersModule } from './modules/lab-orders/lab-orders.module';
 import { BillingModule } from './modules/billing/billing.module';
 import { ReceptionistAnalyticsModule } from './modules/receptionist/analytics/receptionist-analytics.module';
@@ -58,6 +59,7 @@ import { throttlerConfig } from './config/throttler.config';
     AdminModule,
     MedicalRecordsModule,
     LabOrdersModule,
+    LabFilesModule,
     BillingModule,
     ReceptionistAnalyticsModule,
     VisitServiceOrdersModule,

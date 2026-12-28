@@ -1,6 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { UploadService } from './upload.service';
 import { CLOUDINARY } from 'src/core/storage/cloudinary.provider';
+import { LabFileStorage } from 'src/core/storage/lab-file.storage';
 import { BadRequestException } from '@nestjs/common';
 import { Writable } from 'stream';
 
@@ -15,6 +16,11 @@ describe('UploadService', () => {
   let service: UploadService;
   let cloudinaryMock: MockCloudinary;
   let shouldFailStreamUpload = false;
+  const labFileStorageMock = {
+    save: jest.fn((_content: Buffer, ext: string) =>
+      Promise.resolve(`stored${ext}`),
+    ),
+  };
 
   beforeEach(async () => {
     shouldFailStreamUpload = false;
@@ -58,6 +64,7 @@ describe('UploadService', () => {
       providers: [
         UploadService,
         { provide: CLOUDINARY, useValue: cloudinaryMock },
+        { provide: LabFileStorage, useValue: labFileStorageMock },
       ],
     }).compile();
 
@@ -178,36 +185,19 @@ describe('UploadService', () => {
   });
 
   describe('uploadLabResult', () => {
-    it('should upload pdf lab result with resource_type auto', async () => {
-      const file = createMockFile('result.pdf', 'application/pdf', 1024);
+    it.each([
+      ['result.pdf', 'application/pdf', '.pdf'],
+      ['result.PNG', 'image/png', '.png'],
+    ])('should keep %s on the clinic server', async (name, mime, ext) => {
+      const file = createMockFile(name, mime, 1024);
       const result = await service.uploadLabResult(file);
 
-      expect(cloudinaryMock.uploader.upload_stream).toHaveBeenCalledWith(
-        {
-          folder: 'smart-clinic/lab-results',
-          resource_type: 'auto',
-          unique_filename: true,
-          overwrite: false,
-        },
-        expect.any(Function),
-      );
-      expect(result.url).toContain('smart-clinic/lab-results');
-    });
-
-    it('should upload image lab result with resource_type image', async () => {
-      const file = createMockFile('result.png', 'image/png', 1024);
-      const result = await service.uploadLabResult(file);
-
-      expect(cloudinaryMock.uploader.upload_stream).toHaveBeenCalledWith(
-        {
-          folder: 'smart-clinic/lab-results',
-          resource_type: 'image',
-          unique_filename: true,
-          overwrite: false,
-        },
-        expect.any(Function),
-      );
-      expect(result.url).toContain('smart-clinic/lab-results');
+      expect(labFileStorageMock.save).toHaveBeenCalledWith(file.buffer, ext);
+      expect(result).toEqual({
+        url: `/lab-files/stored${ext}`,
+        publicId: `stored${ext}`,
+      });
+      expect(cloudinaryMock.uploader.upload_stream).not.toHaveBeenCalled();
     });
   });
 

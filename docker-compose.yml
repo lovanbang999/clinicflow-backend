@@ -40,6 +40,9 @@ services:
       REDIS_PORT: 6379
       REDIS_PASSWORD: ${REDIS_PASSWORD:-smartclinic_secure_pass}
       REDIS_DB: 0
+      LAB_FILES_DIR: /app/storage/lab-files
+    volumes:
+      - lab_files:/app/storage/lab-files
     ports:
       - "8080:8080"
     depends_on:
@@ -76,6 +79,8 @@ volumes:
   mysql_data:
     driver: local
   redis_data:
+    driver: local
+  lab_files:
     driver: local
 
 networks:

@@ -44,6 +44,7 @@ Phân hệ Backend được xây dựng theo **Kiến trúc phân lớp (Layered
 - **Xác thực & Ủy quyền:** Passport JWT (Access Token & Rotate Refresh Token).
 - **Tích hợp bên thứ 3:** 
   - **Cloudinary:** Quản lý và lưu trữ tài nguyên hình ảnh (avatar người dùng, icon dịch vụ).
+  - **Tệp kết quả cận lâm sàng:** Lưu trên máy chủ phòng khám tại `LAB_FILES_DIR`, chỉ đọc được qua `GET /api/lab-files/:name` khi có quyền. Cần sao lưu cùng cơ sở dữ liệu.
   - **Nodemailer / Resend:** Gửi email xác thực tài khoản và mã OTP.
 - **Tài liệu hóa:** Swagger/OpenAPI phục vụ việc kiểm thử endpoints trực quan.
 
@@ -113,7 +114,7 @@ backend/
 │   ├── core/                  # Hạ tầng kỹ thuật
 │   │   ├── database/          # Prisma, repository (interface + implementation), sinh số thứ tự
 │   │   ├── redis/             # Redis client và RedisService
-│   │   ├── storage/           # Cloudinary
+│   │   ├── storage/           # Cloudinary, tệp kết quả xét nghiệm
 │   │   └── guards/ filters/ interceptors/ pipes/
 │   └── modules/               # Các module nghiệp vụ
 │       ├── admin/             # Quản trị: người dùng, bác sĩ, phòng, thuốc, thống kê
@@ -268,6 +269,22 @@ yarn build
 # Chạy server sản phẩm đã build
 yarn start:prod
 ```
+
+### Chuyển tệp kết quả cũ khỏi Cloudinary
+Chạy một lần, sau khi đã triển khai backend và frontend bản lưu tệp trên máy chủ. Sao lưu cơ sở dữ liệu trước khi chạy `--copy`.
+```bash
+# 1. Xem trước, không thay đổi gì
+docker compose exec backend yarn lab-files:migrate
+
+# 2. Tải tệp về và đổi đường dẫn. Chạy lại được nếu có tệp lỗi
+docker compose exec backend yarn lab-files:migrate --copy
+
+# 3. Xóa VĨNH VIỄN bản gốc trên Cloudinary, sau khi đã mở thử vài kết quả và sao lưu thư mục tệp
+docker compose exec backend yarn lab-files:migrate --delete-remote
+```
+Bước 3 chỉ xóa tệp đã chép nguyên vẹn và không còn kết quả nào dùng đường dẫn cũ. Tệp từng tải lên nhưng không gắn với kết quả nào thì công cụ không biết, cần xem trong thư mục `smart-clinic/lab-results` trên trang quản lý Cloudinary.
+
+Nếu chạy không dùng Docker: `yarn build` rồi `yarn lab-files:migrate`.
 
 ### Xem dữ liệu trực quan qua Prisma Studio
 Prisma cung cấp một giao diện web tiện lợi để quản lý dữ liệu nhanh mà không cần cài đặt các tool như pgAdmin:
