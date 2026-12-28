@@ -6,7 +6,6 @@ import {
   Delete,
   Body,
   Param,
-  UseGuards,
   Query,
 } from '@nestjs/common';
 import {
@@ -18,23 +17,20 @@ import {
 import { LabOrdersService } from './lab-orders.service';
 import { CreateLabOrderDto } from './dto/create-lab-order.dto';
 import { UploadLabResultDto } from './dto/upload-lab-result.dto';
-import { Roles } from 'src/common/decorators/roles.decorator';
-import { LabOrderStatus, UserRole, User } from '@prisma/client';
+import { LabOrderStatus } from '@prisma/client';
 import { CurrentUser } from 'src/common/decorators/current-user.decorator';
-import { JwtAuthGuard } from 'src/core/guards/jwt-auth.guard';
-import { RolesGuard } from 'src/core/guards/roles.guard';
 import { ResponseMessage } from 'src/common/decorators/response-message.decorator';
 import { MessageCodes } from 'src/common/constants/message-codes.const';
+import { RequirePermission } from 'src/common/permissions/require-permission.decorator';
 
 @ApiTags('lab-orders')
 @Controller('lab-orders')
-@UseGuards(JwtAuthGuard, RolesGuard)
 @ApiBearerAuth('JWT-auth')
 export class LabOrdersController {
   constructor(private readonly labOrdersService: LabOrdersService) {}
 
   @Post()
-  @Roles(UserRole.DOCTOR, UserRole.ADMIN)
+  @RequirePermission('order.create')
   @ResponseMessage(
     MessageCodes.LAB_ORDER_CREATED,
     'Lab order created successfully',
@@ -42,19 +38,14 @@ export class LabOrdersController {
   @ApiOperation({ summary: 'Create a new lab order' })
   @ApiResponse({ status: 201, description: 'Lab order created successfully' })
   createLabOrder(
-    @CurrentUser() user: User,
+    @CurrentUser() user: Express.User,
     @Body() createLabOrderDto: CreateLabOrderDto,
   ) {
-    return this.labOrdersService.createOrder(user.id, createLabOrderDto, user);
+    return this.labOrdersService.createOrder(user, createLabOrderDto);
   }
 
   @Get('booking/:id')
-  @Roles(
-    UserRole.DOCTOR,
-    UserRole.ADMIN,
-    UserRole.RECEPTIONIST,
-    UserRole.PATIENT,
-  )
+  @RequirePermission('order.read', 'care.self')
   @ResponseMessage(
     MessageCodes.LAB_ORDERS_RETRIEVED,
     'Lab orders list retrieved successfully',
@@ -62,29 +53,24 @@ export class LabOrdersController {
   @ApiOperation({ summary: 'Get lab orders for a specific booking' })
   getLabOrdersByBooking(
     @Param('id') bookingId: string,
-    @CurrentUser() user: User,
+    @CurrentUser() user: Express.User,
   ) {
     return this.labOrdersService.getOrdersByBooking(bookingId, user);
   }
 
   @Get('pending')
-  @Roles(UserRole.ADMIN, UserRole.RECEPTIONIST, UserRole.DOCTOR)
+  @RequirePermission('order.read')
   @ResponseMessage(
     MessageCodes.LAB_ORDERS_RETRIEVED,
     'Pending lab orders retrieved successfully',
   )
   @ApiOperation({ summary: 'Get all PENDING lab orders (chưa thu tiền)' })
-  getPendingOrders() {
-    return this.labOrdersService.getPendingOrders();
+  getPendingOrders(@CurrentUser() user: Express.User) {
+    return this.labOrdersService.getPendingOrders(user);
   }
 
   @Get('pending-ready')
-  @Roles(
-    UserRole.ADMIN,
-    UserRole.RECEPTIONIST,
-    UserRole.DOCTOR,
-    UserRole.TECHNICIAN,
-  )
+  @RequirePermission('order.read')
   @ResponseMessage(
     MessageCodes.LAB_ORDERS_RETRIEVED,
     'Ready to perform lab orders retrieved successfully',
@@ -92,14 +78,12 @@ export class LabOrdersController {
   @ApiOperation({
     summary: 'Get PAID lab orders (READY TO PERFORM) — for lab technicians',
   })
-  getReadyToPerformOrders(@CurrentUser() user: User) {
-    return this.labOrdersService.getReadyToPerformOrders(
-      user as unknown as Express.User,
-    );
+  getReadyToPerformOrders(@CurrentUser() user: Express.User) {
+    return this.labOrdersService.getReadyToPerformOrders(user);
   }
 
   @Get('technician/stats')
-  @Roles(UserRole.ADMIN, UserRole.TECHNICIAN)
+  @RequirePermission('result.write')
   @ResponseMessage(
     MessageCodes.LAB_ORDERS_RETRIEVED,
     'Technician stats retrieved successfully',
@@ -110,7 +94,7 @@ export class LabOrdersController {
   }
 
   @Get('technician/history')
-  @Roles(UserRole.ADMIN, UserRole.TECHNICIAN)
+  @RequirePermission('result.write')
   @ResponseMessage(
     MessageCodes.LAB_ORDERS_RETRIEVED,
     'Technician history retrieved successfully',
@@ -119,7 +103,7 @@ export class LabOrdersController {
     summary: 'Get history of completed lab orders for technician',
   })
   getTechnicianHistory(
-    @CurrentUser() user: User,
+    @CurrentUser() user: Express.User,
     @Query('startDate') startDate?: string,
     @Query('endDate') endDate?: string,
     @Query('categoryId') categoryId?: string,
@@ -140,24 +124,21 @@ export class LabOrdersController {
   }
 
   @Get(':id')
-  @Roles(
-    UserRole.ADMIN,
-    UserRole.RECEPTIONIST,
-    UserRole.DOCTOR,
-    UserRole.TECHNICIAN,
-    UserRole.PATIENT,
-  )
+  @RequirePermission('order.read', 'care.self')
   @ResponseMessage(
     MessageCodes.LAB_ORDER_RETRIEVED,
     'Lab order details retrieved successfully',
   )
   @ApiOperation({ summary: 'Get a single lab order by ID' })
-  getLabOrderById(@CurrentUser() user: User, @Param('id') labOrderId: string) {
+  getLabOrderById(
+    @CurrentUser() user: Express.User,
+    @Param('id') labOrderId: string,
+  ) {
     return this.labOrdersService.getOrderById(labOrderId, user);
   }
 
   @Get('booking/:id/pending-unbilled')
-  @Roles(UserRole.ADMIN, UserRole.RECEPTIONIST, UserRole.DOCTOR)
+  @RequirePermission('order.read')
   @ResponseMessage(
     MessageCodes.LAB_ORDERS_RETRIEVED,
     'Pending unbilled lab orders retrieved successfully',
@@ -168,18 +149,13 @@ export class LabOrdersController {
   })
   getPendingUnbilledOrders(
     @Param('id') bookingId: string,
-    @CurrentUser() user: User,
+    @CurrentUser() user: Express.User,
   ) {
     return this.labOrdersService.getPendingUnbilledOrders(bookingId, user);
   }
 
   @Patch(':id/result')
-  @Roles(
-    UserRole.ADMIN,
-    UserRole.RECEPTIONIST,
-    UserRole.DOCTOR,
-    UserRole.TECHNICIAN,
-  )
+  @RequirePermission('result.write')
   @ResponseMessage(
     MessageCodes.LAB_ORDER_RESULT_SAVED,
     'Lab order result saved successfully',
@@ -187,31 +163,29 @@ export class LabOrdersController {
   @ApiOperation({ summary: 'Add or update the lab result for an order' })
   @ApiResponse({ status: 200, description: 'Lab result saved successfully' })
   addResult(
-    @CurrentUser() user: User,
+    @CurrentUser() user: Express.User,
     @Param('id') labOrderId: string,
     @Body() dto: UploadLabResultDto,
   ) {
-    return this.labOrdersService.addResult(user.id, labOrderId, dto, user);
+    return this.labOrdersService.addResult(user, labOrderId, dto);
   }
 
   @Delete(':id')
-  @Roles(UserRole.DOCTOR, UserRole.ADMIN)
+  @RequirePermission('order.create')
   @ResponseMessage(
     MessageCodes.LAB_ORDER_DELETED,
     'Lab order deleted successfully',
   )
   @ApiOperation({ summary: 'Delete a pending lab order' })
-  deleteOrder(@CurrentUser() user: User, @Param('id') labOrderId: string) {
-    return this.labOrdersService.deleteOrder(user.id, labOrderId, user);
+  deleteOrder(
+    @CurrentUser() user: Express.User,
+    @Param('id') labOrderId: string,
+  ) {
+    return this.labOrdersService.deleteOrder(user, labOrderId);
   }
 
   @Patch(':id/status')
-  @Roles(
-    UserRole.ADMIN,
-    UserRole.RECEPTIONIST,
-    UserRole.DOCTOR,
-    UserRole.TECHNICIAN,
-  )
+  @RequirePermission('result.write')
   @ResponseMessage(
     MessageCodes.LAB_ORDER_STATUS_UPDATED,
     'Lab order status updated successfully',
@@ -221,7 +195,7 @@ export class LabOrdersController {
   updateStatus(
     @Param('id') labOrderId: string,
     @Body('status') status: LabOrderStatus,
-    @CurrentUser() user: User,
+    @CurrentUser() user: Express.User,
   ) {
     return this.labOrdersService.updateStatus(labOrderId, status, user);
   }

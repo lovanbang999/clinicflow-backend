@@ -3,7 +3,6 @@ import {
   Post,
   UseInterceptors,
   UploadedFile,
-  UseGuards,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import {
@@ -16,18 +15,13 @@ import {
 } from '@nestjs/swagger';
 import { UploadService } from './upload.service';
 import { UsersService } from 'src/modules/users/users.service';
-import { UserRole } from '@prisma/client';
 import { CurrentUser } from 'src/common/decorators/current-user.decorator';
 import { MessageCodes } from 'src/common/constants/message-codes.const';
-import { Roles } from 'src/common/decorators/roles.decorator';
-import { Authenticated } from 'src/common/decorators/authenticated.decorator';
-import { JwtAuthGuard } from 'src/core/guards/jwt-auth.guard';
-import { RolesGuard } from 'src/core/guards/roles.guard';
 import { ResponseMessage } from 'src/common/decorators/response-message.decorator';
+import { RequirePermission } from 'src/common/permissions/require-permission.decorator';
 
 @ApiTags('upload')
 @Controller('upload')
-@UseGuards(JwtAuthGuard, RolesGuard)
 @ApiBearerAuth('JWT-auth')
 export class UploadController {
   constructor(
@@ -36,13 +30,13 @@ export class UploadController {
   ) {}
 
   @Post('icon')
-  @Roles(UserRole.ADMIN)
+  @RequirePermission('catalog.edit')
   @UseInterceptors(
     FileInterceptor('file', { limits: { fileSize: 5 * 1024 * 1024 } }),
   )
   @ResponseMessage(MessageCodes.SERVICE_CREATED, 'Icon uploaded successfully')
   @ApiOperation({
-    summary: 'Upload service icon (ADMIN only)',
+    summary: 'Upload service icon',
     description: 'Upload an icon for a service. Max size: 5MB',
   })
   @ApiConsumes('multipart/form-data')
@@ -86,7 +80,7 @@ export class UploadController {
   }
 
   @Post('avatar')
-  @Authenticated()
+  @RequirePermission('account.self')
   @UseInterceptors(
     FileInterceptor('file', { limits: { fileSize: 5 * 1024 * 1024 } }),
   )
@@ -145,14 +139,9 @@ export class UploadController {
   }
 
   @Post('lab-result')
+  @RequirePermission('result.write')
   @UseInterceptors(
     FileInterceptor('file', { limits: { fileSize: 10 * 1024 * 1024 } }),
-  )
-  @Roles(
-    UserRole.ADMIN,
-    UserRole.RECEPTIONIST,
-    UserRole.TECHNICIAN,
-    UserRole.DOCTOR,
   )
   @ResponseMessage(
     MessageCodes.LAB_RESULT_UPLOADED,

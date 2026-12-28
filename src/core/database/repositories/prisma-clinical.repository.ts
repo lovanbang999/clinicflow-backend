@@ -495,28 +495,32 @@ export class PrismaClinicalRepository implements IClinicalRepository {
     visitsThisYear: number;
     abnormalResults: number;
   }> {
-    const [totalVisits, visitsThisYear, abnormalResults] = await Promise.all([
-      this.prisma.medicalRecord.count({
-        where: { patientProfileId },
-      }),
-      this.prisma.medicalRecord.count({
-        where: {
-          patientProfileId,
-          createdAt: { gte: startOfYear },
-        },
-      }),
-      this.prisma.visitServiceOrder.count({
-        where: {
-          patientProfileId,
-          isAbnormal: true,
-        },
-      }),
-    ]);
+    const [totalVisits, visitsThisYear, abnormalLabs, abnormalServices] =
+      await Promise.all([
+        this.prisma.medicalRecord.count({
+          where: { patientProfileId },
+        }),
+        this.prisma.medicalRecord.count({
+          where: {
+            patientProfileId,
+            createdAt: { gte: startOfYear },
+          },
+        }),
+        this.prisma.labOrder.count({
+          where: { patientProfileId, result: { isAbnormal: true } },
+        }),
+        this.prisma.visitServiceOrder.count({
+          where: {
+            patientProfileId,
+            isAbnormal: true,
+          },
+        }),
+      ]);
 
     return {
       totalVisits,
       visitsThisYear,
-      abnormalResults,
+      abnormalResults: abnormalLabs + abnormalServices,
     };
   }
 

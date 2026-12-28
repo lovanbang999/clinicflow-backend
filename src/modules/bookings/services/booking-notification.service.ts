@@ -3,8 +3,21 @@ import { format } from 'date-fns';
 import { vi } from 'date-fns/locale';
 import { NotificationsService } from 'src/modules/notifications/notifications.service';
 import { BookingWithRelations } from 'src/core/database/types/prisma-payload.types';
-import { BookingStatus } from '@prisma/client';
+import { BookingStatus, NotificationType, StaffRole } from '@prisma/client';
 import { buildBookingEmailData } from 'src/modules/notifications/utils/booking-email.util';
+
+/** Status names for the staff alerts, which are in Vietnamese for now */
+const STATUS_LABELS: Record<BookingStatus, string> = {
+  PENDING: 'chờ xác nhận',
+  CONFIRMED: 'đã xác nhận',
+  QUEUED: 'trong hàng đợi',
+  CHECKED_IN: 'đã đến, chờ khám',
+  IN_PROGRESS: 'đang khám',
+  AWAITING_RESULTS: 'chờ kết quả',
+  COMPLETED: 'đã khám xong',
+  CANCELLED: 'đã hủy',
+  NO_SHOW: 'không đến',
+};
 
 @Injectable()
 export class BookingNotificationService {
@@ -54,9 +67,9 @@ export class BookingNotificationService {
   }
 
   /**
-   * Notify admins about booking events
+   * Tell the front desk about booking events
    */
-  async notifyAdminsOfBooking(
+  async notifyFrontDeskOfBooking(
     booking: BookingWithRelations,
     action: 'CREATED' | 'UPDATED' | 'CANCELLED',
     extraInfo?: string,
@@ -67,11 +80,11 @@ export class BookingNotificationService {
     switch (action) {
       case 'CREATED':
         title = 'Lịch hẹn mới';
-        content = `${booking.patientProfile.fullName} vừa đặt khám ${booking.service?.name ?? 'Dịch vụ chưa xác định'}.`;
+        content = `${booking.patientProfile.fullName} vừa đặt khám ${booking.service?.name ?? 'tổng quát'}.`;
         break;
       case 'UPDATED':
         title = 'Cập nhật lịch hẹn';
-        content = `Lịch hẹn của ${booking.patientProfile.fullName} đã thay đổi trạng thái sang ${booking.status}.`;
+        content = `Lịch hẹn của ${booking.patientProfile.fullName} đã thay đổi trạng thái sang ${STATUS_LABELS[booking.status]}.`;
         break;
       case 'CANCELLED':
         title = 'Lịch hẹn đã hủy';
@@ -79,7 +92,9 @@ export class BookingNotificationService {
         break;
     }
 
-    return this.notificationsService.notifyAdmins({
+    return this.notificationsService.notifyRole({
+      role: StaffRole.RECEPTIONIST,
+      type: NotificationType.SYSTEM,
       title,
       content,
       metadata: { bookingId: booking.id, status: booking.status },
@@ -87,13 +102,15 @@ export class BookingNotificationService {
   }
 
   /**
-   * Notify receptionists (e.g., when payment is required after consultation)
+   * Tell the cashiers that a payment is due after the consultation
    */
-  async notifyReceptionistsOfPayment(
+  async notifyCashiersOfPayment(
     booking: BookingWithRelations,
     serviceName: string,
   ) {
-    return this.notificationsService.notifyReceptionists({
+    return this.notificationsService.notifyRole({
+      role: StaffRole.CASHIER,
+      type: NotificationType.SYSTEM,
       title: 'Chờ thanh toán & Khám chuyên khoa',
       content: `Bệnh nhân ${booking.patientProfile.fullName} đã hoàn tất tư vấn. Cần thanh toán dịch vụ: ${serviceName}.`,
       metadata: {
@@ -118,7 +135,7 @@ export class BookingNotificationService {
         patientName: booking.patientProfile.fullName,
         patientEmail: email,
         doctorName: booking.doctor.fullName,
-        serviceName: booking.service?.name ?? 'Tư vấn (Chưa xác định)',
+        serviceName: booking.service?.name ?? 'Khám tổng quát',
         bookingDate: format(new Date(booking.bookingDate), 'EEEE, dd/MM/yyyy', {
           locale: vi,
         }),

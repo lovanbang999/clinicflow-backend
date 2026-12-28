@@ -272,7 +272,7 @@ describe('AdminPatientsService', () => {
 
       const result = await service.findOne('profile-1');
       expect(result).toBeDefined();
-      expect(result.fullName).toBe('Jane');
+      expect(result?.fullName).toBe('Jane');
     });
 
     it('should throw PATIENT_NOT_FOUND if patient detail is missing', async () => {
@@ -304,7 +304,7 @@ describe('AdminPatientsService', () => {
         expect.objectContaining({ fullName: 'Jane Updated' }),
         expect.objectContaining({ fullName: 'Jane Updated' }),
       );
-      expect(result.fullName).toBe('Jane Updated');
+      expect(result?.fullName).toBe('Jane Updated');
     });
   });
 

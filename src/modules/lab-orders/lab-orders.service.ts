@@ -11,8 +11,7 @@ import {
   LabOrder,
   LabOrderStatus,
   LabResult,
-  User,
-  UserRole,
+  StaffRole,
 } from '@prisma/client';
 import { MessageCodes } from 'src/common/constants/message-codes.const';
 import { ApiException } from 'src/common/exceptions/api.exception';
@@ -29,19 +28,20 @@ import {
   ILabOrderRepository,
 } from 'src/core/database/interfaces/lab-order.repository.interface';
 import {
-  I_PROFILE_REPOSITORY,
-  IProfileRepository,
-} from 'src/core/database/interfaces/profile.repository.interface';
-import {
   I_STAFF_REPOSITORY,
   IStaffRepository,
 } from 'src/core/database/interfaces/staff.repository.interface';
+import { redact } from 'src/common/permissions/data-classes';
+import { permissionsBesidesDoctor } from 'src/common/permissions/permissions';
+import type { AuthUser } from 'src/common/types/express';
+import { PatientAccessService } from 'src/modules/access/patient-access.service';
 import { BillingService } from 'src/modules/billing/billing.service';
 import { MedicalRecordsService } from 'src/modules/medical-records/medical-records.service';
 import { CreateLabOrderDto } from './dto/create-lab-order.dto';
 import { UploadLabResultDto } from './dto/upload-lab-result.dto';
 import { LabOrdersGateway } from './lab-orders.gateway';
 import { getSkip } from 'src/common/utils/pagination.util';
+import { startOfClinicDay } from 'src/common/utils/date.util';
 
 export interface InternalService {
   id: string;
@@ -151,71 +151,14 @@ export class LabOrdersService {
     private readonly labOrderRepository: ILabOrderRepository,
     @Inject(I_BOOKING_REPOSITORY)
     private readonly bookingRepository: IBookingRepository,
-    @Inject(I_PROFILE_REPOSITORY)
-    private readonly profileRepository: IProfileRepository,
     @Inject(I_STAFF_REPOSITORY)
     private readonly staffRepository: IStaffRepository,
     private readonly labOrdersGateway: LabOrdersGateway,
     @Inject(forwardRef(() => BillingService))
     private readonly billingService: BillingService,
     private readonly medicalRecordsService: MedicalRecordsService,
+    private readonly patientAccess: PatientAccessService,
   ) {}
-
-  /**
-   * Verified if the requester has access to the lab order details.
-   */
-  private async validateLabOrderAccess(
-    patientProfileId: string,
-    doctorId: string | undefined,
-    currentUser?: Express.User,
-  ) {
-    if (!currentUser) return; // Internal calls
-
-    if (currentUser.role === 'ADMIN' || currentUser.role === 'TECHNICIAN')
-      return;
-
-    if (currentUser.role === 'PATIENT') {
-      const profile = await this.profileRepository.findPatientProfileByUserId(
-        currentUser.id,
-      );
-      if (!profile || profile.id !== patientProfileId) {
-        throw new ApiException(
-          MessageCodes.BOOKING_ACCESS_FORBIDDEN,
-          'You can only access your own lab results',
-          HttpStatus.FORBIDDEN,
-        );
-      }
-      return;
-    }
-
-    if (currentUser.role === 'DOCTOR') {
-      // Check if they are the assigned doctor OR have a treatment relationship
-      if (doctorId === currentUser.id) return;
-
-      const treatmentRelation =
-        await this.bookingRepository.hasTreatmentRelationship(
-          currentUser.id,
-          patientProfileId,
-        );
-
-      if (!treatmentRelation) {
-        throw new ApiException(
-          MessageCodes.BOOKING_ACCESS_FORBIDDEN,
-          'You are not authorized to view this patient lab data (No prior treatment relationship)',
-          HttpStatus.FORBIDDEN,
-        );
-      }
-      return;
-    }
-
-    if (currentUser.role === 'RECEPTIONIST') return; // Allow for billing/coordination
-
-    throw new ApiException(
-      MessageCodes.BOOKING_ACCESS_FORBIDDEN,
-      'Unauthorized access',
-      HttpStatus.FORBIDDEN,
-    );
-  }
 
   /**
    * Doctor create lab order
@@ -223,11 +166,7 @@ export class LabOrdersService {
    * Lab order is created with status PENDING (isPaid = false).
    * Receptionist will create a LAB invoice to collect payment, backend automatically seeds items from PENDING orders.
    */
-  async createOrder(
-    doctorId: string,
-    dto: CreateLabOrderDto,
-    currentUser?: Express.User,
-  ) {
+  async createOrder(user: AuthUser, dto: CreateLabOrderDto) {
     const booking = await this.bookingRepository.findBookingById(dto.bookingId);
 
     if (!booking) {
@@ -238,16 +177,10 @@ export class LabOrdersService {
       );
     }
 
-    if (
-      booking.doctorId !== doctorId ||
-      (currentUser?.role === 'DOCTOR' && booking.doctorId !== currentUser.id)
-    ) {
-      throw new ApiException(
-        MessageCodes.BOOKING_ACCESS_FORBIDDEN,
-        'Not authorized to access this booking',
-        HttpStatus.FORBIDDEN,
-      );
-    }
+    await this.patientAccess.edit(user, booking, {
+      entityType: 'LabOrder',
+      entityId: dto.bookingId,
+    });
 
     // Ensure medical record exists
     let medicalRecord =
@@ -294,7 +227,7 @@ export class LabOrdersService {
     return labOrder;
   }
 
-  async getOrdersByBooking(bookingId: string, currentUser?: Express.User) {
+  async getOrdersByBooking(bookingId: string, user: AuthUser) {
     const booking = await this.bookingRepository.findBookingById(bookingId);
     if (!booking) {
       throw new ApiException(
@@ -304,42 +237,51 @@ export class LabOrdersService {
       );
     }
 
-    await this.validateLabOrderAccess(
-      booking.patientProfileId,
-      booking.doctorId,
-      currentUser,
-    );
     const orders = (await this.labOrderRepository.findLabOrdersByBookingId(
       bookingId,
     )) as unknown as InternalLabOrder[];
 
-    return orders;
+    return this.patientAccess.read(
+      user,
+      booking.patientProfileId,
+      ['order.read', 'care.self'],
+      { action: 'RECORD_VIEW', entityType: 'LabOrder', entityId: bookingId },
+      orders,
+    );
   }
 
   /**
    * Get PENDING lab orders for a booking not yet added to any invoice.
    * Used for receptionist to know when to create a LAB invoice.
    */
-  async getPendingUnbilledOrders(
-    bookingId: string,
-    currentUser?: Express.User,
-  ) {
+  async getPendingUnbilledOrders(bookingId: string, user: AuthUser) {
     const booking = await this.bookingRepository.findBookingById(bookingId);
     if (booking) {
-      await this.validateLabOrderAccess(
+      await this.patientAccess.check(
+        user,
         booking.patientProfileId,
-        booking.doctorId,
-        currentUser,
+        ['order.read'],
+        { action: 'RECORD_VIEW', entityType: 'LabOrder', entityId: bookingId },
       );
     }
-    const orders =
-      await this.labOrderRepository.findPendingLabOrdersForBilling(bookingId);
-    return orders;
+    return this.labOrderRepository.findPendingLabOrdersForBilling(bookingId);
   }
 
-  async getPendingOrders() {
-    const rawOrders =
-      (await this.labOrderRepository.findPendingLabOrders()) as unknown as InternalLabOrder[];
+  /** Doctors without another role that handles orders see only their own. */
+  private visibleOrders<T extends { doctorId: string }>(
+    orders: T[],
+    user: AuthUser,
+  ): T[] {
+    return permissionsBesidesDoctor(user).includes('order.read')
+      ? orders
+      : orders.filter((order) => order.doctorId === user.id);
+  }
+
+  async getPendingOrders(user: AuthUser) {
+    const rawOrders = this.visibleOrders(
+      (await this.labOrderRepository.findPendingLabOrders()) as unknown as InternalLabOrder[],
+      user,
+    );
 
     const orders = rawOrders.map((order) => {
       const { booking, ...rest } = order;
@@ -357,7 +299,7 @@ export class LabOrdersService {
     return orders;
   }
 
-  async getOrderById(id: string, currentUser?: Express.User) {
+  async getOrderById(id: string, user: AuthUser) {
     const rawOrder = (await this.labOrderRepository.findLabOrderWithRelations(
       id,
     )) as unknown as RawOrderWithRelations;
@@ -370,14 +312,12 @@ export class LabOrdersService {
       );
     }
 
-    // Ownership check
-    if (rawOrder.booking) {
-      await this.validateLabOrderAccess(
-        rawOrder.booking.patientProfileId,
-        rawOrder.booking.doctorId,
-        currentUser,
-      );
-    }
+    const permissions = await this.patientAccess.open(
+      user,
+      rawOrder.patientProfileId,
+      ['order.read', 'care.self'],
+      { action: 'RECORD_VIEW', entityType: 'LabOrder', entityId: id },
+    );
 
     // Query recent 3 completed lab orders of same patient and test/service type
     const recentResults =
@@ -404,7 +344,7 @@ export class LabOrdersService {
       recentResults,
     };
 
-    return order;
+    return redact(order, permissions);
   }
 
   /**
@@ -415,32 +355,28 @@ export class LabOrdersService {
    * 2. Auto-route     → order.assignedTechnicianId is null AND service.categoryId matches technician specializations
    * 3. Fallback       → order.assignedTechnicianId is null AND technician has no specializations at all
    */
-  async getReadyToPerformOrders(currentUser?: Express.User) {
+  async getReadyToPerformOrders(user: AuthUser) {
     // Step 1: fetch technician's specialization category IDs
     let technicianCategoryIds: string[] = [];
     let hasSpecializations = false;
 
-    if (currentUser?.role === 'TECHNICIAN') {
+    const isTechnician = user.roles.includes(StaffRole.TECHNICIAN);
+    if (isTechnician) {
       const specializations =
-        await this.staffRepository.findTechnicianSpecializations(
-          currentUser.id,
-        );
+        await this.staffRepository.findTechnicianSpecializations(user.id);
       technicianCategoryIds = specializations.map((s) => s.categoryId);
       hasSpecializations = technicianCategoryIds.length > 0;
     }
 
-    const isAdminOrReceptionist =
-      !currentUser ||
-      currentUser.role === 'ADMIN' ||
-      currentUser.role === 'RECEPTIONIST';
-
-    const rawOrders =
+    const rawOrders = this.visibleOrders(
       (await this.labOrderRepository.findReadyToPerformLabOrders(
-        currentUser?.id,
+        user.id,
         technicianCategoryIds,
         hasSpecializations,
-        isAdminOrReceptionist,
-      )) as unknown as InternalLabOrder[];
+        !isTechnician,
+      )) as unknown as InternalLabOrder[],
+      user,
+    );
 
     const orders = rawOrders.map((order) => {
       const { booking, ...rest } = order;
@@ -456,17 +392,14 @@ export class LabOrdersService {
   }
 
   async getTechnicianStats() {
-    const startOfDay = new Date();
-    startOfDay.setHours(0, 0, 0, 0);
-
-    const endOfDay = new Date();
-    endOfDay.setHours(23, 59, 59, 999);
+    const startOfDay = startOfClinicDay();
+    const endOfDay = new Date(startOfClinicDay(new Date(), 1).getTime() - 1);
 
     return this.labOrderRepository.getTechnicianStats(startOfDay, endOfDay);
   }
 
   async getTechnicianHistory(
-    user: User,
+    user: Express.User,
     query: {
       startDate?: string;
       endDate?: string;
@@ -494,7 +427,7 @@ export class LabOrdersService {
     const [rawOrders, total] =
       await this.labOrderRepository.findTechnicianHistoryPaginated({
         userId: user.id,
-        isTechnician: user.role === UserRole.TECHNICIAN,
+        isTechnician: true,
         startDate,
         endDate,
         categoryId: query.categoryId,
@@ -529,19 +462,7 @@ export class LabOrdersService {
     };
   }
 
-  async addResult(
-    resultAuthorId: string,
-    labOrderId: string,
-    dto: UploadLabResultDto,
-    currentUser?: Express.User,
-  ) {
-    if (currentUser?.role !== 'TECHNICIAN' && currentUser?.role !== 'ADMIN') {
-      throw new ApiException(
-        MessageCodes.BOOKING_ACCESS_FORBIDDEN,
-        'Only technicians or admins can record lab results',
-        HttpStatus.FORBIDDEN,
-      );
-    }
+  async addResult(user: AuthUser, labOrderId: string, dto: UploadLabResultDto) {
     const order =
       await this.labOrderRepository.findLabOrderWithRelations(labOrderId);
 
@@ -553,15 +474,17 @@ export class LabOrdersService {
       );
     }
 
+    await this.openForResult(order, user);
+
     const updatedOrder =
       await this.labOrderRepository.uploadLabResultTransaction(
         labOrderId,
-        resultAuthorId,
+        user.id,
         dto,
       );
 
     this.logger.log(
-      `Result added for lab order: ${labOrderId} by user: ${resultAuthorId}`,
+      `Result added for lab order: ${labOrderId} by user: ${user.id}`,
     );
 
     // Push real-time event to the doctor viewing this booking
@@ -594,19 +517,8 @@ export class LabOrdersService {
   async updateStatus(
     labOrderId: string,
     status: LabOrderStatus,
-    currentUser?: User,
-  ): Promise<any> {
-    if (
-      currentUser?.role !== 'TECHNICIAN' &&
-      currentUser?.role !== 'ADMIN' &&
-      currentUser?.role !== 'RECEPTIONIST' // Receptionists might update status or trigger it
-    ) {
-      throw new ApiException(
-        MessageCodes.BOOKING_ACCESS_FORBIDDEN,
-        'Action not authorized',
-        HttpStatus.FORBIDDEN,
-      );
-    }
+    user: AuthUser,
+  ): Promise<LabOrder> {
     const order =
       await this.labOrderRepository.findLabOrderWithRelations(labOrderId);
 
@@ -617,6 +529,8 @@ export class LabOrdersService {
         HttpStatus.NOT_FOUND,
       );
     }
+
+    await this.openForResult(order, user);
 
     // Guard: Prevent proceeding to IN_PROGRESS if the order is still PENDING (unpaid)
     if (
@@ -655,11 +569,19 @@ export class LabOrdersService {
     return updatedOrder;
   }
 
-  async deleteOrder(
-    doctorId: string,
-    labOrderId: string,
-    currentUser?: Express.User,
+  private openForResult(
+    order: { id: string; patientProfileId: string },
+    user: AuthUser,
   ) {
+    return this.patientAccess.open(
+      user,
+      order.patientProfileId,
+      ['result.write'],
+      { action: 'RECORD_EDIT', entityType: 'LabOrder', entityId: order.id },
+    );
+  }
+
+  async deleteOrder(user: AuthUser, labOrderId: string) {
     const order =
       await this.labOrderRepository.findLabOrderForDeletion(labOrderId);
 
@@ -671,10 +593,7 @@ export class LabOrdersService {
       );
     }
 
-    if (
-      order.doctorId !== doctorId ||
-      (currentUser?.role === 'DOCTOR' && order.doctorId !== currentUser.id)
-    ) {
+    if (order.doctorId !== user.id) {
       throw new ApiException(
         MessageCodes.LAB_ORDER_DELETE_FORBIDDEN,
         'Only the assigned doctor can delete this order',

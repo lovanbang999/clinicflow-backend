@@ -11,7 +11,7 @@ import {
   MaxLength,
 } from 'class-validator';
 import { Transform, Type } from 'class-transformer';
-import { UserRole } from '@prisma/client';
+import { StaffRole } from '@prisma/client';
 import { TEXT_LIMIT } from 'src/common/constants/text-limit.const';
 
 export const USER_SORT_FIELDS = [
@@ -19,7 +19,6 @@ export const USER_SORT_FIELDS = [
   'updatedAt',
   'fullName',
   'email',
-  'role',
   'isActive',
 ] as const;
 
@@ -28,13 +27,13 @@ export type UserSortField = (typeof USER_SORT_FIELDS)[number];
 export class FilterUserDto {
   @ApiProperty({
     description: 'Filter by role',
-    enum: UserRole,
+    enum: StaffRole,
     required: false,
-    example: UserRole.DOCTOR,
+    example: StaffRole.DOCTOR,
   })
   @IsOptional()
-  @IsEnum(UserRole)
-  role?: UserRole;
+  @IsEnum(StaffRole)
+  role?: StaffRole;
 
   @ApiProperty({
     description: 'Filter by active status',

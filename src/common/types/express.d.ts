@@ -1,4 +1,5 @@
-import { UserRole } from '@prisma/client';
+import type { AccountType, StaffRole } from '@prisma/client';
+import type { Permission } from '../permissions/permissions';
 
 export {};
 
@@ -7,21 +8,22 @@ declare global {
     interface User {
       id: string;
       email: string;
-      role: UserRole;
-      fullName?: string;
+      fullName: string;
+      accountType: AccountType;
+      roles: StaffRole[];
+      permissions: Permission[];
+      isPasswordTemp: boolean;
+      /** Where the request came from, for the access log. */
+      ip?: string;
+      userAgent?: string;
     }
 
     interface Request {
-      user?: User;
+      user?: Express.User;
     }
   }
 }
 
-export type RequestWithUser = Request & { user?: AuthUser };
+export type AuthUser = Express.User;
 
-export type AuthUser = {
-  id: string;
-  email: string;
-  role: UserRole;
-  fullName?: string;
-};
+export type RequestWithUser = Request & { user?: AuthUser };

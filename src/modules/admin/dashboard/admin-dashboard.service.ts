@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { BookingStatus, UserRole } from '@prisma/client';
+import { BookingStatus } from '@prisma/client';
 import {
   I_BOOKING_ANALYTICS_REPOSITORY,
   IBookingAnalyticsRepository,
@@ -161,11 +161,7 @@ export class AdminDashboardService {
           start,
           end,
         ),
-        this.userRepository.countUsersByRoleAndDateRange(
-          UserRole.PATIENT,
-          start,
-          end,
-        ),
+        this.userRepository.countNewPatients(start, end),
         this.financeAnalyticsRepository.findPaidInvoicesForAnalytics({
           gte: start,
           lte: end,

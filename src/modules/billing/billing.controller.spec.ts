@@ -1,15 +1,10 @@
+import { staffUser } from 'src/common/testing/auth-user';
 import { BillingWorkspaceService } from 'src/modules/billing/services/billing-workspace.service';
 import { InvoiceExportService } from 'src/modules/billing/services/invoice-export.service';
 /* eslint-disable @typescript-eslint/unbound-method */
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
-import {
-  InvoiceStatus,
-  InvoiceType,
-  PaymentMethod,
-  User,
-  UserRole,
-} from '@prisma/client';
+import { InvoiceStatus, InvoiceType, PaymentMethod } from '@prisma/client';
 import { Response } from 'express';
 import { BillingController } from './billing.controller';
 import { BillingService } from './billing.service';
@@ -23,11 +18,10 @@ describe('BillingController', () => {
   let controller: BillingController;
   let serviceMock: Record<string, jest.Mock>;
 
-  const mockUser = {
+  const mockUser = staffUser('RECEPTIONIST', {
     id: 'u-1',
     email: 'test@example.com',
-    role: UserRole.RECEPTIONIST,
-  } as unknown as User;
+  });
 
   beforeEach(async () => {
     serviceMock = {
@@ -89,16 +83,16 @@ describe('BillingController', () => {
       invoiceType: InvoiceType.CONSULTATION,
     };
     serviceMock.createInvoice.mockResolvedValue({ id: 'inv-1' });
-    const result = await controller.createInvoice(dto, mockUser);
+    const result = await controller.createInvoice(dto);
     expect(result).toEqual({ id: 'inv-1' });
-    expect(serviceMock.createInvoice).toHaveBeenCalledWith(dto, mockUser);
+    expect(serviceMock.createInvoice).toHaveBeenCalledWith(dto);
   });
 
   it('deleteInvoice should delegate to billingService.deleteInvoice', async () => {
     serviceMock.deleteInvoice.mockResolvedValue({ success: true });
-    const result = await controller.deleteInvoice('inv-1', mockUser);
+    const result = await controller.deleteInvoice('inv-1');
     expect(result).toEqual({ success: true });
-    expect(serviceMock.deleteInvoice).toHaveBeenCalledWith('inv-1', mockUser);
+    expect(serviceMock.deleteInvoice).toHaveBeenCalledWith('inv-1');
   });
 
   it('listInvoices should delegate to billingService.listInvoices', async () => {
@@ -112,7 +106,6 @@ describe('BillingController', () => {
       'search',
       '2',
       '10',
-      mockUser,
     );
     expect(result).toEqual([]);
     expect(serviceMock.listInvoices).toHaveBeenCalledWith({
@@ -124,7 +117,6 @@ describe('BillingController', () => {
       search: 'search',
       page: 2,
       limit: 10,
-      currentUser: mockUser,
     });
   });
 
@@ -163,7 +155,6 @@ describe('BillingController', () => {
       '2028-12-01',
       '2028-12-05',
       'search',
-      mockUser,
     );
 
     expect(serviceMock.exportInvoicesToCsv).toHaveBeenCalledWith({
@@ -173,7 +164,6 @@ describe('BillingController', () => {
       startDate: '2028-12-01',
       endDate: '2028-12-05',
       search: 'search',
-      currentUser: mockUser,
     });
     expect(mockRes.setHeader).toHaveBeenCalledWith(
       'Content-Type',
@@ -198,23 +188,18 @@ describe('BillingController', () => {
       unitPrice: 500,
     };
     serviceMock.addInvoiceItem.mockResolvedValue({ id: 'item-1' });
-    const result = await controller.addItem('inv-1', dto, mockUser);
+    const result = await controller.addItem('inv-1', dto);
     expect(result).toEqual({ id: 'item-1' });
-    expect(serviceMock.addInvoiceItem).toHaveBeenCalledWith(
-      'inv-1',
-      dto,
-      mockUser,
-    );
+    expect(serviceMock.addInvoiceItem).toHaveBeenCalledWith('inv-1', dto);
   });
 
   it('removeItem should delegate to billingService.removeInvoiceItem', async () => {
     serviceMock.removeInvoiceItem.mockResolvedValue({ success: true });
-    const result = await controller.removeItem('inv-1', 'item-1', mockUser);
+    const result = await controller.removeItem('inv-1', 'item-1');
     expect(result).toEqual({ success: true });
     expect(serviceMock.removeInvoiceItem).toHaveBeenCalledWith(
       'inv-1',
       'item-1',
-      mockUser,
     );
   });
 
@@ -226,12 +211,7 @@ describe('BillingController', () => {
     serviceMock.addPayment.mockResolvedValue({ success: true });
     const result = await controller.addPayment('inv-1', dto, mockUser);
     expect(result).toEqual({ success: true });
-    expect(serviceMock.addPayment).toHaveBeenCalledWith(
-      'inv-1',
-      dto,
-      'u-1',
-      mockUser,
-    );
+    expect(serviceMock.addPayment).toHaveBeenCalledWith('inv-1', dto, 'u-1');
   });
 
   it('listMyInvoices should delegate to billingService.listMyInvoices', async () => {

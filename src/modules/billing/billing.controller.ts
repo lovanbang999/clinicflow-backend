@@ -10,7 +10,6 @@ import {
   Post,
   Query,
   Res,
-  UseGuards,
 } from '@nestjs/common';
 import {
   ApiBearerAuth,
@@ -18,14 +17,11 @@ import {
   ApiQuery,
   ApiTags,
 } from '@nestjs/swagger';
-import { InvoiceStatus, InvoiceType, User, UserRole } from '@prisma/client';
+import { InvoiceStatus, InvoiceType } from '@prisma/client';
 import { Response } from 'express';
 import { MessageCodes } from 'src/common/constants/message-codes.const';
 import { CurrentUser } from 'src/common/decorators/current-user.decorator';
 import { ResponseMessage } from 'src/common/decorators/response-message.decorator';
-import { Roles } from 'src/common/decorators/roles.decorator';
-import { JwtAuthGuard } from 'src/core/guards/jwt-auth.guard';
-import { RolesGuard } from 'src/core/guards/roles.guard';
 import { BillingWorkspaceService } from 'src/modules/billing/services/billing-workspace.service';
 import { InvoiceExportService } from 'src/modules/billing/services/invoice-export.service';
 import { BillingService } from './billing.service';
@@ -34,10 +30,10 @@ import {
   ConfirmPaymentDto,
   CreateInvoiceDto,
 } from './dto/billing.dto';
+import { RequirePermission } from 'src/common/permissions/require-permission.decorator';
 
 @ApiTags('billing')
 @Controller('billing')
-@UseGuards(JwtAuthGuard, RolesGuard)
 @ApiBearerAuth('JWT-auth')
 export class BillingController {
   constructor(
@@ -47,7 +43,7 @@ export class BillingController {
   ) {}
 
   @Get('workspace-kpis')
-  @Roles(UserRole.ADMIN, UserRole.RECEPTIONIST)
+  @RequirePermission('invoice.read')
   @ResponseMessage(
     MessageCodes.BILLING_KPIS_RETRIEVED,
     'Workspace KPIs retrieved successfully',
@@ -60,7 +56,7 @@ export class BillingController {
   }
 
   @Get('workspace-queue')
-  @Roles(UserRole.ADMIN, UserRole.RECEPTIONIST)
+  @RequirePermission('invoice.read')
   @ResponseMessage(
     MessageCodes.BILLING_QUEUE_RETRIEVED,
     'Workspace queue retrieved successfully',
@@ -74,30 +70,27 @@ export class BillingController {
   // Invoice CRUD
 
   @Post('invoices')
-  @Roles(UserRole.ADMIN, UserRole.RECEPTIONIST)
+  @RequirePermission('invoice.edit')
   @ResponseMessage(MessageCodes.INVOICE_CREATED, 'Invoice created successfully')
   @ApiOperation({
     summary:
       'Create DRAFT invoice for a booking (Phương án B: nhiều invoice/booking)',
   })
-  createInvoice(@Body() dto: CreateInvoiceDto, @CurrentUser() user: User) {
-    return this.billingService.createInvoice(dto, user);
+  createInvoice(@Body() dto: CreateInvoiceDto) {
+    return this.billingService.createInvoice(dto);
   }
 
   @Delete('invoices/:id')
-  @Roles(UserRole.ADMIN, UserRole.RECEPTIONIST)
+  @RequirePermission('invoice.edit')
   @HttpCode(HttpStatus.OK)
   @ResponseMessage(MessageCodes.INVOICE_DELETED, 'Invoice deleted successfully')
   @ApiOperation({ summary: 'Delete a DRAFT invoice' })
-  deleteInvoice(
-    @Param('id', ParseUUIDPipe) id: string,
-    @CurrentUser() user: User,
-  ) {
-    return this.billingService.deleteInvoice(id, user);
+  deleteInvoice(@Param('id', ParseUUIDPipe) id: string) {
+    return this.billingService.deleteInvoice(id);
   }
 
   @Get('invoices')
-  @Roles(UserRole.ADMIN, UserRole.RECEPTIONIST)
+  @RequirePermission('invoice.read')
   @ResponseMessage(
     MessageCodes.INVOICES_RETRIEVED,
     'Invoices list retrieved successfully',
@@ -120,7 +113,6 @@ export class BillingController {
     @Query('search') search?: string,
     @Query('page') page?: string,
     @Query('limit') limit?: string,
-    @CurrentUser() user?: User,
   ) {
     return this.billingService.listInvoices({
       status,
@@ -131,17 +123,11 @@ export class BillingController {
       search,
       page: page ? parseInt(page, 10) : 1,
       limit: limit ? parseInt(limit, 10) : 20,
-      currentUser: user as User,
     });
   }
 
   @Get('invoices/booking/:bookingId')
-  @Roles(
-    UserRole.ADMIN,
-    UserRole.RECEPTIONIST,
-    UserRole.DOCTOR,
-    UserRole.PATIENT,
-  )
+  @RequirePermission('invoice.read', 'care.self')
   @ResponseMessage(
     MessageCodes.INVOICES_RETRIEVED,
     'Booking invoices list retrieved successfully',
@@ -151,13 +137,13 @@ export class BillingController {
   })
   listInvoicesByBooking(
     @Param('bookingId', ParseUUIDPipe) bookingId: string,
-    @CurrentUser() user: User,
+    @CurrentUser() user: Express.User,
   ) {
     return this.billingService.listInvoicesByBooking(bookingId, user);
   }
 
   @Get('invoices/booking/:bookingId/pending-labs')
-  @Roles(UserRole.ADMIN, UserRole.RECEPTIONIST, UserRole.DOCTOR)
+  @RequirePermission('invoice.edit')
   @ResponseMessage(
     MessageCodes.PENDING_LAB_ORDERS_FOR_BILLING_RETRIEVED,
     'Pending lab orders retrieved successfully',
@@ -172,8 +158,21 @@ export class BillingController {
     return this.billingService.getPendingLabOrdersForBilling(bookingId);
   }
 
+  @Get('bookings/:bookingId/medicines')
+  @RequirePermission('invoice.edit')
+  @ResponseMessage(
+    MessageCodes.MEDICINES_TO_BILL_RETRIEVED,
+    'Prescribed medicines retrieved successfully',
+  )
+  @ApiOperation({
+    summary: 'Names, quantities and prices of the prescribed medicines to bill',
+  })
+  getMedicinesToBill(@Param('bookingId', ParseUUIDPipe) bookingId: string) {
+    return this.billingService.getMedicinesToBill(bookingId);
+  }
+
   @Get('invoices/export')
-  @Roles(UserRole.ADMIN, UserRole.RECEPTIONIST)
+  @RequirePermission('invoice.read')
   @ApiOperation({ summary: 'Export invoices as CSV' })
   @ApiQuery({ name: 'status', required: false, enum: InvoiceStatus })
   @ApiQuery({ name: 'invoiceType', required: false, enum: InvoiceType })
@@ -189,7 +188,6 @@ export class BillingController {
     @Query('startDate') startDate?: string,
     @Query('endDate') endDate?: string,
     @Query('search') search?: string,
-    @CurrentUser() user?: User,
   ) {
     const csvContent = await this.invoiceExportService.exportInvoicesToCsv({
       status,
@@ -198,7 +196,6 @@ export class BillingController {
       startDate,
       endDate,
       search,
-      currentUser: user,
     });
 
     const filename = `invoices_${new Date().toISOString().split('T')[0]}.csv`;
@@ -210,12 +207,7 @@ export class BillingController {
   }
 
   @Get('invoices/:id')
-  @Roles(
-    UserRole.ADMIN,
-    UserRole.RECEPTIONIST,
-    UserRole.DOCTOR,
-    UserRole.PATIENT,
-  )
+  @RequirePermission('invoice.read', 'care.self')
   @ResponseMessage(
     MessageCodes.INVOICE_RETRIEVED,
     'Invoice retrieved successfully',
@@ -223,7 +215,7 @@ export class BillingController {
   @ApiOperation({ summary: 'Get invoice by invoice ID' })
   getInvoice(
     @Param('id', ParseUUIDPipe) id: string,
-    @CurrentUser() user: User,
+    @CurrentUser() user: Express.User,
   ) {
     return this.billingService.getInvoiceById(id, user);
   }
@@ -231,7 +223,7 @@ export class BillingController {
   // Invoice Items
 
   @Post('invoices/:id/items')
-  @Roles(UserRole.ADMIN, UserRole.RECEPTIONIST)
+  @RequirePermission('invoice.edit')
   @ResponseMessage(
     MessageCodes.INVOICE_ITEM_ADDED,
     'Item added to invoice successfully',
@@ -240,13 +232,12 @@ export class BillingController {
   addItem(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: AddInvoiceItemDto,
-    @CurrentUser() user: User,
   ) {
-    return this.billingService.addInvoiceItem(id, dto, user);
+    return this.billingService.addInvoiceItem(id, dto);
   }
 
   @Delete('invoices/:id/items/:itemId')
-  @Roles(UserRole.ADMIN, UserRole.RECEPTIONIST)
+  @RequirePermission('invoice.edit')
   @HttpCode(HttpStatus.OK)
   @ResponseMessage(
     MessageCodes.INVOICE_ITEM_REMOVED,
@@ -256,15 +247,14 @@ export class BillingController {
   removeItem(
     @Param('id', ParseUUIDPipe) id: string,
     @Param('itemId', ParseUUIDPipe) itemId: string,
-    @CurrentUser() user: User,
   ) {
-    return this.billingService.removeInvoiceItem(id, itemId, user);
+    return this.billingService.removeInvoiceItem(id, itemId);
   }
 
   // Payment
 
   @Post('invoices/:id/payments')
-  @Roles(UserRole.ADMIN, UserRole.RECEPTIONIST)
+  @RequirePermission('payment.collect')
   @ResponseMessage(MessageCodes.PAYMENT_ADDED, 'Payment processed successfully')
   @ApiOperation({
     summary: 'Add payment to invoice. Auto-finalizes (PAID) when total is met.',
@@ -272,13 +262,13 @@ export class BillingController {
   addPayment(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: ConfirmPaymentDto,
-    @CurrentUser() user: User,
+    @CurrentUser() user: Express.User,
   ) {
-    return this.billingService.addPayment(id, dto, user.id, user);
+    return this.billingService.addPayment(id, dto, user.id);
   }
 
   @Get('my-invoices')
-  @Roles(UserRole.PATIENT)
+  @RequirePermission('care.self')
   @ResponseMessage(
     MessageCodes.INVOICES_RETRIEVED,
     'Your invoices list retrieved successfully',

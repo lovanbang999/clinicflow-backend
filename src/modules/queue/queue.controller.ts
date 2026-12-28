@@ -5,7 +5,6 @@ import {
   Body,
   Param,
   Query,
-  UseGuards,
   HttpCode,
   HttpStatus,
 } from '@nestjs/common';
@@ -19,23 +18,19 @@ import {
 import { QueueService } from './queue.service';
 import { PromoteQueueDto } from './dto/promote-queue.dto';
 import { QueueFilterDto } from './dto/queue-filter.dto';
-import { JwtAuthGuard } from 'src/core/guards/jwt-auth.guard';
-import { RolesGuard } from 'src/core/guards/roles.guard';
-import { Roles } from 'src/common/decorators/roles.decorator';
 import { CurrentUser } from 'src/common/decorators/current-user.decorator';
-import { UserRole } from '@prisma/client';
 import { ResponseMessage } from 'src/common/decorators/response-message.decorator';
 import { MessageCodes } from 'src/common/constants/message-codes.const';
+import { RequirePermission } from 'src/common/permissions/require-permission.decorator';
 
 @ApiTags('queue')
+@RequirePermission('queue.read')
 @Controller('queue')
-@UseGuards(JwtAuthGuard, RolesGuard)
 @ApiBearerAuth('JWT-auth')
 export class QueueController {
   constructor(private readonly queueService: QueueService) {}
 
   @Get()
-  @Roles(UserRole.DOCTOR, UserRole.RECEPTIONIST, UserRole.ADMIN)
   @ResponseMessage(
     MessageCodes.QUEUE_LIST_RETRIEVED,
     'Queue records retrieved successfully',
@@ -50,12 +45,14 @@ export class QueueController {
     status: 200,
     description: 'List of queued bookings',
   })
-  findAll(@Query() filterDto: QueueFilterDto) {
-    return this.queueService.findAll(filterDto);
+  findAll(
+    @Query() filterDto: QueueFilterDto,
+    @CurrentUser() user: Express.User,
+  ) {
+    return this.queueService.findAll(filterDto, user);
   }
 
   @Get('statistics')
-  @Roles(UserRole.DOCTOR, UserRole.RECEPTIONIST, UserRole.ADMIN)
   @ResponseMessage(
     MessageCodes.QUEUE_STATISTICS_RETRIEVED,
     'Queue statistics retrieved successfully',
@@ -75,14 +72,14 @@ export class QueueController {
     },
   })
   getStatistics(
+    @CurrentUser() user: Express.User,
     @Query('doctorId') doctorId?: string,
     @Query('date') date?: string,
   ) {
-    return this.queueService.getStatistics(doctorId, date);
+    return this.queueService.getStatistics(user, doctorId, date);
   }
 
   @Get('booking/:bookingId')
-  @Roles(UserRole.DOCTOR, UserRole.RECEPTIONIST, UserRole.ADMIN)
   @ResponseMessage(
     MessageCodes.QUEUE_RETRIEVED,
     'Queue record retrieved successfully',
@@ -96,19 +93,22 @@ export class QueueController {
     status: 404,
     description: 'Queue record not found',
   })
-  findByBookingId(@Param('bookingId') bookingId: string) {
-    return this.queueService.findByBookingId(bookingId);
+  findByBookingId(
+    @Param('bookingId') bookingId: string,
+    @CurrentUser() user: Express.User,
+  ) {
+    return this.queueService.findForUser(bookingId, user);
   }
 
   @Post('promote')
-  @Roles(UserRole.RECEPTIONIST, UserRole.ADMIN)
+  @RequirePermission('queue.manage')
   @HttpCode(HttpStatus.OK)
   @ResponseMessage(
     MessageCodes.QUEUE_PROMOTED,
     'Booking promoted from queue successfully',
   )
   @ApiOperation({
-    summary: 'Manually promote a booking from queue (RECEPTIONIST/ADMIN only)',
+    summary: 'Manually promote a booking from queue',
   })
   @ApiResponse({
     status: 200,

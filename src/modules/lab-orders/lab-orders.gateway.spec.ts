@@ -1,13 +1,21 @@
+import { fakeAccess } from 'src/modules/access/testing/fake-access';
+import { patientUser, staffUser } from 'src/common/testing/auth-user';
 import { LabOrdersGateway } from './lab-orders.gateway';
-import { UserRole } from '@prisma/client';
 
 describe('LabOrdersGateway', () => {
   let gateway: LabOrdersGateway;
   let mockServer: { to: jest.Mock };
   let mockRoom: { emit: jest.Mock };
+  let access: ReturnType<typeof fakeAccess>;
+  const bookings = {
+    findBookingPatientProfileId: jest
+      .fn()
+      .mockResolvedValue({ patientProfileId: 'profile-1' }),
+  };
 
   beforeEach(() => {
-    gateway = new LabOrdersGateway();
+    access = fakeAccess();
+    gateway = new LabOrdersGateway(bookings as never, access.patientAccess);
     mockRoom = { emit: jest.fn() };
     mockServer = { to: jest.fn().mockReturnValue(mockRoom) };
     gateway.server = mockServer as never;
@@ -44,7 +52,7 @@ describe('LabOrdersGateway', () => {
       const mockClient = {
         join: jest.fn().mockResolvedValue(undefined),
         id: 's-1',
-        data: { user: { id: 'tech-1', role: UserRole.TECHNICIAN } },
+        data: { user: staffUser('TECHNICIAN', { id: 'tech-1' }) },
       };
 
       const result = gateway.handleJoinLabRoom(mockClient as never);
@@ -60,7 +68,7 @@ describe('LabOrdersGateway', () => {
       const mockClient = {
         join: jest.fn(),
         id: 's-unauth',
-        data: { user: { id: 'pat-1', role: UserRole.PATIENT } },
+        data: { user: patientUser({ id: 'pat-1' }) },
       };
 
       const result = gateway.handleJoinLabRoom(mockClient as never);
@@ -71,17 +79,24 @@ describe('LabOrdersGateway', () => {
   });
 
   describe('handleJoinBookingLabRoom', () => {
-    it('should join the booking-specific lab room for staff and return the event', () => {
+    it('should join the booking-specific lab room for the treating doctor only', async () => {
       const mockClient = {
         join: jest.fn().mockResolvedValue(undefined),
         id: 's-2',
-        data: { user: { id: 'doc-1', role: UserRole.DOCTOR } },
+        data: { user: staffUser('DOCTOR', { id: 'doc-1' }) },
       };
 
-      const result = gateway.handleJoinBookingLabRoom(
-        mockClient as never,
-        'bk-99',
-      );
+      const join = () =>
+        gateway.handleJoinBookingLabRoom(mockClient as never, 'bk-99');
+
+      await expect(join()).resolves.toEqual({
+        event: 'error',
+        data: 'Forbidden',
+      });
+      expect(mockClient.join).not.toHaveBeenCalled();
+
+      access.repository.isInCareOf.mockResolvedValue(true);
+      const result = await join();
 
       expect(mockClient.join).toHaveBeenCalledWith('lab_booking_bk-99');
       expect(result).toEqual({
@@ -90,14 +105,17 @@ describe('LabOrdersGateway', () => {
       });
     });
 
-    it('should return undefined if bookingId is empty', () => {
+    it('should return undefined if bookingId is empty', async () => {
       const mockClient = {
         join: jest.fn(),
         id: 's-3',
-        data: { user: { id: 'doc-1', role: UserRole.DOCTOR } },
+        data: { user: staffUser('DOCTOR', { id: 'doc-1' }) },
       };
 
-      const result = gateway.handleJoinBookingLabRoom(mockClient as never, '');
+      const result = await gateway.handleJoinBookingLabRoom(
+        mockClient as never,
+        '',
+      );
 
       expect(mockClient.join).not.toHaveBeenCalled();
       expect(result).toBeUndefined();

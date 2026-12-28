@@ -6,7 +6,6 @@ import {
   Body,
   Param,
   Query,
-  UseGuards,
   Res,
   HttpCode,
   HttpStatus,
@@ -23,7 +22,6 @@ import {
   ListSessionsQueryDto,
   ReportSessionDto,
 } from './dto/ai-chat.dto';
-import { JwtAuthGuard } from 'src/core/guards/jwt-auth.guard';
 import { CurrentUser } from 'src/common/decorators/current-user.decorator';
 import { ResponseMessage } from 'src/common/decorators/response-message.decorator';
 import { MessageCodes } from 'src/common/constants/message-codes.const';
@@ -31,9 +29,10 @@ import {
   I_PROFILE_REPOSITORY,
   IProfileRepository,
 } from 'src/core/database/interfaces/profile.repository.interface';
+import { RequirePermission } from 'src/common/permissions/require-permission.decorator';
 
+@RequirePermission('care.self')
 @Controller('ai')
-@UseGuards(JwtAuthGuard)
 export class AiController {
   constructor(
     private readonly aiService: AiService,

@@ -1,6 +1,7 @@
 import { Global, Module } from '@nestjs/common';
 import { RedisModule } from 'src/core/redis/redis.module';
 import { RedisService } from 'src/core/redis/redis.service';
+import { I_ACCESS_REPOSITORY } from './interfaces/access.repository.interface';
 import { I_AI_REPOSITORY } from './interfaces/ai.repository.interface';
 import { I_BOOKING_REPOSITORY } from './interfaces/booking.repository.interface';
 import { I_CATALOG_REPOSITORY } from './interfaces/catalog.repository.interface';
@@ -12,6 +13,7 @@ import { I_TOKEN_REPOSITORY } from './interfaces/token.repository.interface';
 import { I_USER_REPOSITORY } from './interfaces/user.repository.interface';
 import { I_VERIFICATION_REPOSITORY } from './interfaces/verification.repository.interface';
 import { PrismaModule } from './prisma/prisma.module';
+import { PrismaAccessRepository } from './repositories/prisma-access.repository';
 import { PrismaAiRepository } from './repositories/prisma-ai.repository';
 import { PrismaBookingRepository } from './repositories/prisma-booking.repository';
 import { PrismaCatalogRepository } from './repositories/prisma-catalog.repository';
@@ -45,6 +47,10 @@ import { PrismaVisitServiceOrderRepository } from './repositories/prisma-visit-s
 @Module({
   imports: [PrismaModule, RedisModule],
   providers: [
+    {
+      provide: I_ACCESS_REPOSITORY,
+      useClass: PrismaAccessRepository,
+    },
     {
       provide: I_USER_REPOSITORY,
       useClass: PrismaUserRepository,
@@ -122,6 +128,7 @@ import { PrismaVisitServiceOrderRepository } from './repositories/prisma-visit-s
     RedisService,
   ],
   exports: [
+    I_ACCESS_REPOSITORY,
     I_USER_REPOSITORY,
     I_STAFF_REPOSITORY,
     I_TOKEN_REPOSITORY,

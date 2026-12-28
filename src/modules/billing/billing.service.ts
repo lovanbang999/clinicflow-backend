@@ -34,11 +34,22 @@ import {
   CreateInvoiceDto,
 } from './dto/billing.dto';
 
-import { Invoice, InvoiceStatus, InvoiceType, VisitStep } from '@prisma/client';
+import {
+  AccountType,
+  Invoice,
+  InvoiceStatus,
+  InvoiceType,
+  NotificationType,
+  StaffRole,
+  VisitStep,
+} from '@prisma/client';
 import { format } from 'date-fns';
 import { formatSequenceCode } from 'src/common/utils/code.util';
 import { sumBy } from 'src/common/utils/collection.util';
-import { getClinicTodayUtc } from 'src/common/utils/date.util';
+import {
+  getClinicCompactDateString,
+  getClinicTodayUtc,
+} from 'src/common/utils/date.util';
 import { getSkip } from 'src/common/utils/pagination.util';
 import { buildFrontendUrl } from 'src/config/frontend.config';
 import {
@@ -87,55 +98,23 @@ export class BillingService {
     }).format(amount);
   }
 
-  /**
-   * Verified if the requester has access to the invoice details.
-   */
+  /** Patients reach only their own invoices; staff need invoice.read, which the guard checks. */
   private async validateInvoiceAccess(
     patientProfileId: string,
-    currentUser?: Express.User,
+    user?: Express.User,
   ) {
-    if (!currentUser) return; // Internal calls
+    if (user?.accountType !== AccountType.PATIENT) return;
 
-    if (currentUser.role === 'ADMIN' || currentUser.role === 'RECEPTIONIST')
-      return;
-
-    if (currentUser.role === 'PATIENT') {
-      const profile = await this.profileRepository.findPatientProfileByUserId(
-        currentUser.id,
-      );
-      if (!profile || profile.id !== patientProfileId) {
-        throw new ApiException(
-          MessageCodes.BOOKING_ACCESS_FORBIDDEN,
-          'You can only access your own invoices',
-          HttpStatus.FORBIDDEN,
-        );
-      }
-      return;
-    }
-
-    if (currentUser.role === 'DOCTOR') {
-      // Check for a treatment relationship
-      const treatmentRelation =
-        await this.bookingRepository.findTreatmentRelationship(
-          currentUser.id,
-          patientProfileId,
-        );
-
-      if (!treatmentRelation) {
-        throw new ApiException(
-          MessageCodes.BOOKING_ACCESS_FORBIDDEN,
-          'You are not authorized to view this patient billing data (No prior treatment relationship)',
-          HttpStatus.FORBIDDEN,
-        );
-      }
-      return;
-    }
-
-    throw new ApiException(
-      MessageCodes.BOOKING_ACCESS_FORBIDDEN,
-      'Unauthorized access',
-      HttpStatus.FORBIDDEN,
+    const profile = await this.profileRepository.findPatientProfileByUserId(
+      user.id,
     );
+    if (profile?.id !== patientProfileId) {
+      throw new ApiException(
+        MessageCodes.BOOKING_ACCESS_FORBIDDEN,
+        'You can only access your own invoices',
+        HttpStatus.FORBIDDEN,
+      );
+    }
   }
 
   // Invoice CRUD
@@ -145,21 +124,7 @@ export class BillingService {
    * A booking can have multiple invoices (Consultation / Lab / Pharmacy).
    * Auto-seeds a first line item from the booking's service (for CONSULTATION type).
    */
-  async createInvoice(
-    dto: CreateInvoiceDto,
-    currentUser?: Express.User,
-  ): Promise<Invoice> {
-    if (
-      currentUser &&
-      currentUser.role !== 'ADMIN' &&
-      currentUser.role !== 'RECEPTIONIST'
-    ) {
-      throw new ApiException(
-        MessageCodes.BOOKING_ACCESS_FORBIDDEN,
-        'Only receptionists and admins can create invoices',
-        HttpStatus.FORBIDDEN,
-      );
-    }
+  async createInvoice(dto: CreateInvoiceDto): Promise<Invoice> {
     const booking = await this.bookingRepository.findBookingForInvoiceCreation(
       dto.bookingId,
     );
@@ -204,12 +169,12 @@ export class BillingService {
     }
 
     // Generate invoice number: INV-YYYYMMDD-XXXX
-    const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+    const dateStr = getClinicCompactDateString();
     const prefix = `INV-${dateStr}-`;
     const count = await this.sequenceService.generateNextSequence(prefix);
     const invoiceNumber = formatSequenceCode(prefix, count);
 
-    const result = await this.financeRepository.createInvoiceTransaction({
+    const invoice = await this.financeRepository.createInvoiceTransaction({
       bookingId: dto.bookingId,
       patientProfileId: booking.patientProfileId,
       invoiceType,
@@ -224,21 +189,11 @@ export class BillingService {
       items: dto.items,
     });
 
-    return result;
+    // With its items and payments, like every other endpoint for one invoice
+    return this.getInvoiceById(invoice.id);
   }
 
-  async deleteInvoice(id: string, currentUser?: Express.User) {
-    if (
-      currentUser &&
-      currentUser.role !== 'ADMIN' &&
-      currentUser.role !== 'RECEPTIONIST'
-    ) {
-      throw new ApiException(
-        MessageCodes.BOOKING_ACCESS_FORBIDDEN,
-        'Only receptionists and admins can delete invoices',
-        HttpStatus.FORBIDDEN,
-      );
-    }
+  async deleteInvoice(id: string) {
     const invoice = await this.financeRepository.findInvoiceById(id);
     if (!invoice) {
       throw new ApiException(
@@ -282,7 +237,7 @@ export class BillingService {
         bookingId,
         invoiceType: InvoiceType.SERVICE,
       });
-      this.labOrdersGateway.server.emit('billing_list_refresh', { bookingId });
+      this.labOrdersGateway.broadcastBillingRefresh(bookingId);
       return result;
     }
 
@@ -302,11 +257,11 @@ export class BillingService {
     });
 
     if (deleted) {
-      this.labOrdersGateway.server.emit('billing_list_refresh', { bookingId });
+      this.labOrdersGateway.broadcastBillingRefresh(bookingId);
       return null;
     }
 
-    this.labOrdersGateway.server.emit('billing_list_refresh', { bookingId });
+    this.labOrdersGateway.broadcastBillingRefresh(bookingId);
     return this.getInvoiceById(invoice.id);
   }
 
@@ -368,24 +323,12 @@ export class BillingService {
     search?: string;
     page?: number;
     limit?: number;
-    currentUser?: Express.User;
   }): Promise<{
     items: InvoiceWithBooking[];
     total: number;
     page: number;
     limit: number;
   }> {
-    if (
-      params.currentUser &&
-      params.currentUser.role !== 'ADMIN' &&
-      params.currentUser.role !== 'RECEPTIONIST'
-    ) {
-      throw new ApiException(
-        MessageCodes.BOOKING_ACCESS_FORBIDDEN,
-        'Unauthorized access to financial records',
-        HttpStatus.FORBIDDEN,
-      );
-    }
     const {
       status,
       patientProfileId,
@@ -434,22 +377,7 @@ export class BillingService {
   /**
    * Add an extra line item to a DRAFT invoice (e.g. additional services).
    */
-  async addInvoiceItem(
-    invoiceId: string,
-    dto: AddInvoiceItemDto,
-    currentUser?: Express.User,
-  ) {
-    if (
-      currentUser &&
-      currentUser.role !== 'ADMIN' &&
-      currentUser.role !== 'RECEPTIONIST'
-    ) {
-      throw new ApiException(
-        MessageCodes.BOOKING_ACCESS_FORBIDDEN,
-        'Only receptionists and admins can modify invoices',
-        HttpStatus.FORBIDDEN,
-      );
-    }
+  async addInvoiceItem(invoiceId: string, dto: AddInvoiceItemDto) {
     const invoice = await this.financeRepository.findInvoiceById(invoiceId);
     if (!invoice) {
       throw new ApiException(
@@ -485,22 +413,7 @@ export class BillingService {
   /**
    * Remove a line item from a DRAFT invoice.
    */
-  async removeInvoiceItem(
-    invoiceId: string,
-    itemId: string,
-    currentUser?: Express.User,
-  ) {
-    if (
-      currentUser &&
-      currentUser.role !== 'ADMIN' &&
-      currentUser.role !== 'RECEPTIONIST'
-    ) {
-      throw new ApiException(
-        MessageCodes.BOOKING_ACCESS_FORBIDDEN,
-        'Only receptionists and admins can modify invoices',
-        HttpStatus.FORBIDDEN,
-      );
-    }
+  async removeInvoiceItem(invoiceId: string, itemId: string) {
     const invoice = await this.financeRepository.findInvoiceById(invoiceId);
     if (!invoice) {
       throw new ApiException(
@@ -540,19 +453,7 @@ export class BillingService {
     invoiceId: string,
     dto: ConfirmPaymentDto,
     confirmedByUserId: string,
-    currentUser?: Express.User,
   ): Promise<InvoiceDetailPostPaymentResult | null> {
-    if (
-      currentUser &&
-      currentUser.role !== 'ADMIN' &&
-      currentUser.role !== 'RECEPTIONIST'
-    ) {
-      throw new ApiException(
-        MessageCodes.BOOKING_ACCESS_FORBIDDEN,
-        'Only receptionists and admins can confirm payments',
-        HttpStatus.FORBIDDEN,
-      );
-    }
     const invoice: InvoiceDetailForPaymentResult | null =
       await this.financeRepository.findInvoiceDetailForPayment(invoiceId);
 
@@ -770,10 +671,11 @@ export class BillingService {
         );
     }
 
-    // Notify admins of payment
     const patientName =
       updatedInvoice.booking?.patientProfile?.fullName || 'Khách';
-    await this.notificationsService.notifyAdmins({
+    await this.notificationsService.notifyRole({
+      role: StaffRole.CASHIER,
+      type: NotificationType.SYSTEM,
       title: 'Thanh toán mới',
       content: `${patientName} đã thanh toán hóa đơn ${
         updatedInvoice.invoiceNumber
@@ -820,5 +722,28 @@ export class BillingService {
     });
   }
 
-  // Workspace Endpoints
+  /** The medicines of a prescription, with nothing else of the medical record. */
+  async getMedicinesToBill(bookingId: string) {
+    const record =
+      await this.clinicalRepository.findMedicalRecordDetailByBookingId(
+        bookingId,
+        {
+          prescription: {
+            include: { items: { orderBy: { sortOrder: 'asc' } } },
+          },
+        },
+      );
+    const prescribed = record?.prescription;
+    return {
+      isFulfilled: prescribed?.isFulfilledInternally === true,
+      medicines: (prescribed?.items ?? []).map((item) => ({
+        id: item.id,
+        medicineId: item.medicineId,
+        medicineName: item.medicineName,
+        quantity: item.quantity,
+        unit: item.unit,
+        unitPrice: item.unitPrice,
+      })),
+    };
+  }
 }

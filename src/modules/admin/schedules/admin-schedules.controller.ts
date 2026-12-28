@@ -7,7 +7,6 @@ import {
   Param,
   Delete,
   Query,
-  UseGuards,
 } from '@nestjs/common';
 import {
   ApiTags,
@@ -16,10 +15,6 @@ import {
   ApiParam,
   ApiResponse,
 } from '@nestjs/swagger';
-import { UserRole } from '@prisma/client';
-import { Roles } from 'src/common/decorators/roles.decorator';
-import { JwtAuthGuard } from 'src/core/guards/jwt-auth.guard';
-import { RolesGuard } from 'src/core/guards/roles.guard';
 
 import { AdminSchedulesService } from './admin-schedules.service';
 import { CreateScheduleDto } from './dto/create-schedule.dto';
@@ -27,11 +22,11 @@ import { UpdateScheduleDto } from './dto/update-schedule.dto';
 import { FilterScheduleDto } from './dto/filter-schedule.dto';
 import { ResponseMessage } from 'src/common/decorators/response-message.decorator';
 import { MessageCodes } from 'src/common/constants/message-codes.const';
+import { RequirePermission } from 'src/common/permissions/require-permission.decorator';
 
 @ApiTags('admin - schedules')
 @ApiBearerAuth('JWT-auth')
-@UseGuards(JwtAuthGuard, RolesGuard)
-@Roles(UserRole.ADMIN)
+@RequirePermission('schedule.manage')
 @Controller('admin/schedules')
 export class AdminSchedulesController {
   constructor(private readonly schedulesService: AdminSchedulesService) {}
@@ -46,7 +41,7 @@ export class AdminSchedulesController {
     'Schedule statistics retrieved successfully',
   )
   @ApiOperation({
-    summary: 'Schedule statistics (ADMIN only)',
+    summary: 'Schedule statistics',
     description:
       'Returns total appointments, todays slots, canceled bookings today, and avg wait time.',
   })
@@ -54,7 +49,7 @@ export class AdminSchedulesController {
     status: 200,
     description: 'Statistics retrieved successfully',
   })
-  @ApiResponse({ status: 403, description: 'Forbidden — ADMIN role required' })
+  @ApiResponse({ status: 403, description: 'Forbidden, permission missing' })
   getStatistics() {
     return this.schedulesService.getStatistics();
   }
@@ -66,7 +61,7 @@ export class AdminSchedulesController {
   @Get('rooms')
   @ResponseMessage(MessageCodes.ROOMS_RETRIEVED, 'Rooms retrieved successfully')
   @ApiOperation({
-    summary: 'List all active rooms (ADMIN only)',
+    summary: 'List all active rooms',
     description: 'Returns a list of active rooms to assign schedules.',
   })
   @ApiResponse({ status: 200, description: 'Rooms retrieved successfully' })
@@ -84,7 +79,7 @@ export class AdminSchedulesController {
     'Schedule slot created successfully',
   )
   @ApiOperation({
-    summary: 'Create a new schedule slot (ADMIN only)',
+    summary: 'Create a new schedule slot',
     description:
       'Creates a new availability slot for a doctor. Requires doctorId, date, startTime, endTime, and maxPatients.',
   })
@@ -93,7 +88,7 @@ export class AdminSchedulesController {
     description: 'Schedule slot created successfully',
   })
   @ApiResponse({ status: 400, description: 'Bad Request Validation Error' })
-  @ApiResponse({ status: 403, description: 'Forbidden — ADMIN role required' })
+  @ApiResponse({ status: 403, description: 'Forbidden, permission missing' })
   @ApiResponse({ status: 404, description: 'Doctor not found' })
   create(@Body() createScheduleDto: CreateScheduleDto) {
     return this.schedulesService.create(createScheduleDto);
@@ -109,12 +104,12 @@ export class AdminSchedulesController {
     'Schedules retrieved successfully',
   )
   @ApiOperation({
-    summary: 'List all schedule slots (ADMIN only)',
+    summary: 'List all schedule slots',
     description:
       'Returns a list of schedule slots. Supports filtering by doctorId, startDate, endDate, and isActive.',
   })
   @ApiResponse({ status: 200, description: 'Schedules retrieved successfully' })
-  @ApiResponse({ status: 403, description: 'Forbidden — ADMIN role required' })
+  @ApiResponse({ status: 403, description: 'Forbidden, permission missing' })
   findAll(@Query() filterScheduleDto: FilterScheduleDto) {
     return this.schedulesService.findAll(filterScheduleDto);
   }
@@ -128,14 +123,14 @@ export class AdminSchedulesController {
     MessageCodes.SCHEDULE_RETRIEVED,
     'Schedule slot retrieved successfully',
   )
-  @ApiOperation({ summary: 'Get schedule slot by ID (ADMIN only)' })
+  @ApiOperation({ summary: 'Get schedule slot by ID' })
   @ApiParam({ name: 'id', description: 'Schedule slot UUID' })
   @ApiResponse({
     status: 200,
     description: 'Schedule slot retrieved successfully',
   })
   @ApiResponse({ status: 404, description: 'Schedule slot not found' })
-  @ApiResponse({ status: 403, description: 'Forbidden — ADMIN role required' })
+  @ApiResponse({ status: 403, description: 'Forbidden, permission missing' })
   findOne(@Param('id') id: string) {
     return this.schedulesService.findOne(id);
   }
@@ -150,7 +145,7 @@ export class AdminSchedulesController {
     'Schedule slot updated successfully',
   )
   @ApiOperation({
-    summary: 'Update schedule slot (ADMIN only)',
+    summary: 'Update schedule slot',
     description:
       'Update the fields of a specific schedule slot (e.g. times, maxPatients, room).',
   })
@@ -161,7 +156,7 @@ export class AdminSchedulesController {
   })
   @ApiResponse({ status: 400, description: 'Bad Request Validation Error' })
   @ApiResponse({ status: 404, description: 'Schedule slot not found' })
-  @ApiResponse({ status: 403, description: 'Forbidden — ADMIN role required' })
+  @ApiResponse({ status: 403, description: 'Forbidden, permission missing' })
   update(
     @Param('id') id: string,
     @Body() updateScheduleDto: UpdateScheduleDto,
@@ -179,7 +174,7 @@ export class AdminSchedulesController {
     'Schedule slot deleted successfully',
   )
   @ApiOperation({
-    summary: 'Soft delete a schedule slot (ADMIN only)',
+    summary: 'Soft delete a schedule slot',
     description:
       'Marks a schedule slot as inactive (isActive: false) effectively soft deleting it.',
   })
@@ -189,7 +184,7 @@ export class AdminSchedulesController {
     description: 'Schedule slot deleted successfully',
   })
   @ApiResponse({ status: 404, description: 'Schedule slot not found' })
-  @ApiResponse({ status: 403, description: 'Forbidden — ADMIN role required' })
+  @ApiResponse({ status: 403, description: 'Forbidden, permission missing' })
   remove(@Param('id') id: string) {
     return this.schedulesService.remove(id);
   }
@@ -204,7 +199,7 @@ export class AdminSchedulesController {
     'Schedule slot restored successfully',
   )
   @ApiOperation({
-    summary: 'Restore a deleted schedule slot (ADMIN only)',
+    summary: 'Restore a deleted schedule slot',
     description:
       'Sets the isActive flag to true for a soft deleted schedule slot.',
   })
@@ -214,7 +209,7 @@ export class AdminSchedulesController {
     description: 'Schedule slot restored successfully',
   })
   @ApiResponse({ status: 404, description: 'Schedule slot not found' })
-  @ApiResponse({ status: 403, description: 'Forbidden — ADMIN role required' })
+  @ApiResponse({ status: 403, description: 'Forbidden, permission missing' })
   restore(@Param('id') id: string) {
     return this.schedulesService.restore(id);
   }

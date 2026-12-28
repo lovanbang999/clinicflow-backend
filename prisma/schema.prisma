@@ -26,8 +26,15 @@ model Icd10Code {
 model User {
   id                            String                     @id @default(uuid())
   email                         String                     @unique
+  /// Staff sign in with this name. Lower case. Patients have none and sign in with their email.
+  username                      String?                    @unique
   password                      String
-  role                          UserRole                   @default(PATIENT)
+  accountType                   AccountType                @default(PATIENT)
+  /// Filled in by a database trigger from StaffRoleAssignment. Never write to it.
+  roles                         StaffRole[]                @default([])
+  /// Practising certificate. Required for doctors, nurses, technicians and clinical leads.
+  licenseNumber                 String?
+  licenseIssuedAt               DateTime?                  @db.Date
   fullName                      String
   phone                         String?
   avatar                        String?
@@ -38,6 +45,8 @@ model User {
   lockReason                    String?
   isVerified                    Boolean                    @default(false)
   isPasswordTemp                Boolean                    @default(false)
+  failedLoginCount              Int                        @default(0)
+  lockedUntil                   DateTime?
   deletedAt                     DateTime?
   createdAt                     DateTime                   @default(now())
   /// Filled in by a database trigger, see migration search_and_guards. Never write to it.
@@ -65,12 +74,33 @@ model User {
   visitServiceOrdersAsPerformer VisitServiceOrder[]        @relation("PerformedBy")
   technicianSpecializations     TechnicianSpecialization[]
   assignedLabOrders             LabOrder[]                 @relation("AssignedTechnician")
+  staffRoles                    StaffRoleAssignment[]      @relation("StaffRoles")
+  staffRolesGranted             StaffRoleAssignment[]      @relation("StaffRolesGranted")
+  emergencyAccesses             EmergencyAccess[]          @relation("EmergencyAccessUser")
+  emergencyAccessesReviewed     EmergencyAccess[]          @relation("EmergencyAccessReviewer")
 
   @@index([email])
-  @@index([role])
+  @@index([accountType])
+  @@index([roles], type: Gin)
   @@index([phone])
   @@index([searchText(ops: raw("gin_trgm_ops"))], type: Gin)
   @@map("users")
+}
+
+/// Which staff roles a person holds, who gave them and when. One person can hold several.
+model StaffRoleAssignment {
+  id            String    @id @default(uuid())
+  userId        String
+  role          StaffRole
+  /// Empty when the role came from the seed or from an old account.
+  grantedBy     String?
+  grantedAt     DateTime  @default(now())
+  user          User      @relation("StaffRoles", fields: [userId], references: [id], onDelete: Cascade)
+  grantedByUser User?     @relation("StaffRolesGranted", fields: [grantedBy], references: [id])
+
+  @@unique([userId, role])
+  @@index([role])
+  @@map("staff_role_assignments")
 }
 
 model RefreshToken {
@@ -238,24 +268,24 @@ model Room {
 }
 
 model PatientProfile {
-  id                       String    @id @default(uuid())
-  userId                   String?   @unique
+  id                       String            @id @default(uuid())
+  userId                   String?           @unique
   fullName                 String
   phone                    String?
   email                    String?
-  dateOfBirth              DateTime? @db.Date
+  dateOfBirth              DateTime?         @db.Date
   gender                   Gender?
   address                  String?
-  patientCode              String    @unique
-  isGuest                  Boolean   @default(false)
+  patientCode              String            @unique
+  isGuest                  Boolean           @default(false)
   nationalId               String?
   bloodType                String?
-  heightCm                 Decimal?  @db.Decimal(5, 1)
-  weightKg                 Decimal?  @db.Decimal(5, 1)
+  heightCm                 Decimal?          @db.Decimal(5, 1)
+  weightKg                 Decimal?          @db.Decimal(5, 1)
   insuranceNumber          String?
   insuranceProvider        String?
   insuranceType            String?
-  insuranceExpiry          DateTime? @db.Date
+  insuranceExpiry          DateTime?         @db.Date
   insuranceCardFront       String?
   insuranceCardBack        String?
   emergencyContactName     String?
@@ -266,12 +296,13 @@ model PatientProfile {
   familyHistory            String?
   occupation               String?
   ethnicity                String?
-  createdAt                DateTime  @default(now())
+  createdAt                DateTime          @default(now())
   /// Filled in by a database trigger, see migration search_and_guards. Never write to it.
-  searchText               String    @default("")
-  updatedAt                DateTime  @updatedAt
+  searchText               String            @default("")
+  updatedAt                DateTime          @updatedAt
   bookings                 Booking[]
-  user                     User?     @relation(fields: [userId], references: [id])
+  user                     User?             @relation(fields: [userId], references: [id])
+  emergencyAccesses        EmergencyAccess[]
 
   @@index([userId])
   @@index([patientCode])
@@ -799,20 +830,46 @@ model Notification {
   @@map("notifications")
 }
 
+/// A doctor opened the record of a patient who is not theirs. A clinical lead must review it.
+model EmergencyAccess {
+  id               String         @id @default(uuid())
+  userId           String
+  patientProfileId String
+  reason           String
+  expiresAt        DateTime
+  reviewedBy       String?
+  reviewedAt       DateTime?
+  reviewNote       String?
+  createdAt        DateTime       @default(now())
+  user             User           @relation("EmergencyAccessUser", fields: [userId], references: [id])
+  patientProfile   PatientProfile @relation(fields: [patientProfileId], references: [id])
+  reviewer         User?          @relation("EmergencyAccessReviewer", fields: [reviewedBy], references: [id])
+
+  @@index([userId, patientProfileId, expiresAt])
+  @@index([reviewedAt, createdAt])
+  @@map("emergency_accesses")
+}
+
+/// Rows can only be added. A database trigger refuses every change and deletion.
 model AuditLog {
-  id         String   @id @default(uuid())
-  actorId    String?
-  action     String
-  entityType String
-  entityId   String?
-  oldValue   Json?
-  newValue   Json?
-  ipAddress  String?
-  userAgent  String?
-  createdAt  DateTime @default(now())
-  actor      User?    @relation("ActorLogs", fields: [actorId], references: [id])
+  id               String   @id @default(uuid())
+  actorId          String?
+  /// The roles the person held at that moment, for example "DOCTOR,CLINICAL_LEAD".
+  actorRoles       String?
+  action           String
+  entityType       String
+  entityId         String?
+  /// Whose medical data was touched. Not a foreign key: the log outlives the profile.
+  patientProfileId String?
+  oldValue         Json?
+  newValue         Json?
+  ipAddress        String?
+  userAgent        String?
+  createdAt        DateTime @default(now())
+  actor            User?    @relation("ActorLogs", fields: [actorId], references: [id], onDelete: Restrict)
 
   @@index([entityType, entityId])
+  @@index([patientProfileId, createdAt(sort: Desc)])
   @@index([actorId, createdAt(sort: Desc)])
   @@index([createdAt])
   @@map("audit_logs")
@@ -881,12 +938,20 @@ model AiChatMessage {
   @@map("ai_chat_messages")
 }
 
-enum UserRole {
+enum AccountType {
   PATIENT
-  DOCTOR
+  STAFF
+}
+
+enum StaffRole {
   RECEPTIONIST
-  ADMIN
+  CASHIER
+  NURSE
+  DOCTOR
   TECHNICIAN
+  PHARMACIST
+  CLINICAL_LEAD
+  OWNER
 }
 
 enum Gender {

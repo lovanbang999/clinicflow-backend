@@ -1,5 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { BookingStatus, UserRole } from '@prisma/client';
+import { BookingStatus } from '@prisma/client';
 import { MessageCodes } from 'src/common/constants/message-codes.const';
 import { ApiException } from 'src/common/exceptions/api.exception';
 import {
@@ -165,7 +165,8 @@ describe('BookingValidatorService', () => {
       });
       userRepository.findById!.mockResolvedValue({
         id: 'doctor-1',
-        role: UserRole.PATIENT,
+        accountType: 'PATIENT',
+        roles: [],
       });
 
       await expect(service.validateBooking(mockDto)).rejects.toMatchObject({
@@ -182,7 +183,8 @@ describe('BookingValidatorService', () => {
       });
       userRepository.findById!.mockResolvedValue({
         id: 'doctor-1',
-        role: UserRole.DOCTOR,
+        accountType: 'STAFF',
+        roles: ['DOCTOR'],
         isActive: false,
       });
 
@@ -200,7 +202,8 @@ describe('BookingValidatorService', () => {
       });
       userRepository.findById!.mockResolvedValue({
         id: 'doctor-1',
-        role: UserRole.DOCTOR,
+        accountType: 'STAFF',
+        roles: ['DOCTOR'],
         isActive: true,
       });
       catalogRepository.findServiceById!.mockResolvedValue(null);
@@ -218,7 +221,8 @@ describe('BookingValidatorService', () => {
       });
       userRepository.findById!.mockResolvedValue({
         id: 'doctor-1',
-        role: UserRole.DOCTOR,
+        accountType: 'STAFF',
+        roles: ['DOCTOR'],
         isActive: true,
       });
       catalogRepository.findServiceById!.mockResolvedValue({
@@ -240,7 +244,8 @@ describe('BookingValidatorService', () => {
       });
       userRepository.findById!.mockResolvedValue({
         id: 'doctor-1',
-        role: UserRole.DOCTOR,
+        accountType: 'STAFF',
+        roles: ['DOCTOR'],
         isActive: true,
       });
       catalogRepository.findServiceById!.mockResolvedValue({
@@ -270,7 +275,8 @@ describe('BookingValidatorService', () => {
       });
       userRepository.findById!.mockResolvedValue({
         id: 'doctor-1',
-        role: UserRole.DOCTOR,
+        accountType: 'STAFF',
+        roles: ['DOCTOR'],
         isActive: true,
       });
       catalogRepository.findServiceById!.mockResolvedValue({
@@ -298,7 +304,8 @@ describe('BookingValidatorService', () => {
       });
       userRepository.findById!.mockResolvedValue({
         id: 'doctor-1',
-        role: UserRole.DOCTOR,
+        accountType: 'STAFF',
+        roles: ['DOCTOR'],
         isActive: true,
       });
       catalogRepository.findServiceById!.mockResolvedValue({

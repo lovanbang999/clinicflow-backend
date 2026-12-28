@@ -4,7 +4,7 @@ import {
   BookingSource,
   NotificationType,
   Prisma,
-  UserRole,
+  StaffRole,
 } from '@prisma/client';
 import { MessageCodes } from 'src/common/constants/message-codes.const';
 import { ApiException } from 'src/common/exceptions/api.exception';
@@ -175,14 +175,7 @@ export class BookingCreationService {
     }
 
     // Notify admins and receptionists of new booking
-    await this.bookingNotification.notifyAdminsOfBooking(booking, 'CREATED');
-    await this.notificationsService.notifyRole({
-      role: UserRole.RECEPTIONIST,
-      title: 'Lịch hẹn trực tuyến mới',
-      content: `Bệnh nhân ${booking.patientProfile.fullName} vừa đặt lịch khám ${booking.service?.name ?? 'Dịch vụ chưa xác định'} trực tuyến.`,
-      type: NotificationType.SYSTEM,
-      metadata: { bookingId: booking.id, source: 'ONLINE' },
-    });
+    await this.bookingNotification.notifyFrontDeskOfBooking(booking, 'CREATED');
 
     // Invalidate slot cache for this doctor and date
     await invalidateDoctorSlotsCache(this.redisService, doctorId, bookingDate);
@@ -320,7 +313,7 @@ export class BookingCreationService {
       }
     }
 
-    await this.bookingNotification.notifyAdminsOfBooking(booking, 'CREATED');
+    await this.bookingNotification.notifyFrontDeskOfBooking(booking, 'CREATED');
 
     // Invalidate slot cache for this doctor and date
     await invalidateDoctorSlotsCache(this.redisService, doctorId, bookingDate);
@@ -457,7 +450,7 @@ export class BookingCreationService {
 
     // Notify receptionists of new direct service booking
     await this.notificationsService.notifyRole({
-      role: UserRole.RECEPTIONIST,
+      role: StaffRole.CASHIER,
       title: 'Đặt thẳng dịch vụ mới',
       content: `Bệnh nhân ${result.patientProfile.fullName} đã đăng ký ${services.length} dịch vụ trực tiếp. Vui lòng thu phí.`,
       type: NotificationType.SYSTEM,

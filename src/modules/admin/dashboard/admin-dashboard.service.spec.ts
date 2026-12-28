@@ -29,7 +29,7 @@ describe('AdminDashboardService', () => {
     };
     userRepositoryMock = {
       countActiveDoctors: jest.fn(),
-      countUsersByRoleAndDateRange: jest.fn(),
+      countNewPatients: jest.fn(),
     };
 
     const module: TestingModule = await Test.createTestingModule({
@@ -126,7 +126,7 @@ describe('AdminDashboardService', () => {
           return Promise.resolve(0);
         },
       );
-      userRepositoryMock.countUsersByRoleAndDateRange.mockResolvedValue(15);
+      userRepositoryMock.countNewPatients.mockResolvedValue(15);
       financeRepositoryMock.findPaidInvoicesForAnalytics.mockResolvedValue([
         { totalAmount: 30000 },
         { totalAmount: 20000 },
@@ -148,7 +148,7 @@ describe('AdminDashboardService', () => {
       bookingRepositoryMock.countBookingsByStatusAndDateRange.mockResolvedValue(
         0,
       );
-      userRepositoryMock.countUsersByRoleAndDateRange.mockResolvedValue(0);
+      userRepositoryMock.countNewPatients.mockResolvedValue(0);
       financeRepositoryMock.findPaidInvoicesForAnalytics.mockResolvedValue([]);
 
       const result = await service.getMonthlyStats('2028-12');

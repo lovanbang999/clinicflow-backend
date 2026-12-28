@@ -5,7 +5,12 @@ import {
   Injectable,
   Logger,
 } from '@nestjs/common';
-import { BookingStatus, OffDayStatus, UserRole } from '@prisma/client';
+import {
+  BookingStatus,
+  NotificationType,
+  OffDayStatus,
+  StaffRole,
+} from '@prisma/client';
 import { format } from 'date-fns';
 import { MessageCodes } from 'src/common/constants/message-codes.const';
 import { ApiException } from 'src/common/exceptions/api.exception';
@@ -46,7 +51,7 @@ export class OffDaysService {
    */
   async previewOffDay(doctorId: string, date: string) {
     const doctor = await this.userRepository.findById(doctorId);
-    if (!doctor || doctor.role !== UserRole.DOCTOR) {
+    if (!doctor?.roles.includes(StaffRole.DOCTOR)) {
       throw new ApiException(
         MessageCodes.USER_NOT_FOUND,
         'Doctor not found',
@@ -93,7 +98,7 @@ export class OffDaysService {
     const { doctorId, date, reason } = dto;
 
     const doctor = await this.userRepository.findById(doctorId);
-    if (!doctor || doctor.role !== 'DOCTOR') {
+    if (!doctor?.roles.includes(StaffRole.DOCTOR)) {
       throw new ApiException(
         MessageCodes.USER_NOT_FOUND,
         'Doctor not found',
@@ -148,13 +153,15 @@ export class OffDaysService {
 
     // Notify Admins
     try {
-      await this.notificationsService.notifyAdmins({
+      await this.notificationsService.notifyRole({
+        role: StaffRole.OWNER,
+        type: NotificationType.ADMIN_ACTIVITY,
         title: 'Yêu cầu nghỉ phép mới',
         content: `Bác sĩ ${doctor.fullName} đã đăng ký nghỉ ngày ${format(offDateObj, 'dd/MM/yyyy')} với lý do: ${reason || 'Không có'}`,
         metadata: { offDayId: offDay.id, doctorId, date },
       });
     } catch (err) {
-      this.logger.error('Failed to notify admins of off day request:', err);
+      this.logger.error('Failed to notify owners of off day request:', err);
     }
 
     await invalidateDoctorSlotsCache(this.redisService, doctorId, date);

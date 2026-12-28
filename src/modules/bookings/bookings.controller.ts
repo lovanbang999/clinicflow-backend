@@ -10,7 +10,6 @@ import {
   Patch,
   Post,
   Query,
-  UseGuards,
 } from '@nestjs/common';
 import {
   ApiBearerAuth,
@@ -19,13 +18,10 @@ import {
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
-import { User, UserRole } from '@prisma/client';
+import {} from '@prisma/client';
 import { MessageCodes } from 'src/common/constants/message-codes.const';
 import { CurrentUser } from 'src/common/decorators/current-user.decorator';
 import { ResponseMessage } from 'src/common/decorators/response-message.decorator';
-import { Roles } from 'src/common/decorators/roles.decorator';
-import { JwtAuthGuard } from 'src/core/guards/jwt-auth.guard';
-import { RolesGuard } from 'src/core/guards/roles.guard';
 import { BookingCreationService } from 'src/modules/bookings/services/booking-creation.service';
 import { BookingsService } from './bookings.service';
 import { CancelBookingDto } from './dto/cancel-booking.dto';
@@ -34,10 +30,10 @@ import { CreateDirectServiceBookingDto } from './dto/create-direct-service-booki
 import { FilterBookingDto } from './dto/filter-booking.dto';
 import { UpdateBookingServiceDto } from './dto/update-booking-service.dto';
 import { UpdateBookingStatusDto } from './dto/update-booking-status.dto';
+import { RequirePermission } from 'src/common/permissions/require-permission.decorator';
 
 @ApiTags('bookings')
 @Controller('bookings')
-@UseGuards(JwtAuthGuard, RolesGuard)
 @ApiBearerAuth('JWT-auth')
 export class BookingsController {
   constructor(
@@ -46,7 +42,7 @@ export class BookingsController {
   ) {}
 
   @Post()
-  @Roles(UserRole.PATIENT)
+  @RequirePermission('care.self')
   @ResponseMessage(MessageCodes.BOOKING_CREATED, 'Booking created successfully')
   @ApiOperation({
     summary: 'Create a new online booking',
@@ -96,7 +92,7 @@ export class BookingsController {
   }
 
   @Post('receptionist')
-  @Roles(UserRole.RECEPTIONIST, UserRole.ADMIN)
+  @RequirePermission('appointment.manage')
   @ResponseMessage(MessageCodes.BOOKING_CREATED, 'Booking created successfully')
   @ApiOperation({
     summary: 'Create a booking as receptionist (pre-booking or walk-in)',
@@ -136,7 +132,7 @@ export class BookingsController {
   }
 
   @Post('receptionist/direct-service')
-  @Roles(UserRole.RECEPTIONIST, UserRole.ADMIN)
+  @RequirePermission('appointment.manage')
   @ResponseMessage(
     MessageCodes.BOOKING_DIRECT_SERVICE_CREATED,
     'Direct service booking created successfully',
@@ -159,7 +155,7 @@ export class BookingsController {
   }
 
   @Patch(':id/service')
-  @Roles(UserRole.DOCTOR, UserRole.ADMIN)
+  @RequirePermission('visit.examine')
   @HttpCode(HttpStatus.OK)
   @ResponseMessage(
     MessageCodes.BOOKING_SERVICE_UPDATED,
@@ -179,7 +175,7 @@ export class BookingsController {
   updateService(
     @Param('id', ParseUUIDPipe) bookingId: string,
     @Body() dto: UpdateBookingServiceDto,
-    @CurrentUser() user: User,
+    @CurrentUser() user: Express.User,
   ) {
     return this.bookingsService.assignSpecialistService(
       bookingId,
@@ -190,7 +186,7 @@ export class BookingsController {
   }
 
   @Get('doctor/my-patients')
-  @Roles(UserRole.DOCTOR)
+  @RequirePermission('emr.read')
   @ResponseMessage(
     MessageCodes.BOOKING_LIST_RETRIEVED,
     'Patients retrieved successfully',
@@ -205,7 +201,7 @@ export class BookingsController {
   @ApiQuery({ name: 'limit', required: false })
   @ApiResponse({ status: 200, description: 'Patients retrieved successfully' })
   getMyPatients(
-    @CurrentUser() user: User,
+    @CurrentUser() user: Express.User,
     @Query('search') search?: string,
     @Query('page') page = '1',
     @Query('limit') limit = '20',
@@ -214,12 +210,11 @@ export class BookingsController {
       search,
       page: parseInt(page, 10),
       limit: parseInt(limit, 10),
-      currentUser: user,
     });
   }
 
   @Get()
-  @Roles(UserRole.ADMIN, UserRole.RECEPTIONIST, UserRole.DOCTOR)
+  @RequirePermission('appointment.read')
   @ResponseMessage(
     MessageCodes.BOOKING_LIST_RETRIEVED,
     'List of bookings retrieved successfully',
@@ -255,12 +250,15 @@ export class BookingsController {
       },
     },
   })
-  findAll(@Query() filterDto: FilterBookingDto) {
-    return this.bookingsService.findAll(filterDto);
+  findAll(
+    @Query() filterDto: FilterBookingDto,
+    @CurrentUser() user: Express.User,
+  ) {
+    return this.bookingsService.findAll(filterDto, user);
   }
 
   @Get('my-bookings')
-  @Roles(UserRole.PATIENT)
+  @RequirePermission('care.self')
   @ResponseMessage(
     MessageCodes.BOOKING_LIST_RETRIEVED,
     'My bookings retrieved successfully',
@@ -311,7 +309,7 @@ export class BookingsController {
     @Query('status') status?: string,
     @Query('page') page?: string,
     @Query('limit') limit?: string,
-    @CurrentUser() user?: User,
+    @CurrentUser() user?: Express.User,
   ) {
     return this.bookingsService.findMyBookings(user!.id, {
       status,
@@ -321,12 +319,7 @@ export class BookingsController {
   }
 
   @Get(':id')
-  @Roles(
-    UserRole.ADMIN,
-    UserRole.RECEPTIONIST,
-    UserRole.DOCTOR,
-    UserRole.PATIENT,
-  )
+  @RequirePermission('appointment.read', 'care.self')
   @ResponseMessage(
     MessageCodes.BOOKING_RETRIEVED,
     'Booking details retrieved successfully',
@@ -362,12 +355,12 @@ export class BookingsController {
     },
   })
   @ApiResponse({ status: 404, description: 'Booking not found' })
-  findOne(@Param('id') id: string, @CurrentUser() user: User) {
+  findOne(@Param('id') id: string, @CurrentUser() user: Express.User) {
     return this.bookingsService.findOne(id, user);
   }
 
   @Post(':id/check-in')
-  @Roles(UserRole.RECEPTIONIST, UserRole.ADMIN)
+  @RequirePermission('visit.checkin')
   @HttpCode(HttpStatus.OK)
   @ResponseMessage(
     MessageCodes.QUEUE_PROMOTED,
@@ -404,12 +397,12 @@ export class BookingsController {
     description:
       'Only confirmed bookings can be checked in, or already in queue',
   })
-  checkIn(@Param('id') id: string, @CurrentUser() user: User) {
+  checkIn(@Param('id') id: string, @CurrentUser() user: Express.User) {
     return this.bookingsService.checkIn(id, user.id);
   }
 
   @Patch(':id/status')
-  @Roles(UserRole.DOCTOR, UserRole.RECEPTIONIST, UserRole.ADMIN)
+  @RequirePermission('visit.examine', 'appointment.manage')
   @ResponseMessage(
     MessageCodes.BOOKING_UPDATED,
     'Booking status updated successfully',
@@ -442,53 +435,48 @@ export class BookingsController {
   updateStatus(
     @Param('id') bookingId: string,
     @Body() dto: UpdateBookingStatusDto,
-    @CurrentUser() user: User,
+    @CurrentUser() user: Express.User,
   ) {
     return this.bookingsService.updateStatus(bookingId, dto, user.id, user);
   }
 
   @Patch(':id/start')
-  @Roles(UserRole.DOCTOR, UserRole.ADMIN)
+  @RequirePermission('visit.examine')
   @ResponseMessage(
     MessageCodes.BOOKING_UPDATED,
     'Examination started successfully',
   )
   @ApiOperation({ summary: 'Start examination' })
-  startExamination(@Param('id') id: string, @CurrentUser() user: User) {
+  startExamination(@Param('id') id: string, @CurrentUser() user: Express.User) {
     return this.bookingsService.startExamination(id, user.id, user);
   }
 
   @Patch(':id/complete')
-  @Roles(UserRole.DOCTOR, UserRole.ADMIN)
+  @RequirePermission('visit.examine')
   @ResponseMessage(MessageCodes.BOOKING_UPDATED, 'Visit completed successfully')
   @ApiOperation({ summary: 'Complete visit' })
   completeVisit(
     @Param('id') id: string,
     @Body('doctorNotes') doctorNotes: string,
-    @CurrentUser() user: User,
+    @CurrentUser() user: Express.User,
   ) {
     return this.bookingsService.completeVisit(id, user.id, doctorNotes, user);
   }
 
   @Patch(':id/no-show')
-  @Roles(UserRole.RECEPTIONIST, UserRole.DOCTOR, UserRole.ADMIN)
+  @RequirePermission('appointment.manage', 'visit.examine')
   @ResponseMessage(
     MessageCodes.BOOKING_UPDATED,
     'Booking marked as no-show successfully',
   )
   @ApiOperation({ summary: 'Mark as no-show' })
-  markNoShow(@Param('id') id: string, @CurrentUser() user: User) {
+  markNoShow(@Param('id') id: string, @CurrentUser() user: Express.User) {
     return this.bookingsService.markNoShow(id, user.id, user);
   }
 
   @Patch(':id/cancel')
+  @RequirePermission('appointment.manage', 'visit.examine', 'care.self')
   @HttpCode(HttpStatus.OK)
-  @Roles(
-    UserRole.ADMIN,
-    UserRole.RECEPTIONIST,
-    UserRole.DOCTOR,
-    UserRole.PATIENT,
-  )
   @ResponseMessage(
     MessageCodes.BOOKING_CANCELLED,
     'Booking cancelled successfully',
@@ -516,13 +504,13 @@ export class BookingsController {
   cancelBooking(
     @Param('id') id: string,
     @Body() dto: CancelBookingDto,
-    @CurrentUser() user: User,
+    @CurrentUser() user: Express.User,
   ) {
     return this.bookingsService.cancelBooking(id, user.id, dto.reason, user);
   }
 
   @Delete(':id')
-  @Roles(UserRole.ADMIN)
+  @RequirePermission('appointment.manage')
   @ResponseMessage(MessageCodes.BOOKING_DELETED, 'Booking deleted successfully')
   @ApiOperation({
     summary: 'Soft-delete a booking',
@@ -533,12 +521,12 @@ export class BookingsController {
     status: 200,
     description: 'Booking deleted successfully',
   })
-  remove(@Param('id') id: string, @CurrentUser('id') userId: string) {
-    return this.bookingsService.remove(id, userId);
+  remove(@Param('id') id: string, @CurrentUser() user: Express.User) {
+    return this.bookingsService.remove(id, user.id, user);
   }
 
   @Get('dashboard/stats')
-  @Roles(UserRole.PATIENT)
+  @RequirePermission('care.self')
   @ResponseMessage(
     MessageCodes.BOOKING_LIST_RETRIEVED,
     'Patient dashboard statistics retrieved successfully',
@@ -579,7 +567,7 @@ export class BookingsController {
   }
 
   @Get('dashboard/receptionist-stats')
-  @Roles(UserRole.RECEPTIONIST, UserRole.ADMIN)
+  @RequirePermission('report.frontdesk')
   @ResponseMessage(
     MessageCodes.BOOKING_LIST_RETRIEVED,
     'Receptionist dashboard stats retrieved successfully',

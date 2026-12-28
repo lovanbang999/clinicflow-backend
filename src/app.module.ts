@@ -2,7 +2,7 @@ import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { ScheduleModule } from '@nestjs/schedule';
 import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
-import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
+import { ThrottlerModule } from '@nestjs/throttler';
 import { TransformInterceptor } from './core/interceptors/transform.interceptor';
 import { LoggingInterceptor } from './core/interceptors/logging.interceptor';
 import { PrismaModule } from './core/database/prisma/prisma.module';
@@ -15,6 +15,10 @@ import { QueueModule } from './modules/queue/queue.module';
 import { SuggestionsModule } from './modules/suggestions/suggestions.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
 import { JwtAuthGuard } from './core/guards/jwt-auth.guard';
+import { RateLimitGuard } from './core/guards/rate-limit.guard';
+import { PermissionsGuard } from './core/guards/permissions.guard';
+import { RedactInterceptor } from './core/interceptors/redact.interceptor';
+import { AccessModule } from './modules/access/access.module';
 import { UploadModule } from './modules/upload/upload.module';
 import { AdminModule } from './modules/admin/admin.module';
 import { MedicalRecordsModule } from './modules/medical-records/medical-records.module';
@@ -48,6 +52,7 @@ import { throttlerConfig } from './config/throttler.config';
 
     // Feature modules
     AuthModule,
+    AccessModule,
     UsersModule,
     UploadModule,
     ServicesModule,
@@ -69,15 +74,20 @@ import { throttlerConfig } from './config/throttler.config';
   ],
   providers: [
     AppService,
-    // Global rate limiter
-    {
-      provide: APP_GUARD,
-      useClass: ThrottlerGuard,
-    },
     // Global guard - apply JWT auth to all routes by default
     {
       provide: APP_GUARD,
       useClass: JwtAuthGuard,
+    },
+    // Rate limiter: after the token is checked, so it can count per person
+    {
+      provide: APP_GUARD,
+      useClass: RateLimitGuard,
+    },
+    // Then check that the signed-in person may call this endpoint
+    {
+      provide: APP_GUARD,
+      useClass: PermissionsGuard,
     },
     // Global interceptor for request logging
     {
@@ -88,6 +98,11 @@ import { throttlerConfig } from './config/throttler.config';
     {
       provide: APP_INTERCEPTOR,
       useClass: TransformInterceptor,
+    },
+    // Last in the list, so it runs first on the way out
+    {
+      provide: APP_INTERCEPTOR,
+      useClass: RedactInterceptor,
     },
   ],
 })

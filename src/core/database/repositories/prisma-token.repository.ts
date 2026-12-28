@@ -30,10 +30,17 @@ export class PrismaTokenRepository implements ITokenRepository {
     });
   }
 
-  async revokeToken(token: string): Promise<void> {
-    // In original code it used updateMany but logically it only needs to revoke the exact token string (or all matching)
+  async revokeToken(token: string): Promise<boolean> {
+    const { count } = await this.prisma.refreshToken.updateMany({
+      where: { token, isRevoked: false },
+      data: { isRevoked: true },
+    });
+    return count > 0;
+  }
+
+  async revokeAllForUser(userId: string): Promise<void> {
     await this.prisma.refreshToken.updateMany({
-      where: { token },
+      where: { userId, isRevoked: false },
       data: { isRevoked: true },
     });
   }

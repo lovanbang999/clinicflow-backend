@@ -19,8 +19,28 @@ const SAMPLE_SIZE = 50;
 
 /** Stored in lower case from now on, see normalize-email.decorator.ts. */
 const EMAIL_COLUMNS = new Set(['users.email', 'patient_profiles.email']);
-/** Filled in by triggers in PostgreSQL. */
-const NEW_COLUMNS = new Set(['searchText']);
+/** Added after the move to PostgreSQL. searchText is new too, filled in by triggers. */
+const NEW_COLUMNS = new Set([
+  'users.accountType',
+  'users.username',
+  'users.roles',
+  'users.licenseNumber',
+  'users.licenseIssuedAt',
+  'users.failedLoginCount',
+  'users.lockedUntil',
+  'audit_logs.actorRoles',
+  'audit_logs.patientProfileId',
+]);
+const NEW_TABLES = new Set(['staff_role_assignments', 'emergency_accesses']);
+/** Only in MySQL: the one role of an account, see convert_old_role(). */
+const OLD_ROLE = 'users.role';
+const ROLES_FROM_OLD: Record<string, string[]> = {
+  PATIENT: [],
+  RECEPTIONIST: ['RECEPTIONIST', 'CASHIER'],
+  DOCTOR: ['DOCTOR'],
+  TECHNICIAN: ['TECHNICIAN'],
+  ADMIN: ['OWNER'],
+};
 /** PostgreSQL has a unique index on these; MySQL may hold rows that break it. */
 const UNIQUE_RULES: [table: string, expressions: string[]][] = [
   ['users', ['LOWER(TRIM(email))']],
@@ -121,12 +141,18 @@ async function readTables(target: Client, keys: ForeignKey[]) {
       AND c.relname <> '_prisma_migrations'
       AND a.attnum > 0 AND NOT a.attisdropped
     ORDER BY c.relname, a.attnum`);
-  const names = [...new Set(rows.map((row) => row.table))];
+  const names = [...new Set(rows.map((row) => row.table))].filter(
+    (table) => !NEW_TABLES.has(table),
+  );
+  keys = keys.filter(({ child }) => !NEW_TABLES.has(child));
   return sortByForeignKeys(names, keys).map(
     (name): Table => ({
       name,
       columns: rows.filter(
-        (row) => row.table === name && !NEW_COLUMNS.has(row.name),
+        (row) =>
+          row.table === name &&
+          row.name !== 'searchText' &&
+          !NEW_COLUMNS.has(`${name}.${row.name}`),
       ),
     }),
   );
@@ -158,7 +184,7 @@ async function findProblems(
      WHERE TABLE_SCHEMA = DATABASE()`,
   );
   const old = new Set(oldColumns.map((row) => `${row.t}.${row.c}`));
-  const expected = new Set<string>();
+  const expected = new Set([OLD_ROLE]);
 
   for (const { name, columns } of tables) {
     for (const column of columns) {
@@ -177,6 +203,7 @@ async function findProblems(
       problems.push(`PostgreSQL has no column ${column}`);
     }
   }
+  if (!old.has(OLD_ROLE)) problems.push(`MySQL has no column ${OLD_ROLE}`);
   if (problems.some((problem) => problem.includes('has no column'))) {
     return problems;
   }
@@ -217,6 +244,12 @@ async function* readBatches(source: mariadb.Connection, table: Table) {
   }
 }
 
+function readOldRoles(source: mariadb.Connection) {
+  return source.query<{ id: string; role: string }[]>(
+    'SELECT id, role FROM users ORDER BY createdAt, id',
+  );
+}
+
 async function move(
   source: mariadb.Connection,
   target: Client,
@@ -244,6 +277,12 @@ async function move(
     }
     console.log(`  ${name}: ${copied}`);
   }
+  // Oldest first, as in the migration: the same accounts get the same usernames
+  const accounts = await readOldRoles(source);
+  for (const { id, role } of accounts) {
+    await target.query('SELECT convert_old_role($1, $2)', [id, role]);
+  }
+  console.log(`  roles of ${accounts.length} accounts converted`);
   await target.query('COMMIT');
   await target.query('ANALYZE');
 }
@@ -305,6 +344,17 @@ async function compare(
         differences.push(`${name} ${row.id}: ${wrong.join(', ')}`);
       }
       sampled++;
+    }
+  }
+
+  for (const { id, role } of await readOldRoles(source)) {
+    const { rows } = await target.query<{ roles: string }>(
+      `SELECT array_to_string(roles, ',') AS roles FROM users WHERE id = $1`,
+      [id],
+    );
+    const expected = ROLES_FROM_OLD[role].join(',');
+    if (rows[0]?.roles !== expected) {
+      differences.push(`users ${id}: ${role} became ${rows[0]?.roles}`);
     }
   }
 

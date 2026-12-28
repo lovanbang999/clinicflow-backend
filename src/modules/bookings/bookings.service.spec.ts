@@ -1,10 +1,7 @@
+import { fakeAccess } from 'src/modules/access/testing/fake-access';
+import { patientUser, staffUser } from 'src/common/testing/auth-user';
 import { Test, TestingModule } from '@nestjs/testing';
-import {
-  BookingPriority,
-  BookingSource,
-  BookingStatus,
-  UserRole,
-} from '@prisma/client';
+import { BookingPriority, BookingSource, BookingStatus } from '@prisma/client';
 import { ApiException } from 'src/common/exceptions/api.exception';
 import { I_BOOKING_ANALYTICS_REPOSITORY } from 'src/core/database/interfaces/booking-analytics.repository.interface';
 import { I_BOOKING_REPOSITORY } from 'src/core/database/interfaces/booking.repository.interface';
@@ -84,10 +81,10 @@ describe('BookingsService Unit Tests', () => {
 
   const mockBookingNotification = {
     sendBookingNotification: jest.fn().mockResolvedValue(undefined),
-    notifyAdminsOfBooking: jest.fn().mockResolvedValue(undefined),
+    notifyFrontDeskOfBooking: jest.fn().mockResolvedValue(undefined),
     sendCancellationNotification: jest.fn().mockResolvedValue(undefined),
     sendStatusSpecificNotification: jest.fn().mockResolvedValue(undefined),
-    notifyReceptionistsOfPayment: jest.fn().mockResolvedValue(undefined),
+    notifyCashiersOfPayment: jest.fn().mockResolvedValue(undefined),
   };
 
   const mockQueueGateway = {
@@ -120,13 +117,17 @@ describe('BookingsService Unit Tests', () => {
     delPattern: jest.fn(),
   };
 
+  let access: ReturnType<typeof fakeAccess>;
+
   beforeEach(async () => {
     jest.clearAllMocks();
+    access = fakeAccess();
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         BookingsService,
         BookingCreationService,
+        ...access.providers,
         { provide: I_BOOKING_REPOSITORY, useValue: mockBookingRepository },
         { provide: I_SCHEDULE_REPOSITORY, useValue: mockBookingRepository },
         {
@@ -407,38 +408,41 @@ describe('BookingsService Unit Tests', () => {
     it('should throw if booking not found', async () => {
       mockBookingRepository.findBookingById.mockResolvedValue(null);
 
-      await expect(service.findOne('booking-1')).rejects.toThrow(ApiException);
+      await expect(
+        service.findOne('booking-1', staffUser('RECEPTIONIST')),
+      ).rejects.toThrow(ApiException);
     });
 
     it('should allow patient to view their own booking', async () => {
+      access.repository.findPatientProfileId.mockResolvedValue('profile-1');
       const mockBooking = {
         id: 'booking-1',
+        patientProfileId: 'profile-1',
         patientProfile: { userId: 'patient-user-id' },
         doctorId: 'doctor-id',
       };
       mockBookingRepository.findBookingById.mockResolvedValue(mockBooking);
 
-      const result = await service.findOne('booking-1', {
-        id: 'patient-user-id',
-        role: UserRole.PATIENT,
-      } as unknown as Express.User);
+      const result = await service.findOne(
+        'booking-1',
+        patientUser({ id: 'patient-user-id' }),
+      );
 
       expect(result).toEqual(mockBooking);
     });
 
     it('should restrict patient from viewing others bookings', async () => {
+      access.repository.findPatientProfileId.mockResolvedValue('profile-2');
       const mockBooking = {
         id: 'booking-1',
+        patientProfileId: 'profile-1',
         patientProfile: { userId: 'patient-user-id' },
         doctorId: 'doctor-id',
       };
       mockBookingRepository.findBookingById.mockResolvedValue(mockBooking);
 
       await expect(
-        service.findOne('booking-1', {
-          id: 'another-patient-id',
-          role: UserRole.PATIENT,
-        } as unknown as Express.User),
+        service.findOne('booking-1', patientUser({ id: 'another-patient-id' })),
       ).rejects.toThrow(ApiException);
     });
   });

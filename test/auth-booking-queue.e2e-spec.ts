@@ -176,9 +176,9 @@ describe('Auth + Booking + Queue Flow (e2e)', () => {
 
     // 2. Receptionist Login
     const resRec = await request(app.getHttpServer())
-      .post('/auth/login')
+      .post('/auth/staff/login')
       .send({
-        email: 'letan.huong@clinic.com',
+        username: 'letan.huong',
         password: 'receptionist123',
       })
       .expect(200);
@@ -187,9 +187,9 @@ describe('Auth + Booking + Queue Flow (e2e)', () => {
 
     // 3. Doctor Login
     const resDoc = await request(app.getHttpServer())
-      .post('/auth/login')
+      .post('/auth/staff/login')
       .send({
-        email: 'bs.nguyenvana@clinic.com',
+        username: 'bs.nguyenvana',
         password: 'doctor123',
       })
       .expect(200);
@@ -198,9 +198,9 @@ describe('Auth + Booking + Queue Flow (e2e)', () => {
 
     // 4. Admin Login
     const resAdmin = await request(app.getHttpServer())
-      .post('/auth/login')
+      .post('/auth/staff/login')
       .send({
-        email: 'admin@clinic.com',
+        username: 'admin',
         password: 'admin123',
       })
       .expect(200);
@@ -655,7 +655,7 @@ describe('Auth + Booking + Queue Flow (e2e)', () => {
     assertBookingId();
     const res = await request(app.getHttpServer())
       .get(`/queue?doctorId=${doctorId}&date=${bookingDateStr}`)
-      .set('Authorization', `Bearer ${doctorToken}`)
+      .set('Authorization', `Bearer ${receptionistToken}`)
       .expect(200);
 
     const body = res.body as QueueListResponse;
@@ -664,11 +664,15 @@ describe('Auth + Booking + Queue Flow (e2e)', () => {
     expect(found).toBe(true);
   });
 
-  it('should allow Admin to fetch queue statistics', async () => {
+  it('should allow the front desk, not the owner, to fetch queue statistics', async () => {
     assertSharedState();
-    const res = await request(app.getHttpServer())
+    await request(app.getHttpServer())
       .get(`/queue/statistics?doctorId=${doctorId}&date=${bookingDateStr}`)
       .set('Authorization', `Bearer ${adminToken}`)
+      .expect(403);
+    const res = await request(app.getHttpServer())
+      .get(`/queue/statistics?doctorId=${doctorId}&date=${bookingDateStr}`)
+      .set('Authorization', `Bearer ${receptionistToken}`)
       .expect(200);
 
     const body = res.body as {

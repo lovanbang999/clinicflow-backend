@@ -4,7 +4,7 @@ import {
   IBookingRepository,
 } from 'src/core/database/interfaces/booking.repository.interface';
 import { BookingStatus } from '@prisma/client';
-import { CLINIC_TIMEZONE } from 'src/common/utils/date.util';
+import { CLINIC_TIMEZONE, getClinicTodayUtc } from 'src/common/utils/date.util';
 
 const ACTIVE_STATUSES: BookingStatus[] = [
   BookingStatus.PENDING,
@@ -25,14 +25,11 @@ export class MyBookingsTool {
   async execute(args: { patientProfileId: string; includeAll?: boolean }) {
     const { patientProfileId, includeAll = false } = args;
 
-    const todayStart = new Date();
-    todayStart.setHours(0, 0, 0, 0);
-
     const bookings = await this.bookingRepository.findManyBooking({
       where: {
         patientProfileId,
         ...(includeAll ? {} : { status: { in: ACTIVE_STATUSES } }),
-        bookingDate: { gte: todayStart },
+        bookingDate: { gte: getClinicTodayUtc() },
       },
       select: {
         id: true,

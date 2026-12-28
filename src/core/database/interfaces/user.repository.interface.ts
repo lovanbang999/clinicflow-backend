@@ -1,4 +1,4 @@
-import { Prisma, User, UserRole } from '@prisma/client';
+import { AccountType, Prisma, StaffRole, User } from '@prisma/client';
 import { UserFilterInput } from '../types/user.repository.types';
 
 export const I_USER_REPOSITORY = 'IUserRepository';
@@ -22,7 +22,11 @@ export type UserPaginationResult = Prisma.UserGetPayload<{
     dateOfBirth: true;
     gender: true;
     address: true;
-    role: true;
+    roles: true;
+    username: true;
+    licenseNumber: true;
+    licenseIssuedAt: true;
+    isPasswordTemp: true;
     isActive: true;
     createdAt: true;
     updatedAt: true;
@@ -35,9 +39,6 @@ export type UserPaginationResult = Prisma.UserGetPayload<{
         rating: true;
         reviewCount: true;
       };
-    };
-    patientProfile: {
-      select: { id: true; patientCode: true };
     };
   };
 }>;
@@ -52,7 +53,7 @@ export type PublicDoctorResult = Prisma.UserGetPayload<{
     dateOfBirth: true;
     gender: true;
     address: true;
-    role: true;
+    roles: true;
     isActive: true;
     createdAt: true;
     updatedAt: true;
@@ -104,7 +105,7 @@ export type PublicDoctorByIdResult = Prisma.UserGetPayload<{
     phone: true;
     avatar: true;
     gender: true;
-    role: true;
+    roles: true;
     isActive: true;
     createdAt: true;
     updatedAt: true;
@@ -157,12 +158,35 @@ export interface IUserRepository {
     userData: Prisma.UserCreateInput,
     profileData: Prisma.PatientProfileCreateWithoutUserInput,
   ): Promise<UserWithProfile>;
-  createAdminUser(
+  createStaff(
     data: Prisma.UserCreateInput,
-    doctorProfileData?: Prisma.DoctorProfileCreateWithoutUserInput,
+    roles: StaffRole[],
+    grantedBy: string,
+    doctorProfile?: Prisma.DoctorProfileCreateWithoutUserInput,
   ): Promise<User>;
+  /** Refused when the clinic would have no active owner afterwards. */
+  setStaffRoles(
+    userId: string,
+    roles: StaffRole[],
+    grantedBy: string,
+    data: Prisma.UserUpdateInput,
+  ): Promise<User | 'LAST_OWNER'>;
+  /** Suspend or delete. Refused for the last active owner. */
+  deactivateStaff(
+    id: string,
+    data: Prisma.UserUpdateInput,
+  ): Promise<User | 'LAST_OWNER'>;
+  /** The only read, with findPasswordHash, that includes the password hash. */
+  findForLogin(
+    accountType: AccountType,
+    name: string,
+  ): Promise<UserWithProfile | null>;
+  findPasswordHash(id: string): Promise<string | null>;
+  /** Counts one attempt; the fifth locks. False while the account is locked. */
+  takeLoginAttempt(id: string): Promise<boolean>;
+  clearLoginAttempts(id: string): Promise<void>;
+  isUsernameTaken(username: string): Promise<boolean>;
   update(id: string, data: Prisma.UserUpdateInput): Promise<User>;
-  softDelete(id: string): Promise<User>;
   getUserStatistics(): Promise<{
     totalUsers: number;
     activeUsers: number;
@@ -179,16 +203,12 @@ export interface IUserRepository {
     verificationCodeId: string,
     newHashedPassword: string,
   ): Promise<void>;
-  findActiveUserIdsByRole(role: UserRole): Promise<string[]>;
+  findActiveUserIdsByRole(role: StaffRole): Promise<string[]>;
   findMany<T extends Prisma.UserFindManyArgs>(
     args: Prisma.SelectSubset<T, Prisma.UserFindManyArgs>,
   ): Promise<Prisma.UserGetPayload<T>[]>;
   count(args: Prisma.UserCountArgs): Promise<number>;
-  countUsersByRoleAndDateRange(
-    role: string,
-    gte: Date,
-    lte?: Date,
-  ): Promise<number>;
+  countNewPatients(gte: Date, lte?: Date): Promise<number>;
   // Relation methods
   findByEmailOrPhone(
     email: string,

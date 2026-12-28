@@ -1,13 +1,11 @@
-import {
-  BadRequestException,
-  ForbiddenException,
-  NotFoundException,
-} from '@nestjs/common';
+import { fakeAccess } from 'src/modules/access/testing/fake-access';
+import { staffUser } from 'src/common/testing/auth-user';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import {
   NotificationType,
   ServiceOrderStatus,
-  UserRole,
+  StaffRole,
   VisitStep,
 } from '@prisma/client';
 import {
@@ -95,7 +93,10 @@ describe('MedicalRecordsService', () => {
   let billingService: { syncLabInvoice: jest.Mock };
   let queueGateway: { broadcastQueueUpdate: jest.Mock };
 
+  let access: ReturnType<typeof fakeAccess>;
+
   beforeEach(async () => {
+    access = fakeAccess();
     clinicalRepository = {
       findMedicalRecordDetailByBookingId: jest.fn(),
       saveSymptomsTransaction: jest.fn(),
@@ -119,7 +120,6 @@ describe('MedicalRecordsService', () => {
 
     bookingRepository = {
       findBookingById: jest.fn(),
-      hasTreatmentRelationship: jest.fn(),
       findBookingForPostVisitEmail: jest.fn(),
       countActiveBookingsForPatient: jest.fn(),
       getDoctorBookingStats: jest.fn(),
@@ -147,6 +147,7 @@ describe('MedicalRecordsService', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         MedicalRecordsService,
+        ...access.providers,
         { provide: I_CLINICAL_REPOSITORY, useValue: clinicalRepository },
         { provide: I_MEDICINE_REPOSITORY, useValue: clinicalRepository },
         {
@@ -185,7 +186,11 @@ describe('MedicalRecordsService', () => {
       ).mockResolvedValue(savedRecord);
 
       // Act
-      const result = await service.saveSymptoms('booking-1', dto, 'doctor-1');
+      const result = await service.saveSymptoms(
+        'booking-1',
+        dto,
+        staffUser('DOCTOR', { id: 'doctor-1' }),
+      );
 
       // Assert
       expect(result).toEqual(savedRecord);
@@ -203,22 +208,26 @@ describe('MedicalRecordsService', () => {
 
       // Act & Assert
       await expect(
-        service.saveSymptoms('missing', {}, 'doctor-1'),
+        service.saveSymptoms(
+          'missing',
+          {},
+          staffUser('DOCTOR', { id: 'doctor-1' }),
+        ),
       ).rejects.toThrow(NotFoundException);
     });
 
-    it('should throw ForbiddenException when doctor is not the assigned doctor', async () => {
+    it('should refuse when doctor is not the assigned doctor', async () => {
       // Arrange
       const booking = buildBooking({ doctorId: 'other-doctor' });
-      const currentUser = { id: 'doctor-1', role: 'DOCTOR' } as Express.User;
+      const currentUser = staffUser('DOCTOR', { id: 'doctor-1' });
       (bookingRepository.findBookingById as jest.Mock).mockResolvedValue(
         booking,
       );
 
       // Act & Assert
       await expect(
-        service.saveSymptoms('booking-1', {}, 'doctor-1', currentUser),
-      ).rejects.toThrow(ForbiddenException);
+        service.saveSymptoms('booking-1', {}, currentUser),
+      ).rejects.toMatchObject({ status: 403 });
     });
 
     it('should call clinical repository with domain-level parameters only (no Prisma objects)', async () => {
@@ -235,7 +244,7 @@ describe('MedicalRecordsService', () => {
       await service.saveSymptoms(
         'booking-1',
         { chiefComplaint: 'Fever' },
-        'doctor-1',
+        staffUser('DOCTOR', { id: 'doctor-1' }),
       );
 
       // Assert
@@ -282,7 +291,11 @@ describe('MedicalRecordsService', () => {
       );
 
       // Act
-      const result = await service.saveDiagnosis('booking-1', dto, 'doctor-1');
+      const result = await service.saveDiagnosis(
+        'booking-1',
+        dto,
+        staffUser('DOCTOR', { id: 'doctor-1' }),
+      );
 
       // Assert
       expect(result).toEqual(updatedRecord);
@@ -310,7 +323,11 @@ describe('MedicalRecordsService', () => {
       );
 
       // Act
-      const result = await service.saveDiagnosis('booking-1', {}, 'doctor-1');
+      const result = await service.saveDiagnosis(
+        'booking-1',
+        {},
+        staffUser('DOCTOR', { id: 'doctor-1' }),
+      );
 
       // Assert
       expect(result).toBeDefined();
@@ -334,7 +351,11 @@ describe('MedicalRecordsService', () => {
 
       // Act & Assert
       await expect(
-        service.saveDiagnosis('booking-1', {}, 'doctor-1'),
+        service.saveDiagnosis(
+          'booking-1',
+          {},
+          staffUser('DOCTOR', { id: 'doctor-1' }),
+        ),
       ).rejects.toThrow(BadRequestException);
     });
 
@@ -349,7 +370,11 @@ describe('MedicalRecordsService', () => {
 
       // Act & Assert
       await expect(
-        service.saveDiagnosis('booking-1', {}, 'doctor-1'),
+        service.saveDiagnosis(
+          'booking-1',
+          {},
+          staffUser('DOCTOR', { id: 'doctor-1' }),
+        ),
       ).rejects.toThrow(NotFoundException);
     });
   });
@@ -397,7 +422,7 @@ describe('MedicalRecordsService', () => {
       const result = await service.savePrescription(
         'booking-1',
         dto,
-        'doctor-1',
+        staffUser('DOCTOR', { id: 'doctor-1' }),
       );
 
       // Assert
@@ -429,7 +454,11 @@ describe('MedicalRecordsService', () => {
 
       // Act & Assert
       await expect(
-        service.savePrescription('booking-1', { items: [] }, 'doctor-1'),
+        service.savePrescription(
+          'booking-1',
+          { items: [] },
+          staffUser('DOCTOR', { id: 'doctor-1' }),
+        ),
       ).rejects.toThrow(BadRequestException);
     });
 
@@ -444,11 +473,15 @@ describe('MedicalRecordsService', () => {
 
       // Act & Assert
       await expect(
-        service.savePrescription('booking-1', { items: [] }, 'doctor-1'),
+        service.savePrescription(
+          'booking-1',
+          { items: [] },
+          staffUser('DOCTOR', { id: 'doctor-1' }),
+        ),
       ).rejects.toThrow(NotFoundException);
     });
 
-    it('should notify receptionist after successful prescription', async () => {
+    it('should notify the cashier after successful prescription', async () => {
       // Arrange
       makeValidPrescriptionSetup();
       const dto = {
@@ -464,17 +497,21 @@ describe('MedicalRecordsService', () => {
       };
 
       // Act
-      await service.savePrescription('booking-1', dto, 'doctor-1');
+      await service.savePrescription(
+        'booking-1',
+        dto,
+        staffUser('DOCTOR', { id: 'doctor-1' }),
+      );
 
       // Assert
       expect(notificationsService.notifyRole).toHaveBeenCalledWith(
-        expect.objectContaining({ role: UserRole.RECEPTIONIST }),
+        expect.objectContaining({ role: StaffRole.CASHIER }),
       );
     });
   });
 
   describe('orderServices', () => {
-    it('should order services, sync invoice, and notify receptionist and patient', async () => {
+    it('should order services, sync invoice, and notify cashier and patient', async () => {
       // Arrange
       const booking = buildBooking();
       const servicesWithDoctors = [
@@ -509,13 +546,17 @@ describe('MedicalRecordsService', () => {
       ).mockResolvedValue(orderResult);
 
       // Act
-      const result = await service.orderServices('booking-1', dto, 'doctor-1');
+      const result = await service.orderServices(
+        'booking-1',
+        dto,
+        staffUser('DOCTOR', { id: 'doctor-1' }),
+      );
 
       // Assert
       expect(result).toEqual(orderResult);
       expect(billingService.syncLabInvoice).toHaveBeenCalledWith('booking-1');
       expect(notificationsService.notifyRole).toHaveBeenCalledWith(
-        expect.objectContaining({ role: UserRole.RECEPTIONIST }),
+        expect.objectContaining({ role: StaffRole.CASHIER }),
       );
       expect(notificationsService.createInAppNotification).toHaveBeenCalledWith(
         expect.objectContaining({ userId: booking.patientProfile.userId }),
@@ -541,7 +582,11 @@ describe('MedicalRecordsService', () => {
 
       // Act & Assert
       await expect(
-        service.orderServices('booking-1', dto, 'doctor-1'),
+        service.orderServices(
+          'booking-1',
+          dto,
+          staffUser('DOCTOR', { id: 'doctor-1' }),
+        ),
       ).rejects.toThrow(BadRequestException);
     });
   });
@@ -573,7 +618,7 @@ describe('MedicalRecordsService', () => {
       // Act
       const result = await service.completeSpecialistExamination(
         'vso-1',
-        'doctor-1',
+        staffUser('DOCTOR', { id: 'doctor-1' }),
         { resultText: 'Normal' },
       );
 
@@ -599,13 +644,17 @@ describe('MedicalRecordsService', () => {
 
       // Act & Assert
       await expect(
-        service.completeSpecialistExamination('bad', 'doctor-1', {
-          resultText: 'Test',
-        }),
+        service.completeSpecialistExamination(
+          'bad',
+          staffUser('DOCTOR', { id: 'doctor-1' }),
+          {
+            resultText: 'Test',
+          },
+        ),
       ).rejects.toThrow(NotFoundException);
     });
 
-    it('should throw ForbiddenException when doctor is not assigned to the VSO', async () => {
+    it('should refuse when doctor is not assigned to the VSO', async () => {
       // Arrange
       const vso = {
         id: 'vso-1',
@@ -618,10 +667,14 @@ describe('MedicalRecordsService', () => {
 
       // Act & Assert
       await expect(
-        service.completeSpecialistExamination('vso-1', 'doctor-1', {
-          resultText: 'Test',
-        }),
-      ).rejects.toThrow(ForbiddenException);
+        service.completeSpecialistExamination(
+          'vso-1',
+          staffUser('DOCTOR', { id: 'doctor-1' }),
+          {
+            resultText: 'Test',
+          },
+        ),
+      ).rejects.toMatchObject({ status: 403 });
     });
 
     it('should throw BadRequestException for invalid status', async () => {
@@ -637,9 +690,13 @@ describe('MedicalRecordsService', () => {
 
       // Act & Assert
       await expect(
-        service.completeSpecialistExamination('vso-1', 'doctor-1', {
-          resultText: 'Test',
-        }),
+        service.completeSpecialistExamination(
+          'vso-1',
+          staffUser('DOCTOR', { id: 'doctor-1' }),
+          {
+            resultText: 'Test',
+          },
+        ),
       ).rejects.toThrow(BadRequestException);
     });
   });
@@ -704,7 +761,10 @@ describe('MedicalRecordsService', () => {
       });
 
       // Act
-      const result = await service.fulfillPrescription('booking-1');
+      const result = await service.fulfillPrescription(
+        'booking-1',
+        staffUser('PHARMACIST'),
+      );
 
       // Assert
       expect(result).toMatchObject({ isFulfilledInternally: true });
@@ -720,9 +780,9 @@ describe('MedicalRecordsService', () => {
       ).mockResolvedValue(null);
 
       // Act & Assert
-      await expect(service.fulfillPrescription('booking-1')).rejects.toThrow(
-        NotFoundException,
-      );
+      await expect(
+        service.fulfillPrescription('booking-1', staffUser('PHARMACIST')),
+      ).rejects.toThrow(NotFoundException);
     });
 
     it('should throw NotFoundException when prescription is missing', async () => {
@@ -733,9 +793,9 @@ describe('MedicalRecordsService', () => {
       ).mockResolvedValue(record);
 
       // Act & Assert
-      await expect(service.fulfillPrescription('booking-1')).rejects.toThrow(
-        NotFoundException,
-      );
+      await expect(
+        service.fulfillPrescription('booking-1', staffUser('PHARMACIST')),
+      ).rejects.toThrow(NotFoundException);
     });
 
     it('should throw BadRequestException when prescription already fulfilled', async () => {
@@ -748,9 +808,9 @@ describe('MedicalRecordsService', () => {
       ).mockResolvedValue(record);
 
       // Act & Assert
-      await expect(service.fulfillPrescription('booking-1')).rejects.toThrow(
-        BadRequestException,
-      );
+      await expect(
+        service.fulfillPrescription('booking-1', staffUser('PHARMACIST')),
+      ).rejects.toThrow(BadRequestException);
     });
   });
 });

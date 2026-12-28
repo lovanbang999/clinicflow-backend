@@ -1,18 +1,14 @@
-import { Controller, Get, Query, UseGuards } from '@nestjs/common';
+import { Controller, Get, Query } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
-import { JwtAuthGuard } from 'src/core/guards/jwt-auth.guard';
-import { RolesGuard } from 'src/core/guards/roles.guard';
-import { Roles } from 'src/common/decorators/roles.decorator';
-import { UserRole } from '@prisma/client';
 import { ReceptionistAnalyticsService } from './receptionist-analytics.service';
 import { DateRangeQueryDto } from 'src/modules/admin/analytics/dto/date-range.query.dto';
 import { ResponseMessage } from 'src/common/decorators/response-message.decorator';
 import { MessageCodes } from 'src/common/constants/message-codes.const';
+import { RequirePermission } from 'src/common/permissions/require-permission.decorator';
 
 @ApiTags('Receptionist Analytics')
 @ApiBearerAuth()
-@UseGuards(JwtAuthGuard, RolesGuard)
-@Roles(UserRole.RECEPTIONIST, UserRole.ADMIN)
+@RequirePermission('report.cashdesk')
 @Controller('receptionist/analytics')
 export class ReceptionistAnalyticsController {
   constructor(
@@ -40,6 +36,7 @@ export class ReceptionistAnalyticsController {
   }
 
   @Get('operational')
+  @RequirePermission('report.frontdesk', 'report.cashdesk')
   @ResponseMessage(
     MessageCodes.RECEPTIONIST_ANALYTICS_OPERATIONAL,
     'Operational stats retrieved successfully',

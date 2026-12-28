@@ -6,7 +6,6 @@ import {
   Body,
   Param,
   Query,
-  UseGuards,
   HttpCode,
   HttpStatus,
 } from '@nestjs/common';
@@ -18,7 +17,6 @@ import {
   ApiQuery,
   ApiResponse,
 } from '@nestjs/swagger';
-import { UserRole } from '@prisma/client';
 
 import { AdminDoctorsService } from './admin-doctors.service';
 import { FilterDoctorDto } from './dto/filter-doctor.dto';
@@ -26,23 +24,21 @@ import { AdminCreateDoctorDto } from './dto/admin-create-doctor.dto';
 import { AdminUpdateDoctorProfileDto } from './dto/admin-update-doctor-profile.dto';
 import { AdminSuspendUserDto } from '../users/dto/admin-suspend-user.dto';
 import { DoctorStatsResponseDto } from './dto/doctor-stats.response.dto';
-import { Roles } from 'src/common/decorators/roles.decorator';
-import { JwtAuthGuard } from 'src/core/guards/jwt-auth.guard';
-import { RolesGuard } from 'src/core/guards/roles.guard';
+import { CurrentUser } from 'src/common/decorators/current-user.decorator';
 import { ResponseMessage } from 'src/common/decorators/response-message.decorator';
 import { MessageCodes } from 'src/common/constants/message-codes.const';
+import { RequirePermission } from 'src/common/permissions/require-permission.decorator';
 
 @ApiTags('admin - doctors')
 @ApiBearerAuth('JWT-auth')
-@UseGuards(JwtAuthGuard, RolesGuard)
-@Roles(UserRole.ADMIN)
+@RequirePermission('staff.manage')
 @Controller('admin')
 export class AdminDoctorsController {
   constructor(private readonly doctorsService: AdminDoctorsService) {}
 
   /**
    * GET /admin/doctors/statistics
-   * Doctor statistics (ADMIN only)
+   * Doctor statistics
    */
   @Get('doctors/statistics')
   @ResponseMessage(
@@ -50,7 +46,7 @@ export class AdminDoctorsController {
     'Doctor statistics retrieved successfully',
   )
   @ApiOperation({
-    summary: 'Doctor statistics (ADMIN only)',
+    summary: 'Doctor statistics',
     description:
       'Returns totalDoctors, activeDoctors, inactiveDoctors, newThisMonth ' +
       'and a bySpecialty breakdown. Feeds the 4 stat cards on the Doctor Management page.',
@@ -60,7 +56,7 @@ export class AdminDoctorsController {
     description: 'Statistics retrieved successfully',
     type: DoctorStatsResponseDto,
   })
-  @ApiResponse({ status: 403, description: 'Forbidden — ADMIN role required' })
+  @ApiResponse({ status: 403, description: 'Forbidden, permission missing' })
   getDoctorStatistics() {
     return this.doctorsService.getDoctorStatistics();
   }
@@ -75,7 +71,7 @@ export class AdminDoctorsController {
     'Doctors retrieved successfully',
   )
   @ApiOperation({
-    summary: 'List all doctors (ADMIN only)',
+    summary: 'List all doctors',
     description:
       'Returns a paginated, filterable list of doctors. ' +
       'Supports filtering by specialty, isActive, and full-text search.',
@@ -101,7 +97,7 @@ export class AdminDoctorsController {
   @ApiQuery({ name: 'page', required: false, type: Number, example: 1 })
   @ApiQuery({ name: 'limit', required: false, type: Number, example: 10 })
   @ApiResponse({ status: 200, description: 'Doctors retrieved successfully' })
-  @ApiResponse({ status: 403, description: 'Forbidden — ADMIN role required' })
+  @ApiResponse({ status: 403, description: 'Forbidden, permission missing' })
   getDoctors(@Query() filterDto: FilterDoctorDto) {
     return this.doctorsService.findAllDoctors(filterDto);
   }
@@ -114,14 +110,17 @@ export class AdminDoctorsController {
   @HttpCode(HttpStatus.CREATED)
   @ResponseMessage(MessageCodes.USER_CREATED, 'Doctor created successfully')
   @ApiOperation({
-    summary: 'Create a new doctor (ADMIN only)',
+    summary: 'Create a new doctor',
     description: 'Creates a user with DOCTOR role and an empty DoctorProfile.',
   })
   @ApiResponse({ status: 201, description: 'Doctor created successfully' })
   @ApiResponse({ status: 409, description: 'Email or phone already exists' })
-  @ApiResponse({ status: 403, description: 'Forbidden — ADMIN role required' })
-  createDoctor(@Body() dto: AdminCreateDoctorDto) {
-    return this.doctorsService.createDoctor(dto);
+  @ApiResponse({ status: 403, description: 'Forbidden, permission missing' })
+  createDoctor(
+    @CurrentUser() actor: Express.User,
+    @Body() dto: AdminCreateDoctorDto,
+  ) {
+    return this.doctorsService.createDoctor(actor, dto);
   }
 
   /**
@@ -133,11 +132,11 @@ export class AdminDoctorsController {
     MessageCodes.DOCTOR_RETRIEVED,
     'Doctor retrieved successfully',
   )
-  @ApiOperation({ summary: 'Get doctor by ID (ADMIN only)' })
+  @ApiOperation({ summary: 'Get doctor by ID' })
   @ApiParam({ name: 'id', description: 'Doctor user UUID' })
   @ApiResponse({ status: 200, description: 'Doctor retrieved successfully' })
   @ApiResponse({ status: 404, description: 'Doctor not found' })
-  @ApiResponse({ status: 403, description: 'Forbidden — ADMIN role required' })
+  @ApiResponse({ status: 403, description: 'Forbidden, permission missing' })
   getDoctorById(@Param('id') id: string) {
     return this.doctorsService.findOneDoctor(id);
   }
@@ -152,7 +151,7 @@ export class AdminDoctorsController {
     'Doctor profile updated successfully',
   )
   @ApiOperation({
-    summary: 'Update doctor profile (ADMIN only)',
+    summary: 'Update doctor profile',
     description:
       'Updates the DoctorProfile record. Upserts if the profile does not exist yet. ' +
       'Use this to manage specialties, qualifications, years of experience and bio.',
@@ -163,7 +162,7 @@ export class AdminDoctorsController {
     description: 'Doctor profile updated successfully',
   })
   @ApiResponse({ status: 404, description: 'Doctor not found' })
-  @ApiResponse({ status: 403, description: 'Forbidden — ADMIN role required' })
+  @ApiResponse({ status: 403, description: 'Forbidden, permission missing' })
   updateDoctorProfile(
     @Param('id') id: string,
     @Body() dto: AdminUpdateDoctorProfileDto,
@@ -181,7 +180,7 @@ export class AdminDoctorsController {
     'Doctor status updated successfully',
   )
   @ApiOperation({
-    summary: 'Suspend or reinstate a doctor (ADMIN only)',
+    summary: 'Suspend or reinstate a doctor',
     description:
       'Toggles the isActive flag on the doctor account. ' +
       'Pass { isActive: false } to suspend, { isActive: true } to reinstate.',
@@ -192,7 +191,7 @@ export class AdminDoctorsController {
     description: 'Doctor status updated successfully',
   })
   @ApiResponse({ status: 404, description: 'Doctor not found' })
-  @ApiResponse({ status: 403, description: 'Forbidden — ADMIN role required' })
+  @ApiResponse({ status: 403, description: 'Forbidden, permission missing' })
   toggleDoctorStatus(
     @Param('id') id: string,
     @Body() dto: AdminSuspendUserDto,

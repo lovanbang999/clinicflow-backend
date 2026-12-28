@@ -1,4 +1,4 @@
-import { Controller, Get, Query, UseGuards } from '@nestjs/common';
+import { Controller, Get, Query } from '@nestjs/common';
 import {
   ApiTags,
   ApiOperation,
@@ -8,16 +8,16 @@ import {
 } from '@nestjs/swagger';
 import { SuggestionsService } from './suggestions.service';
 import { SmartSuggestionsQueryDto } from './dto/smart-suggestions-query.dto';
-import { JwtAuthGuard } from 'src/core/guards/jwt-auth.guard';
+import { RequirePermission } from 'src/common/permissions/require-permission.decorator';
 
 @ApiTags('suggestions')
 @Controller('suggestions')
-@UseGuards(JwtAuthGuard)
 @ApiBearerAuth('JWT-auth')
 export class SuggestionsController {
   constructor(private readonly suggestionsService: SuggestionsService) {}
 
   @Get('smart')
+  @RequirePermission('care.self', 'appointment.manage')
   @ApiOperation({
     summary: 'Get smart time slot suggestions',
     description:

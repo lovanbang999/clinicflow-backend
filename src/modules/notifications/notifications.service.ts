@@ -6,7 +6,7 @@ import {
   NotificationType,
   NotificationChannel,
   Prisma,
-  UserRole,
+  StaffRole,
 } from '@prisma/client';
 import {
   ISystemRepository,
@@ -105,7 +105,7 @@ export class NotificationsService {
    * Useful for notifying all receptionists or all technicians.
    */
   async notifyRole(data: {
-    role: UserRole;
+    role: StaffRole;
     title: string;
     content: string;
     type: NotificationType;
@@ -127,17 +127,6 @@ export class NotificationsService {
           }),
         ),
       );
-
-      // Also broadcast to the role room for immediate UI refresh if needed
-      this.gateway.broadcastToRole(data.role, {
-        id: notifications[0]?.id || `temp-${Date.now()}`,
-        title: data.title,
-        content: data.content,
-        type: data.type,
-        isRead: false,
-        createdAt: new Date().toISOString(),
-        metadata: data.metadata,
-      });
 
       return notifications;
     } catch (error) {
@@ -389,90 +378,6 @@ export class NotificationsService {
       }
     } catch (error) {
       this.logger.error('Failed to send invoice email:', error);
-    }
-  }
-  /**
-   * Send notification to all ADMIN users (System Activity)
-   */
-  async notifyAdmins(data: {
-    title: string;
-    content: string;
-    metadata?: Prisma.InputJsonValue;
-  }) {
-    try {
-      const adminIds = await this.userRepository.findActiveUserIdsByRole(
-        UserRole.ADMIN,
-      );
-
-      if (adminIds.length === 0) return;
-
-      const notifications = await Promise.all(
-        adminIds.map((adminId) =>
-          this.systemRepository.createNotification({
-            data: {
-              userId: adminId,
-              title: data.title,
-              content: data.content,
-              type: NotificationType.ADMIN_ACTIVITY,
-              channel: NotificationChannel.IN_APP,
-              metadata: data.metadata ?? Prisma.JsonNull,
-            },
-          }),
-        ),
-      );
-
-      // Broadcast to each admin via WebSocket
-      adminIds.forEach((adminId, index) => {
-        this.gateway.sendToUser(adminId, notifications[index]);
-      });
-
-      this.logger.log(
-        `System activity notification sent to ${adminIds.length} admins`,
-      );
-    } catch (error) {
-      this.logger.error('Failed to notify admins:', error);
-    }
-  }
-
-  /**
-   * Send notification to all RECEPTIONIST users
-   */
-  async notifyReceptionists(data: {
-    title: string;
-    content: string;
-    metadata?: Prisma.InputJsonValue;
-  }) {
-    try {
-      const receptionistIds = await this.userRepository.findActiveUserIdsByRole(
-        UserRole.RECEPTIONIST,
-      );
-
-      if (receptionistIds.length === 0) return;
-
-      const notifications = await Promise.all(
-        receptionistIds.map((id) =>
-          this.systemRepository.createNotification({
-            data: {
-              userId: id,
-              title: data.title,
-              content: data.content,
-              type: NotificationType.SYSTEM,
-              channel: NotificationChannel.IN_APP,
-              metadata: data.metadata ?? Prisma.JsonNull,
-            },
-          }),
-        ),
-      );
-
-      receptionistIds.forEach((id, index) => {
-        this.gateway.sendToUser(id, notifications[index]);
-      });
-
-      this.logger.log(
-        `Staff notification sent to ${receptionistIds.length} receptionists`,
-      );
-    } catch (error) {
-      this.logger.error('Failed to notify receptionists:', error);
     }
   }
 

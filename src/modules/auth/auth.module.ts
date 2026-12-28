@@ -8,7 +8,10 @@ import { NotificationsModule } from 'src/modules/notifications/notifications.mod
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { OtpService } from './services/otp.service';
-import { TokenService } from './services/token.service';
+import {
+  DEFAULT_ACCESS_TOKEN_LIFETIME,
+  TokenService,
+} from './services/token.service';
 import { JwtStrategy } from './strategies/jwt.strategy';
 
 @Module({
@@ -24,7 +27,7 @@ import { JwtStrategy } from './strategies/jwt.strategy';
         signOptions: {
           expiresIn: configService.get<string>(
             'JWT_EXPIRES_IN',
-            '7d',
+            DEFAULT_ACCESS_TOKEN_LIFETIME,
           ) as StringValue,
         },
       }),

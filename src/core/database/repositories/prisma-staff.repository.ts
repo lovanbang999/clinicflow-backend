@@ -5,7 +5,7 @@ import {
   DoctorWorkingHours,
   Prisma,
   User,
-  UserRole,
+  StaffRole,
 } from '@prisma/client';
 import { IStaffRepository } from '../interfaces/staff.repository.interface';
 import {
@@ -29,7 +29,7 @@ export class PrismaStaffRepository implements IStaffRepository {
     const skip = getSkip(page, limit);
 
     const where: Prisma.UserWhereInput = {
-      role: UserRole.DOCTOR,
+      roles: { has: StaffRole.DOCTOR },
       isActive: true,
       deletedAt: null,
       ...(serviceId
@@ -55,7 +55,7 @@ export class PrismaStaffRepository implements IStaffRepository {
           dateOfBirth: true,
           gender: true,
           address: true,
-          role: true,
+          roles: true,
           isActive: true,
           createdAt: true,
           updatedAt: true,
@@ -118,7 +118,7 @@ export class PrismaStaffRepository implements IStaffRepository {
     return this.prisma.user.findFirst({
       where: {
         id,
-        role: 'DOCTOR',
+        roles: { has: StaffRole.DOCTOR },
         isActive: true,
       },
       select: {
@@ -128,7 +128,7 @@ export class PrismaStaffRepository implements IStaffRepository {
         phone: true,
         avatar: true,
         gender: true,
-        role: true,
+        roles: true,
         isActive: true,
         createdAt: true,
         updatedAt: true,
@@ -209,7 +209,7 @@ export class PrismaStaffRepository implements IStaffRepository {
   async countActiveDoctors(): Promise<number> {
     return this.prisma.user.count({
       where: {
-        role: UserRole.DOCTOR,
+        roles: { has: StaffRole.DOCTOR },
         isActive: true,
         deletedAt: null,
       },
@@ -265,7 +265,7 @@ export class PrismaStaffRepository implements IStaffRepository {
 
   async findTechnicians(categoryId?: string): Promise<any[]> {
     const where: Prisma.UserWhereInput = {
-      role: UserRole.TECHNICIAN,
+      roles: { has: StaffRole.TECHNICIAN },
       isActive: true,
       deletedAt: null,
       ...(categoryId
@@ -306,13 +306,13 @@ export class PrismaStaffRepository implements IStaffRepository {
   }> {
     const [totalDoctors, activeDoctors, newThisMonth, profilesWithSpecialties] =
       await Promise.all([
-        this.prisma.user.count({ where: { role: UserRole.DOCTOR } }),
+        this.prisma.user.count({ where: { roles: { has: StaffRole.DOCTOR } } }),
         this.prisma.user.count({
-          where: { role: UserRole.DOCTOR, isActive: true },
+          where: { roles: { has: StaffRole.DOCTOR }, isActive: true },
         }),
         this.prisma.user.count({
           where: {
-            role: UserRole.DOCTOR,
+            roles: { has: StaffRole.DOCTOR },
             createdAt: { gte: startOfMonth },
           },
         }),
@@ -387,7 +387,7 @@ export class PrismaStaffRepository implements IStaffRepository {
     const skip = getSkip(page, limit);
 
     const where: Prisma.UserWhereInput = {
-      role: UserRole.DOCTOR,
+      roles: { has: StaffRole.DOCTOR },
     };
 
     if (typeof isActive === 'boolean') {
@@ -530,7 +530,7 @@ export class PrismaStaffRepository implements IStaffRepository {
     };
   }> | null> {
     return this.prisma.user.findFirst({
-      where: { id, role: UserRole.DOCTOR },
+      where: { id, roles: { has: StaffRole.DOCTOR } },
       select: {
         id: true,
         email: true,
@@ -633,7 +633,7 @@ export class PrismaStaffRepository implements IStaffRepository {
 
   async findDoctorById(id: string): Promise<User | null> {
     return this.prisma.user.findFirst({
-      where: { id, role: UserRole.DOCTOR },
+      where: { id, roles: { has: StaffRole.DOCTOR } },
     });
   }
 
@@ -641,7 +641,7 @@ export class PrismaStaffRepository implements IStaffRepository {
     include: { doctorProfile: true };
   }> | null> {
     return this.prisma.user.findFirst({
-      where: { id, role: UserRole.DOCTOR },
+      where: { id, roles: { has: StaffRole.DOCTOR } },
       include: { doctorProfile: true },
     }) as unknown as Promise<Prisma.UserGetPayload<{
       include: { doctorProfile: true };

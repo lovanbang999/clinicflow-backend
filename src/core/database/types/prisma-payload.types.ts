@@ -2,7 +2,7 @@
  * Shared Prisma payload types for commonly-used booking queries with includes.
  * These allow services to use proper typing when accessing relations.
  */
-import { Prisma } from '@prisma/client';
+import { LabOrderStatus, Prisma, ServiceOrderStatus } from '@prisma/client';
 
 /** Standard select for PatientProfile in booking relations */
 export const PatientProfileSelect = {
@@ -53,6 +53,22 @@ export const BookingInclude = {
   },
 } as const;
 
+/** Tests and services the doctor ordered that are on no invoice yet */
+export const UnbilledOrdersInclude = {
+  labOrders: {
+    where: { status: LabOrderStatus.PENDING, invoiceItem: null },
+    select: { service: { select: { price: true } } },
+  },
+  medicalRecord: {
+    include: {
+      visitServiceOrders: {
+        where: { status: ServiceOrderStatus.PENDING, invoiceItem: null },
+        select: { service: { select: { price: true } } },
+      },
+    },
+  },
+} satisfies Prisma.BookingInclude;
+
 /** Booking with the standard include (patientProfile, doctor, service) */
 export type BookingWithRelations = Prisma.BookingGetPayload<{
   include: typeof BookingInclude;
@@ -90,7 +106,7 @@ export type BookingDetail = Prisma.BookingGetPayload<{
     queueRecord: true;
     statusHistory: {
       include: {
-        changedBy: { select: { id: true; fullName: true; role: true } };
+        changedBy: { select: { id: true; fullName: true; roles: true } };
       };
     };
     medicalRecord: {

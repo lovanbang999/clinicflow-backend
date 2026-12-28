@@ -16,6 +16,7 @@ import {
   PendingOffDayWithDoctor,
   SlotReservation,
 } from '../types/prisma-payload.types';
+import { toDateColumn } from 'src/common/utils/date.util';
 
 @Injectable()
 export class PrismaScheduleRepository implements IScheduleRepository {
@@ -136,8 +137,11 @@ export class PrismaScheduleRepository implements IScheduleRepository {
     });
   }
 
-  async deleteDoctorBreakTime(id: string): Promise<DoctorBreakTime> {
-    return this.prisma.doctorBreakTime.delete({ where: { id } });
+  async deleteDoctorBreakTime(
+    id: string,
+    doctorId?: string,
+  ): Promise<DoctorBreakTime> {
+    return this.prisma.doctorBreakTime.delete({ where: { id, doctorId } });
   }
 
   async createDoctorOffDayTransaction(
@@ -328,8 +332,8 @@ export class PrismaScheduleRepository implements IScheduleRepository {
         this.prisma.doctorScheduleSlot.count({
           where: {
             date: {
-              gte: today,
-              lte: endOfToday,
+              gte: toDateColumn(today),
+              lte: toDateColumn(endOfToday),
             },
           },
         }),
@@ -337,8 +341,8 @@ export class PrismaScheduleRepository implements IScheduleRepository {
           where: {
             status: BookingStatus.CANCELLED,
             bookingDate: {
-              gte: today,
-              lte: endOfToday,
+              gte: toDateColumn(today),
+              lte: toDateColumn(endOfToday),
             },
           },
         }),

@@ -15,7 +15,7 @@ import {
   Optional,
   forwardRef,
 } from '@nestjs/common';
-import { UserRole } from '@prisma/client';
+import { StaffRole } from '@prisma/client';
 import { AuthService } from 'src/modules/auth/auth.service';
 import {
   AuthenticatedSocket,
@@ -66,12 +66,10 @@ export class NotificationsGateway
       return;
     }
 
-    const userRoom = `user_${user.id}`;
-    const roleRoom = `role_${user.role}`;
-    void client.join(userRoom);
-    void client.join(roleRoom);
+    const rooms = this.roomsOf(user);
+    void client.join(rooms);
     this.logger.debug(
-      `Client ${client.id} connected to notifications and joined ${userRoom}, ${roleRoom}`,
+      `Client ${client.id} connected to notifications and joined ${rooms.join(', ')}`,
     );
   }
 
@@ -90,22 +88,17 @@ export class NotificationsGateway
       return { event: 'error', data: 'Unauthorized' };
     }
 
-    const userRoom = `user_${user.id}`;
-    void client.join(userRoom);
-
-    if (user.role) {
-      const roleRoom = `role_${user.role}`;
-      void client.join(roleRoom);
-      this.logger.debug(`User ${user.id} joined role room ${roleRoom}`);
-    }
-
-    this.logger.debug(
-      `User ${user.id} authenticated and joined room ${userRoom}`,
-    );
+    const rooms = this.roomsOf(user);
+    void client.join(rooms);
+    this.logger.debug(`User ${user.id} joined ${rooms.join(', ')}`);
     return {
       event: 'authenticated',
-      data: { userId: user.id, role: user.role },
+      data: { userId: user.id, roles: user.roles },
     };
+  }
+
+  private roomsOf(user: { id: string; roles: StaffRole[] }): string[] {
+    return [`user_${user.id}`, ...user.roles.map((role) => `role_${role}`)];
   }
 
   /**
@@ -120,7 +113,7 @@ export class NotificationsGateway
   /**
    * Broadcast a notification to all users of a specific role
    */
-  broadcastToRole(role: UserRole, notification: any) {
+  broadcastToRole(role: StaffRole, notification: any) {
     const roomName = `role_${role}`;
     this.server.to(roomName).emit('newNotification', notification);
     this.logger.debug(`Broadcasted real-time notification to role ${role}`);

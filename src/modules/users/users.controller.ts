@@ -9,7 +9,7 @@ import {
   Patch,
   Post,
   Query,
-  UseGuards,
+  Res,
 } from '@nestjs/common';
 import {
   ApiBearerAuth,
@@ -18,38 +18,39 @@ import {
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
-import { UserRole } from '@prisma/client';
+import type { Response } from 'express';
+import { withoutHealthFields } from 'src/common/permissions/health-fields';
 import { MessageCodes } from 'src/common/constants/message-codes.const';
-import { Authenticated } from 'src/common/decorators/authenticated.decorator';
 import { CurrentUser } from 'src/common/decorators/current-user.decorator';
 import { Public } from 'src/common/decorators/public.decorator';
 import { ResponseMessage } from 'src/common/decorators/response-message.decorator';
-import { Roles } from 'src/common/decorators/roles.decorator';
-import { JwtAuthGuard } from 'src/core/guards/jwt-auth.guard';
-import { RolesGuard } from 'src/core/guards/roles.guard';
+import {
+  AllowTemporaryPassword,
+  RequirePermission,
+} from 'src/common/permissions/require-permission.decorator';
+import { withRefreshCookie } from 'src/config/refresh-cookie.config';
+import { TokenService } from 'src/modules/auth/services/token.service';
 import { PatientsService } from 'src/modules/users/services/patients.service';
 import { TechniciansService } from 'src/modules/users/services/technicians.service';
 import { ChangePasswordDto } from './dto/change-password.dto';
-import { CreateUserDto } from './dto/create-user.dto';
 import { FilterPatientDto } from './dto/filter-patient.dto';
-import { FilterUserDto } from './dto/filter-user.dto';
 import {
   CreateGuestPatientDto,
   RegisterPatientDto,
 } from './dto/quick-create-patient.dto';
 import { UpdatePatientProfileDto } from './dto/update-patient-profile.dto';
-import { UpdateUserDto } from './dto/update-user.dto';
+import { UpdateProfileDto } from './dto/update-profile.dto';
 import { UsersService } from './users.service';
 
 @ApiTags('users')
 @Controller('users')
-@UseGuards(JwtAuthGuard, RolesGuard)
 @ApiBearerAuth('JWT-auth')
 export class UsersController {
   constructor(
     private readonly usersService: UsersService,
     private readonly techniciansService: TechniciansService,
     private readonly patientsService: PatientsService,
+    private readonly tokenService: TokenService,
   ) {}
 
   // PUBLIC ENDPOINTS
@@ -110,34 +111,14 @@ export class UsersController {
 
   // AUTHENTICATED ENDPOINTS
 
-  @Post()
-  @Roles(UserRole.ADMIN)
-  @ResponseMessage(MessageCodes.USER_CREATED, 'User created successfully')
-  @ApiOperation({
-    summary: 'Create a new user (ADMIN only)',
-    description:
-      'Admin can create users with any role. Created users are auto-verified.',
-  })
-  @ApiResponse({
-    status: 201,
-    description: 'User created successfully',
-  })
-  @ApiResponse({
-    status: 409,
-    description: 'Email or phone already exists',
-  })
-  create(@Body() createUserDto: CreateUserDto) {
-    return this.usersService.create(createUserDto);
-  }
-
   @Post('receptionist/patients/account')
-  @Roles(UserRole.RECEPTIONIST, UserRole.ADMIN)
+  @RequirePermission('patient.edit')
   @ResponseMessage(
     MessageCodes.USER_CREATED,
     'Patient account created successfully',
   )
   @ApiOperation({
-    summary: 'Create a patient with a system account (RECEPTIONIST/ADMIN only)',
+    summary: 'Create a patient with a system account',
     description:
       'Creates a full user account and a linked patient profile. If the patient exists as a guest, upgrades them. If they already have an account, returns existing profile.',
   })
@@ -145,18 +126,21 @@ export class UsersController {
     status: 201,
     description: 'Patient account created successfully',
   })
-  registerPatient(@Body() dto: RegisterPatientDto) {
-    return this.patientsService.registerPatient(dto);
+  registerPatient(
+    @CurrentUser() user: Express.User,
+    @Body() dto: RegisterPatientDto,
+  ) {
+    return this.patientsService.registerPatient(withoutHealthFields(user, dto));
   }
 
   @Post('receptionist/patients/guest')
-  @Roles(UserRole.RECEPTIONIST, UserRole.ADMIN)
+  @RequirePermission('patient.edit')
   @ResponseMessage(
     MessageCodes.USER_CREATED,
     'Guest patient created successfully',
   )
   @ApiOperation({
-    summary: 'Create a guest patient medical record (RECEPTIONIST/ADMIN only)',
+    summary: 'Create a guest patient medical record',
     description:
       'Creates only a patient profile (guest) without a system account. If the patient already exists, returns the existing profile.',
   })
@@ -164,19 +148,23 @@ export class UsersController {
     status: 201,
     description: 'Guest patient record created successfully',
   })
-  createGuestPatient(@Body() dto: CreateGuestPatientDto) {
-    return this.patientsService.createGuestPatient(dto);
+  createGuestPatient(
+    @CurrentUser() user: Express.User,
+    @Body() dto: CreateGuestPatientDto,
+  ) {
+    return this.patientsService.createGuestPatient(
+      withoutHealthFields(user, dto),
+    );
   }
 
   @Get('receptionist/patients')
-  @Roles(UserRole.ADMIN, UserRole.RECEPTIONIST)
+  @RequirePermission('patient.list')
   @ResponseMessage(
     MessageCodes.USER_LIST_RETRIEVED,
     'Patient profiles retrieved successfully',
   )
   @ApiOperation({
-    summary:
-      'Get all patient profiles including guests (ADMIN/RECEPTIONIST only)',
+    summary: 'Get all patient profiles including guests',
     description:
       'Retrieve paginated list of patient profiles (both guests and registered users) with search by name, phone, or code',
   })
@@ -189,13 +177,13 @@ export class UsersController {
   }
 
   @Get('receptionist/patients/stats')
-  @Roles(UserRole.ADMIN, UserRole.RECEPTIONIST)
+  @RequirePermission('patient.list')
   @ResponseMessage(
     MessageCodes.PATIENT_STATS_RETRIEVED,
     'Patient statistics retrieved successfully',
   )
   @ApiOperation({
-    summary: 'Get patient statistics (ADMIN/RECEPTIONIST only)',
+    summary: 'Get patient statistics',
     description:
       'Returns summary counts: total, new today, and active appointments.',
   })
@@ -208,13 +196,13 @@ export class UsersController {
   }
 
   @Patch('receptionist/patients/:id')
-  @Roles(UserRole.ADMIN, UserRole.RECEPTIONIST)
+  @RequirePermission('patient.edit')
   @ResponseMessage(
     MessageCodes.PATIENT_UPDATED,
     'Patient profile updated successfully',
   )
   @ApiOperation({
-    summary: 'Update patient profile (ADMIN/RECEPTIONIST only)',
+    summary: 'Update patient profile',
     description: 'Atomically updates User and PatientProfile record.',
   })
   @ApiResponse({
@@ -222,48 +210,18 @@ export class UsersController {
     description: 'Patient updated successfully',
   })
   updatePatientProfile(
+    @CurrentUser() user: Express.User,
     @Param('id') id: string,
     @Body() dto: UpdatePatientProfileDto,
   ) {
-    return this.patientsService.updatePatientProfile(id, dto);
-  }
-
-  @Get()
-  @Roles(UserRole.ADMIN, UserRole.RECEPTIONIST)
-  @ResponseMessage(
-    MessageCodes.USER_LIST_RETRIEVED,
-    'Users retrieved successfully',
-  )
-  @ApiOperation({
-    summary: 'Get all users with filters (ADMIN/RECEPTIONIST only)',
-    description:
-      'Retrieve paginated list of users with optional filters for role, status, and search',
-  })
-  @ApiQuery({ name: 'role', required: false, enum: UserRole })
-  @ApiQuery({ name: 'isActive', required: false, type: Boolean })
-  @ApiQuery({ name: 'isVerified', required: false, type: Boolean })
-  @ApiQuery({
-    name: 'search',
-    required: false,
-    description: 'Search by name, email, or phone',
-  })
-  @ApiQuery({ name: 'page', required: false, type: Number, example: 1 })
-  @ApiQuery({ name: 'limit', required: false, type: Number, example: 10 })
-  @ApiResponse({
-    status: 200,
-    description: 'Users retrieved successfully',
-  })
-  findAll(@Query() filterDto: FilterUserDto) {
-    return this.usersService.findAll(filterDto);
+    return this.patientsService.updatePatientProfile(
+      id,
+      withoutHealthFields(user, dto),
+    );
   }
 
   @Get('technicians')
-  @Roles(
-    UserRole.ADMIN,
-    UserRole.DOCTOR,
-    UserRole.RECEPTIONIST,
-    UserRole.TECHNICIAN,
-  )
+  @RequirePermission('order.create', 'order.read', 'staff.manage')
   @ResponseMessage(
     MessageCodes.USER_LIST_RETRIEVED,
     'Technicians retrieved successfully',
@@ -284,13 +242,13 @@ export class UsersController {
   }
 
   @Post('technicians/:id/specializations')
-  @Roles(UserRole.ADMIN)
+  @RequirePermission('staff.manage')
   @ResponseMessage(
     MessageCodes.USER_UPDATED,
     'Specialization added successfully',
   )
   @ApiOperation({
-    summary: 'Add specialization category to technician (ADMIN only)',
+    summary: 'Add specialization category to technician',
   })
   addTechnicianSpecialization(
     @Param('id') technicianId: string,
@@ -303,14 +261,14 @@ export class UsersController {
   }
 
   @Delete('technicians/:id/specializations/:categoryId')
-  @Roles(UserRole.ADMIN)
+  @RequirePermission('staff.manage')
   @HttpCode(HttpStatus.OK)
   @ResponseMessage(
     MessageCodes.USER_UPDATED,
     'Specialization removed successfully',
   )
   @ApiOperation({
-    summary: 'Remove specialization category from technician (ADMIN only)',
+    summary: 'Remove specialization category from technician',
   })
   removeTechnicianSpecialization(
     @Param('id') technicianId: string,
@@ -322,26 +280,8 @@ export class UsersController {
     );
   }
 
-  @Get('statistics')
-  @Roles(UserRole.ADMIN)
-  @ResponseMessage(
-    MessageCodes.USER_LIST_RETRIEVED,
-    'User statistics retrieved successfully',
-  )
-  @ApiOperation({
-    summary: 'Get user statistics (ADMIN only)',
-    description: 'Get aggregated statistics about users',
-  })
-  @ApiResponse({
-    status: 200,
-    description: 'Statistics retrieved successfully',
-  })
-  getStatistics() {
-    return this.usersService.getStatistics();
-  }
-
   @Get('me')
-  @Authenticated()
+  @RequirePermission('account.self')
   @ResponseMessage(
     MessageCodes.USER_RETRIEVED,
     'User profile retrieved successfully',
@@ -359,11 +299,12 @@ export class UsersController {
   }
 
   @Patch('me')
-  @Authenticated()
+  @RequirePermission('account.self')
   @ResponseMessage(MessageCodes.USER_UPDATED, 'Profile updated successfully')
   @ApiOperation({
     summary: 'Update current user profile',
-    description: 'Users can update their own profile (excluding role)',
+    description:
+      'Users can update their own profile, not their sign-in or roles',
   })
   @ApiResponse({
     status: 200,
@@ -371,16 +312,14 @@ export class UsersController {
   })
   updateCurrentUser(
     @CurrentUser('id') userId: string,
-    @Body() updateUserDto: UpdateUserDto,
+    @Body() dto: UpdateProfileDto,
   ) {
-    // Prevent users from changing their own role or email
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    const { role, email, ...safeUpdate } = updateUserDto;
-    return this.usersService.update(userId, safeUpdate);
+    return this.usersService.updateProfile(userId, dto);
   }
 
   @Patch('me/password')
-  @Authenticated()
+  @RequirePermission('account.self')
+  @AllowTemporaryPassword()
   @ResponseMessage(MessageCodes.USER_UPDATED, 'Password changed successfully')
   @ApiOperation({
     summary: 'Change password',
@@ -394,71 +333,16 @@ export class UsersController {
     status: 400,
     description: 'Current password is incorrect',
   })
-  changePassword(
-    @CurrentUser('id') userId: string,
-    @Body() changePasswordDto: ChangePasswordDto,
+  async changePassword(
+    @CurrentUser() user: Express.User,
+    @Body() dto: ChangePasswordDto,
+    @Res({ passthrough: true }) res: Response,
   ) {
-    return this.usersService.changePassword(userId, changePasswordDto);
-  }
-
-  @Get(':id')
-  @Roles(UserRole.ADMIN, UserRole.RECEPTIONIST)
-  @ResponseMessage(MessageCodes.USER_RETRIEVED, 'User retrieved successfully')
-  @ApiOperation({
-    summary: 'Get user by ID (ADMIN/RECEPTIONIST only)',
-  })
-  @ApiResponse({
-    status: 200,
-    description: 'User retrieved successfully',
-  })
-  @ApiResponse({
-    status: 404,
-    description: 'User not found',
-  })
-  findOne(@Param('id') id: string) {
-    return this.usersService.findOne(id);
-  }
-
-  @Patch(':id')
-  @Roles(UserRole.ADMIN)
-  @ResponseMessage(MessageCodes.USER_UPDATED, 'User updated successfully')
-  @ApiOperation({
-    summary: 'Update user by ID (ADMIN only)',
-    description: 'Admin can update any user including role and status',
-  })
-  @ApiResponse({
-    status: 200,
-    description: 'User updated successfully',
-  })
-  @ApiResponse({
-    status: 404,
-    description: 'User not found',
-  })
-  @ApiResponse({
-    status: 409,
-    description: 'Email or phone already exists',
-  })
-  update(@Param('id') id: string, @Body() updateUserDto: UpdateUserDto) {
-    return this.usersService.update(id, updateUserDto);
-  }
-
-  @Delete(':id')
-  @Roles(UserRole.ADMIN)
-  @HttpCode(HttpStatus.OK)
-  @ResponseMessage(MessageCodes.USER_DELETED, 'User deleted successfully')
-  @ApiOperation({
-    summary: 'Delete user (ADMIN only)',
-    description: 'Soft delete user by setting isActive to false',
-  })
-  @ApiResponse({
-    status: 200,
-    description: 'User deleted successfully',
-  })
-  @ApiResponse({
-    status: 404,
-    description: 'User not found',
-  })
-  remove(@Param('id') id: string) {
-    return this.usersService.remove(id);
+    await this.usersService.changePassword(user.id, dto);
+    // Every session ended, so this one gets a new start
+    return withRefreshCookie(
+      res,
+      await this.tokenService.generateTokenPair(user),
+    );
   }
 }

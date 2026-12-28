@@ -1,12 +1,43 @@
 import { DayOfWeek } from '@prisma/client';
 import { formatSequenceCode } from './code.util';
 import { sumBy } from './collection.util';
-import { formatLongDate, getClinicTodayUtc } from './date.util';
+import {
+  formatLongDate,
+  getClinicTodayUtc,
+  listClinicDays,
+  startOfClinicDay,
+  startOfClinicMonth,
+  toDateColumn,
+} from './date.util';
 import { generateTemporaryPassword } from './password.util';
 import { buildPagination, getSkip } from './pagination.util';
 import { getDayOfWeek, minutesToTime, timeToMinutes } from './time.util';
 
 describe('shared utils', () => {
+  it('keeps a range on a date-only column on the same day', () => {
+    const now = new Date('2026-12-28T03:00:00Z');
+    const day = new Date('2026-12-28T00:00:00Z');
+    // Midnight in the clinic is 17:00 of the day before in UTC
+    expect(startOfClinicDay(now)).toEqual(new Date('2026-12-27T17:00:00Z'));
+    expect(toDateColumn(startOfClinicDay(now))).toEqual(day);
+    expect(toDateColumn(day)).toEqual(day);
+  });
+
+  it('finds the days and months of the clinic', () => {
+    const newYear = new Date('2026-12-31T18:00:00Z'); // 01:00 on 1 January
+    expect(startOfClinicMonth(newYear)).toEqual(
+      new Date('2026-12-31T17:00:00Z'),
+    );
+    expect(startOfClinicMonth(newYear, -1)).toEqual(
+      new Date('2026-11-30T17:00:00Z'),
+    );
+    expect(listClinicDays(startOfClinicDay(newYear, -2), newYear)).toEqual([
+      '2026-12-30',
+      '2026-12-31',
+      '2027-01-01',
+    ]);
+  });
+
   it('converts between HH:mm and minutes', () => {
     expect(timeToMinutes('08:30')).toBe(510);
     expect(minutesToTime(510)).toBe('08:30');

@@ -1,3 +1,5 @@
+import { fakeAccess } from 'src/modules/access/testing/fake-access';
+import { staffUser } from 'src/common/testing/auth-user';
 import { BadRequestException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { BookingStatus } from '@prisma/client';
@@ -81,7 +83,7 @@ describe('QueueService', () => {
   let bookingRepository: MockBookingRepo;
   let clinicalRepository: MockClinicalRepo;
   let notificationsService: {
-    notifyAdmins: jest.Mock;
+    notifyRole: jest.Mock;
     createInAppNotification: jest.Mock;
   };
   let queueGateway: { broadcastQueueUpdate: jest.Mock };
@@ -110,7 +112,7 @@ describe('QueueService', () => {
     };
 
     notificationsService = {
-      notifyAdmins: jest.fn().mockResolvedValue(undefined),
+      notifyRole: jest.fn().mockResolvedValue(undefined),
       createInAppNotification: jest.fn().mockResolvedValue(undefined),
     };
 
@@ -121,6 +123,7 @@ describe('QueueService', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         QueueService,
+        ...fakeAccess().providers,
         { provide: I_BOOKING_REPOSITORY, useValue: bookingRepository },
         { provide: I_QUEUE_REPOSITORY, useValue: bookingRepository },
         {
@@ -352,7 +355,7 @@ describe('QueueService', () => {
       const expectedNotification = expect.objectContaining({
         metadata: expect.objectContaining({ bookingId: booking.id }) as unknown,
       }) as unknown;
-      expect(notificationsService.notifyAdmins).toHaveBeenCalledWith(
+      expect(notificationsService.notifyRole).toHaveBeenCalledWith(
         expectedNotification,
       );
     });
@@ -368,7 +371,11 @@ describe('QueueService', () => {
       });
 
       // Act
-      const result = await service.getStatistics('doctor-1', '2026-07-01');
+      const result = await service.getStatistics(
+        staffUser('RECEPTIONIST'),
+        'doctor-1',
+        '2026-07-01',
+      );
 
       // Assert
       expect(result).toEqual({
@@ -387,7 +394,7 @@ describe('QueueService', () => {
       });
 
       // Act
-      const result = await service.getStatistics();
+      const result = await service.getStatistics(staffUser('RECEPTIONIST'));
 
       // Assert
       expect(result.averageWaitTimeMinutes).toBe(0);

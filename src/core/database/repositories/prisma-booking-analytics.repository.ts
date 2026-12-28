@@ -2,6 +2,8 @@ import { Injectable } from '@nestjs/common';
 import { Booking, BookingStatus, Prisma } from '@prisma/client';
 import { IBookingAnalyticsRepository } from '../interfaces/booking-analytics.repository.interface';
 import { PrismaService } from '../prisma/prisma.service';
+import { toDateColumn } from 'src/common/utils/date.util';
+import { UnbilledOrdersInclude } from 'src/core/database/types/prisma-payload.types';
 
 @Injectable()
 export class PrismaBookingAnalyticsRepository implements IBookingAnalyticsRepository {
@@ -29,6 +31,7 @@ export class PrismaBookingAnalyticsRepository implements IBookingAnalyticsReposi
           in: [
             BookingStatus.CHECKED_IN,
             BookingStatus.IN_PROGRESS,
+            BookingStatus.AWAITING_RESULTS,
             BookingStatus.COMPLETED,
           ],
         },
@@ -68,7 +71,7 @@ export class PrismaBookingAnalyticsRepository implements IBookingAnalyticsReposi
   async countActiveAppointmentsGroup(startDate: Date): Promise<number> {
     return this.prisma.booking.count({
       where: {
-        bookingDate: { gte: startDate },
+        bookingDate: { gte: toDateColumn(startDate) },
         status: {
           in: [
             BookingStatus.PENDING,
@@ -102,7 +105,7 @@ export class PrismaBookingAnalyticsRepository implements IBookingAnalyticsReposi
         where: {
           patientProfileId,
           status: BookingStatus.CONFIRMED,
-          bookingDate: { gte: today },
+          bookingDate: { gte: toDateColumn(today) },
         },
       }),
       this.prisma.booking.count({
@@ -118,7 +121,7 @@ export class PrismaBookingAnalyticsRepository implements IBookingAnalyticsReposi
       where: {
         patientProfileId,
         status: BookingStatus.CONFIRMED,
-        bookingDate: { gte: today },
+        bookingDate: { gte: toDateColumn(today) },
       },
       include: {
         service: { select: { id: true, name: true } },
@@ -145,6 +148,7 @@ export class PrismaBookingAnalyticsRepository implements IBookingAnalyticsReposi
     today: Date,
     tomorrow: Date,
   ): Promise<{
+    total: number;
     pending: number;
     confirmed: number;
     completed: number;
@@ -154,8 +158,8 @@ export class PrismaBookingAnalyticsRepository implements IBookingAnalyticsReposi
       by: ['status'],
       where: {
         bookingDate: {
-          gte: today,
-          lt: tomorrow,
+          gte: toDateColumn(today),
+          lt: toDateColumn(tomorrow),
         },
       },
       _count: {
@@ -163,7 +167,9 @@ export class PrismaBookingAnalyticsRepository implements IBookingAnalyticsReposi
       },
     });
 
+    // Also the statuses without a card of their own, such as IN_PROGRESS
     const result = {
+      total: stats.reduce((sum, s) => sum + s._count._all, 0),
       pending: 0,
       confirmed: 0,
       completed: 0,
@@ -187,14 +193,14 @@ export class PrismaBookingAnalyticsRepository implements IBookingAnalyticsReposi
     Prisma.BookingGetPayload<{
       include: {
         invoices: true;
-      };
+      } & typeof UnbilledOrdersInclude;
     }>[]
   > {
     return this.prisma.booking.findMany({
       where: {
         bookingDate: {
-          gte: startDate,
-          lt: endDate,
+          gte: toDateColumn(startDate),
+          lt: toDateColumn(endDate),
         },
         status: {
           notIn: [BookingStatus.CANCELLED, BookingStatus.NO_SHOW],
@@ -202,6 +208,7 @@ export class PrismaBookingAnalyticsRepository implements IBookingAnalyticsReposi
       },
       include: {
         invoices: true,
+        ...UnbilledOrdersInclude,
       },
     });
   }
@@ -221,8 +228,8 @@ export class PrismaBookingAnalyticsRepository implements IBookingAnalyticsReposi
           where: {
             doctorId,
             bookingDate: {
-              gte: startOfToday,
-              lt: endOfToday,
+              gte: toDateColumn(startOfToday),
+              lt: toDateColumn(endOfToday),
             },
             status: 'COMPLETED',
           },
@@ -237,8 +244,8 @@ export class PrismaBookingAnalyticsRepository implements IBookingAnalyticsReposi
           where: {
             doctorId,
             bookingDate: {
-              gte: startOfToday,
-              lt: endOfToday,
+              gte: toDateColumn(startOfToday),
+              lt: toDateColumn(endOfToday),
             },
             status: 'CHECKED_IN',
           },
@@ -294,7 +301,10 @@ export class PrismaBookingAnalyticsRepository implements IBookingAnalyticsReposi
     ] = await Promise.all([
       this.prisma.booking.findMany({
         where: {
-          bookingDate: { gte: startOfToday, lt: startOfTomorrow },
+          bookingDate: {
+            gte: toDateColumn(startOfToday),
+            lt: toDateColumn(startOfTomorrow),
+          },
           status: notCancelledOrNoShow,
         },
         distinct: ['patientProfileId'],
@@ -303,8 +313,8 @@ export class PrismaBookingAnalyticsRepository implements IBookingAnalyticsReposi
       this.prisma.booking.findMany({
         where: {
           bookingDate: {
-            gte: startOfSameLastWeek,
-            lt: startOfDayAfterLastWeek,
+            gte: toDateColumn(startOfSameLastWeek),
+            lt: toDateColumn(startOfDayAfterLastWeek),
           },
           status: notCancelledOrNoShow,
         },
@@ -313,13 +323,16 @@ export class PrismaBookingAnalyticsRepository implements IBookingAnalyticsReposi
       }),
       this.prisma.booking.count({
         where: {
-          bookingDate: { gte: startOfMonth },
+          bookingDate: { gte: toDateColumn(startOfMonth) },
           status: { in: activeStatuses },
         },
       }),
       this.prisma.booking.count({
         where: {
-          bookingDate: { gte: startOfLastMonth, lt: startOfMonth },
+          bookingDate: {
+            gte: toDateColumn(startOfLastMonth),
+            lt: toDateColumn(startOfMonth),
+          },
           status: { in: activeStatuses },
         },
       }),
@@ -434,9 +447,12 @@ export class PrismaBookingAnalyticsRepository implements IBookingAnalyticsReposi
 
     if (filter.gte || filter.lte) {
       if (filter.selectFields === 'bookingDate') {
-        where.bookingDate = { gte: filter.gte, lte: filter.lte };
+        where.bookingDate = {
+          gte: filter.gte && toDateColumn(filter.gte),
+          lte: filter.lte && toDateColumn(filter.lte),
+        };
       } else {
-        where.bookingDate = { gte: filter.gte };
+        where.bookingDate = { gte: filter.gte && toDateColumn(filter.gte) };
       }
     }
 
@@ -518,7 +534,7 @@ export class PrismaBookingAnalyticsRepository implements IBookingAnalyticsReposi
     return this.prisma.booking.findMany({
       where: {
         doctorId: filter.doctorId,
-        bookingDate: { gte: filter.gte },
+        bookingDate: { gte: toDateColumn(filter.gte) },
         status: { in: filter.statuses as BookingStatus[] },
       },
       select: { bookingDate: true, startTime: true },
@@ -549,7 +565,7 @@ export class PrismaBookingAnalyticsRepository implements IBookingAnalyticsReposi
     return this.prisma.booking.findMany({
       where: {
         doctorId: filter.doctorId,
-        bookingDate: { gte: filter.gte },
+        bookingDate: { gte: toDateColumn(filter.gte) },
         status: { in: filter.statuses as BookingStatus[] },
       },
       select: {

@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { BookingStatus, UserRole } from '@prisma/client';
+import { BookingStatus, StaffRole } from '@prisma/client';
 import { MessageCodes } from 'src/common/constants/message-codes.const';
 import { ApiException } from 'src/common/exceptions/api.exception';
 import {
@@ -24,7 +24,10 @@ import {
 } from 'src/core/database/interfaces/user.repository.interface';
 import { SlotReservation } from 'src/core/database/types/prisma-payload.types';
 import { CreateBookingDto } from '../dto/create-booking.dto';
-import { CLINIC_TIMEZONE } from 'src/common/utils/date.util';
+import {
+  getClinicTimeString,
+  getClinicTodayUtc,
+} from 'src/common/utils/date.util';
 import { getDayOfWeek } from 'src/common/utils/time.util';
 
 @Injectable()
@@ -56,14 +59,7 @@ export class BookingValidatorService {
     } = dto;
 
     // 1. Check booking date is today or in the future
-    const getVnDate = (date: Date) => {
-      return new Date(
-        date.toLocaleString('en-US', { timeZone: CLINIC_TIMEZONE }),
-      );
-    };
-
-    const today = getVnDate(new Date());
-    today.setHours(0, 0, 0, 0);
+    const today = getClinicTodayUtc();
     const requestedDate = new Date(bookingDate);
 
     if (requestedDate < today) {
@@ -77,12 +73,7 @@ export class BookingValidatorService {
 
     // Check time if requested date is today
     if (startTime && requestedDate.getTime() === today.getTime()) {
-      const vnNow = getVnDate(new Date());
-      const currentHhMm = `${String(vnNow.getHours()).padStart(2, '0')}:${String(
-        vnNow.getMinutes(),
-      ).padStart(2, '0')}`;
-
-      if (startTime < currentHhMm) {
+      if (startTime < getClinicTimeString()) {
         throw new ApiException(
           MessageCodes.BOOKING_INVALID_DATE,
           'Booking time must be in the future for today',
@@ -116,7 +107,7 @@ export class BookingValidatorService {
       );
     }
 
-    if (doctor.role !== UserRole.DOCTOR) {
+    if (!doctor.roles.includes(StaffRole.DOCTOR)) {
       throw new ApiException(
         MessageCodes.USER_NOT_FOUND,
         'User is not a doctor',

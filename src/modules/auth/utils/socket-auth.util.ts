@@ -1,11 +1,11 @@
 import { Logger } from '@nestjs/common';
 import { Server, Socket } from 'socket.io';
 import { AuthService } from '../auth.service';
-import { UserWithProfile as AuthenticatedUser } from 'src/core/database/interfaces/user.repository.interface';
+import type { AuthUser } from 'src/common/types/express';
 
 export interface AuthenticatedSocket extends Socket {
   data: {
-    user?: AuthenticatedUser;
+    user?: AuthUser;
   };
 }
 
@@ -34,7 +34,10 @@ export function attachSocketAuthMiddleware(
         }
 
         const payload = await authService.verifyAccessToken(token);
-        const user = await authService.validateUser(payload.sub);
+        const user = await authService.getAuthUser(payload.sub);
+        if (user.isPasswordTemp) {
+          return next(new Error('Unauthorized: change the password first'));
+        }
 
         const authSocket = socket as AuthenticatedSocket;
         authSocket.data = authSocket.data || {};

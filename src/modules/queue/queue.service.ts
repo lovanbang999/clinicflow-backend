@@ -4,7 +4,13 @@ import {
   Injectable,
   Logger,
 } from '@nestjs/common';
-import { BookingStatus, Prisma, ServiceOrderStatus } from '@prisma/client';
+import {
+  BookingStatus,
+  NotificationType,
+  Prisma,
+  ServiceOrderStatus,
+  StaffRole,
+} from '@prisma/client';
 import { endOfDay, parseISO, startOfDay } from 'date-fns';
 import { MessageCodes } from 'src/common/constants/message-codes.const';
 import { ApiException } from 'src/common/exceptions/api.exception';
@@ -24,6 +30,10 @@ import {
   BookingWithRelations,
   QueueRecordWithRelations,
 } from 'src/core/database/types/prisma-payload.types';
+import { redact } from 'src/common/permissions/data-classes';
+import { permissionsBesidesDoctor } from 'src/common/permissions/permissions';
+import type { AuthUser } from 'src/common/types/express';
+import { PatientAccessService } from 'src/modules/access/patient-access.service';
 import { NotificationsService } from 'src/modules/notifications/notifications.service';
 import { PromoteQueueDto } from './dto/promote-queue.dto';
 import { QueueFilterDto } from './dto/queue-filter.dto';
@@ -102,6 +112,7 @@ export class QueueService {
     private readonly visitServiceOrderRepository: IVisitServiceOrderRepository,
     private readonly notificationsService: NotificationsService,
     private readonly queueGateway: QueueGateway,
+    private readonly patientAccess: PatientAccessService,
   ) {}
 
   /**
@@ -208,14 +219,16 @@ export class QueueService {
 
     if (statusLabels[BookingStatus.CHECKED_IN]) {
       try {
-        await this.notificationsService.notifyAdmins({
+        await this.notificationsService.notifyRole({
+          role: StaffRole.RECEPTIONIST,
+          type: NotificationType.SYSTEM,
           title: 'Cập nhật lịch hẹn',
           content: `Lịch hẹn của ${booking.patientProfile?.fullName ?? 'Bệnh nhân'} đã vào hàng đợi (STT: ${currentPosition}).`,
           metadata: { bookingId: booking.id, status: BookingStatus.CHECKED_IN },
         });
       } catch (err) {
         this.logger.error(
-          `Failed to notify admins for booking check-in ${booking.id}`,
+          `Failed to notify the front desk of booking check-in ${booking.id}`,
           err instanceof Error ? err.stack : String(err),
         );
       }
@@ -242,8 +255,9 @@ export class QueueService {
   /**
    * Get all queued bookings with filters
    */
-  async findAll(filterDto: QueueFilterDto) {
-    const { doctorId, date, timeSlot, page = 1, limit = 10 } = filterDto;
+  async findAll(filterDto: QueueFilterDto, user: AuthUser) {
+    const { date, timeSlot, page = 1, limit = 10 } = filterDto;
+    const doctorId = this.visibleDoctor(user, filterDto.doctorId);
 
     const [queueRecords, total] =
       await this.queueRepository.findQueueRecordsPaginated(
@@ -344,9 +358,32 @@ export class QueueService {
     });
 
     return {
-      queueRecords: sortedRecords,
+      queueRecords: this.patientAccess.redactOthers(user, sortedRecords),
       pagination: buildPagination(total, page, limit),
     };
+  }
+
+  /** A doctor without another role in the waiting room sees only their own queue. */
+  private visibleDoctor(user: AuthUser, asked?: string): string | undefined {
+    return permissionsBesidesDoctor(user).includes('queue.read')
+      ? asked
+      : user.id;
+  }
+
+  /** The place of one visit in the queue, with what this person may see of it. */
+  async findForUser(bookingId: string, user: AuthUser) {
+    const record = await this.findByBookingId(bookingId);
+    const permissions = await this.patientAccess.check(
+      user,
+      record.booking.patientProfileId,
+      ['queue.read'],
+      {
+        action: 'RECORD_VIEW',
+        entityType: 'BookingQueue',
+        entityId: bookingId,
+      },
+    );
+    return redact(record, permissions);
   }
 
   /**
@@ -395,9 +432,9 @@ export class QueueService {
   /**
    * Get queue statistics
    */
-  async getStatistics(doctorId?: string, date?: string) {
+  async getStatistics(user: AuthUser, doctorId?: string, date?: string) {
     const stats = await this.queueRepository.getQueueStatistics(
-      doctorId,
+      this.visibleDoctor(user, doctorId),
       date ? new Date(date) : undefined,
     );
 

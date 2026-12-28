@@ -1,3 +1,5 @@
+import { fakeAccess } from 'src/modules/access/testing/fake-access';
+import { staffUser } from 'src/common/testing/auth-user';
 /* eslint-disable @typescript-eslint/unbound-method */
 import { Test, TestingModule } from '@nestjs/testing';
 import { AdminPatientsController } from './admin-patients.controller';
@@ -8,6 +10,8 @@ import { PatientSearchQueryDto } from './dto/patient-query.dto';
 import { Response } from 'express';
 import { NotFoundException, ConflictException } from '@nestjs/common';
 import { Gender } from '@prisma/client';
+
+const user = staffUser('CLINICAL_LEAD');
 
 describe('AdminPatientsController', () => {
   let controller: AdminPatientsController;
@@ -26,7 +30,10 @@ describe('AdminPatientsController', () => {
 
     const module: TestingModule = await Test.createTestingModule({
       controllers: [AdminPatientsController],
-      providers: [{ provide: AdminPatientsService, useValue: serviceMock }],
+      providers: [
+        { provide: AdminPatientsService, useValue: serviceMock },
+        ...fakeAccess().providers,
+      ],
     }).compile();
 
     controller = module.get<AdminPatientsController>(AdminPatientsController);
@@ -44,7 +51,7 @@ describe('AdminPatientsController', () => {
       const expectedResult = { id: 'patient-123', ...dto };
       serviceMock.create.mockResolvedValue(expectedResult);
 
-      const result = await controller.create(dto);
+      const result = await controller.create(dto, user);
 
       expect(serviceMock.create).toHaveBeenCalledWith(dto);
       expect(result).toBe(expectedResult);
@@ -62,7 +69,9 @@ describe('AdminPatientsController', () => {
         new ConflictException('Email exists'),
       );
 
-      await expect(controller.create(dto)).rejects.toThrow(ConflictException);
+      await expect(controller.create(dto, user)).rejects.toThrow(
+        ConflictException,
+      );
     });
   });
 
@@ -78,7 +87,7 @@ describe('AdminPatientsController', () => {
       const expectedResult = { data: [], total: 0 };
       serviceMock.findAll.mockResolvedValue(expectedResult);
 
-      const result = await controller.findAll(query);
+      const result = await controller.findAll(query, user);
 
       expect(serviceMock.findAll).toHaveBeenCalledWith(query);
       expect(result).toBe(expectedResult);
@@ -96,7 +105,7 @@ describe('AdminPatientsController', () => {
         end: jest.fn(),
       } as unknown as Response;
 
-      await controller.export(query, mockRes);
+      await controller.export(query, mockRes, user);
 
       expect(serviceMock.exportToExcel).toHaveBeenCalledWith(query);
       expect(mockRes.set).toHaveBeenCalledWith({
@@ -127,7 +136,7 @@ describe('AdminPatientsController', () => {
       const patient = { id: patientId, fullName: 'Jane Doe' };
       serviceMock.findOne.mockResolvedValue(patient);
 
-      const result = await controller.findOne(patientId);
+      const result = await controller.findOne(patientId, user);
 
       expect(serviceMock.findOne).toHaveBeenCalledWith(patientId);
       expect(result).toBe(patient);
@@ -137,7 +146,7 @@ describe('AdminPatientsController', () => {
       const patientId = 'invalid-uuid';
       serviceMock.findOne.mockRejectedValue(new NotFoundException());
 
-      await expect(controller.findOne(patientId)).rejects.toThrow(
+      await expect(controller.findOne(patientId, user)).rejects.toThrow(
         NotFoundException,
       );
     });
@@ -150,7 +159,7 @@ describe('AdminPatientsController', () => {
       const updatedPatient = { id: patientId, fullName: 'Jane Smith' };
       serviceMock.update.mockResolvedValue(updatedPatient);
 
-      const result = await controller.update(patientId, dto);
+      const result = await controller.update(patientId, dto, user);
 
       expect(serviceMock.update).toHaveBeenCalledWith(patientId, dto);
       expect(result).toBe(updatedPatient);
@@ -161,7 +170,7 @@ describe('AdminPatientsController', () => {
       const dto: AdminUpdatePatientDto = { fullName: 'Jane Smith' };
       serviceMock.update.mockRejectedValue(new NotFoundException());
 
-      await expect(controller.update(patientId, dto)).rejects.toThrow(
+      await expect(controller.update(patientId, dto, user)).rejects.toThrow(
         NotFoundException,
       );
     });
@@ -173,7 +182,7 @@ describe('AdminPatientsController', () => {
       const healthProfile = { bloodType: 'A+' };
       serviceMock.getHealthProfile.mockResolvedValue(healthProfile);
 
-      const result = await controller.getHealthProfile(patientId);
+      const result = await controller.getHealthProfile(patientId, user);
 
       expect(serviceMock.getHealthProfile).toHaveBeenCalledWith(patientId);
       expect(result).toBe(healthProfile);
@@ -183,9 +192,9 @@ describe('AdminPatientsController', () => {
       const patientId = 'invalid-uuid';
       serviceMock.getHealthProfile.mockRejectedValue(new NotFoundException());
 
-      await expect(controller.getHealthProfile(patientId)).rejects.toThrow(
-        NotFoundException,
-      );
+      await expect(
+        controller.getHealthProfile(patientId, user),
+      ).rejects.toThrow(NotFoundException);
     });
   });
 });

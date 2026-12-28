@@ -1,5 +1,6 @@
 import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import helmet from 'helmet';
 import { AppModule } from './app.module';
 import { getBrandName } from './config/brand.config';
@@ -14,7 +15,9 @@ import { PrismaExceptionFilter } from './core/filters/prisma-exception.filter';
 import { ValidationPipe } from './core/pipes/validation.pipe';
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  // Behind a proxy, the visitor's address comes from the header the proxy sets
+  app.set('trust proxy', Number(process.env.TRUST_PROXY) || false);
 
   app.use(helmet());
   app.enableCors(getHttpCorsOptions());

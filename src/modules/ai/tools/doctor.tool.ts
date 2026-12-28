@@ -18,7 +18,7 @@ export class DoctorTool {
 
     const doctors = await this.userRepository.findMany({
       where: {
-        role: 'DOCTOR',
+        roles: { has: 'DOCTOR' },
         isActive: true,
         ...(doctorName ? matchesSearch(doctorName) : {}),
       },

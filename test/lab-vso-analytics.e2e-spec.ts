@@ -31,8 +31,14 @@ describe('Lab Orders, VSO & Analytics (e2e)', () => {
 
     const login = async (email: string, password: string) => {
       const res = await request(app.getHttpServer())
-        .post('/auth/login')
-        .send({ email, password });
+        .post(
+          email.endsWith('@clinic.com') ? '/auth/staff/login' : '/auth/login',
+        )
+        .send(
+          email.endsWith('@clinic.com')
+            ? { username: email.split('@')[0], password }
+            : { email, password },
+        );
       return (res.body as AuthResponse).data?.accessToken ?? '';
     };
 

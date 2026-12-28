@@ -1,3 +1,4 @@
+import { staffUser } from 'src/common/testing/auth-user';
 import { Test, TestingModule } from '@nestjs/testing';
 import { AdminDoctorsController } from './admin-doctors.controller';
 import { AdminDoctorsService } from './admin-doctors.service';
@@ -6,6 +7,8 @@ import { AdminCreateDoctorDto } from './dto/admin-create-doctor.dto';
 import { AdminUpdateDoctorProfileDto } from './dto/admin-update-doctor-profile.dto';
 import { AdminSuspendUserDto } from '../users/dto/admin-suspend-user.dto';
 import { NotFoundException, ConflictException } from '@nestjs/common';
+
+const user = staffUser('OWNER');
 
 describe('AdminDoctorsController', () => {
   let controller: AdminDoctorsController;
@@ -66,14 +69,16 @@ describe('AdminDoctorsController', () => {
         email: 'doctor@example.com',
         phone: '1234567890',
         fullName: 'Dr. Jane Smith',
-        password: 'SecurePass123!',
+        username: 'jane.smith',
+        licenseNumber: '000001/HNO-GPHN',
+        licenseIssuedAt: '2020-01-15',
       };
       const expectedResult = { id: 'doc-123', ...dto };
       serviceMock.createDoctor.mockResolvedValue(expectedResult);
 
-      const result = await controller.createDoctor(dto);
+      const result = await controller.createDoctor(user, dto);
 
-      expect(serviceMock.createDoctor).toHaveBeenCalledWith(dto);
+      expect(serviceMock.createDoctor).toHaveBeenCalledWith(user, dto);
       expect(result).toBe(expectedResult);
     });
 
@@ -82,13 +87,15 @@ describe('AdminDoctorsController', () => {
         email: 'doctor@example.com',
         phone: '1234567890',
         fullName: 'Dr. Jane Smith',
-        password: 'SecurePass123!',
+        username: 'jane.smith',
+        licenseNumber: '000001/HNO-GPHN',
+        licenseIssuedAt: '2020-01-15',
       };
       serviceMock.createDoctor.mockRejectedValue(
         new ConflictException('Email exists'),
       );
 
-      await expect(controller.createDoctor(dto)).rejects.toThrow(
+      await expect(controller.createDoctor(user, dto)).rejects.toThrow(
         ConflictException,
       );
     });

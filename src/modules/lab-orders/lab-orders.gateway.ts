@@ -9,8 +9,14 @@ import {
   MessageBody,
 } from '@nestjs/websockets';
 import { Server, Socket } from 'socket.io';
-import { Injectable, Logger, Optional } from '@nestjs/common';
-import { UserRole } from '@prisma/client';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import { hasPermission } from 'src/common/permissions/permissions';
+import type { AuthUser } from 'src/common/types/express';
+import {
+  I_BOOKING_REPOSITORY,
+  IBookingRepository,
+} from 'src/core/database/interfaces/booking.repository.interface';
+import { PatientAccessService } from 'src/modules/access/patient-access.service';
 import { AuthService } from 'src/modules/auth/auth.service';
 import {
   AuthenticatedSocket,
@@ -19,12 +25,7 @@ import {
 import { getWebSocketCorsOptions } from 'src/config/cors.config';
 
 const LAB_ROOM = 'lab_technicians';
-const ALLOWED_LAB_STAFF_ROLES = new Set<UserRole>([
-  UserRole.TECHNICIAN,
-  UserRole.DOCTOR,
-  UserRole.ADMIN,
-  UserRole.RECEPTIONIST,
-]);
+const BILLING_ROOM = 'billing';
 
 @WebSocketGateway({
   cors: getWebSocketCorsOptions(),
@@ -39,7 +40,12 @@ export class LabOrdersGateway
 
   private readonly logger = new Logger(LabOrdersGateway.name);
 
-  constructor(@Optional() private readonly authService?: AuthService) {}
+  constructor(
+    @Inject(I_BOOKING_REPOSITORY)
+    private readonly bookingRepository: IBookingRepository,
+    private readonly patientAccess: PatientAccessService,
+    @Optional() private readonly authService?: AuthService,
+  ) {}
 
   afterInit(server: Server) {
     if (!this.authService) {
@@ -57,6 +63,8 @@ export class LabOrdersGateway
   }
 
   handleConnection(client: Socket) {
+    const user = (client as AuthenticatedSocket).data?.user;
+    if (hasPermission(user, 'invoice.read')) void client.join(BILLING_ROOM);
     this.logger.debug(`Lab client connected: ${client.id}`);
   }
 
@@ -68,7 +76,7 @@ export class LabOrdersGateway
   @SubscribeMessage('joinLabRoom')
   handleJoinLabRoom(@ConnectedSocket() client: Socket) {
     const user = (client as AuthenticatedSocket).data?.user;
-    if (!user || !ALLOWED_LAB_STAFF_ROLES.has(user.role)) {
+    if (!hasPermission(user, 'order.read')) {
       this.logger.warn(
         `Unauthorized joinLabRoom attempt by client ${client.id}`,
       );
@@ -82,23 +90,38 @@ export class LabOrdersGateway
 
   /** Doctor joins a booking-specific room to receive lab result notifications */
   @SubscribeMessage('joinBookingLabRoom')
-  handleJoinBookingLabRoom(
+  async handleJoinBookingLabRoom(
     @ConnectedSocket() client: Socket,
     @MessageBody() bookingId: string,
   ) {
     const user = (client as AuthenticatedSocket).data?.user;
-    if (!user || !ALLOWED_LAB_STAFF_ROLES.has(user.role)) {
+    if (typeof bookingId !== 'string' || !bookingId) return;
+    if (!(await this.mayFollow(user, bookingId))) {
       this.logger.warn(
         `Unauthorized joinBookingLabRoom attempt by client ${client.id}`,
       );
       return { event: 'error', data: 'Forbidden' };
     }
 
-    if (!bookingId) return;
     const room = `lab_booking_${bookingId}`;
     void client.join(room);
     this.logger.debug(`Client ${client.id} joined booking lab room ${room}`);
     return { event: 'bookingLabRoomJoined', data: room };
+  }
+
+  private async mayFollow(
+    user: AuthUser | undefined,
+    bookingId: string,
+  ): Promise<boolean> {
+    if (!user) return false;
+    const booking =
+      await this.bookingRepository.findBookingPatientProfileId(bookingId);
+    if (!booking) return false;
+    const permissions = await this.patientAccess.permissionsOn(
+      user,
+      booking.patientProfileId,
+    );
+    return permissions.includes('order.read');
   }
 
   /** Doctor leaves a booking-specific room */
@@ -112,6 +135,11 @@ export class LabOrdersGateway
     void client.leave(room);
     this.logger.debug(`Client ${client.id} left booking lab room ${room}`);
     return { event: 'bookingLabRoomLeft', data: room };
+  }
+
+  /** Tells the cash desk that the invoices of a visit changed. */
+  broadcastBillingRefresh(bookingId: string) {
+    this.server.to(BILLING_ROOM).emit('billing_list_refresh', { bookingId });
   }
 
   /**

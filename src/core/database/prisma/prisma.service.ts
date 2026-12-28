@@ -17,9 +17,14 @@ export class PrismaService
   constructor() {
     super({
       adapter: createPgAdapter(),
-      // Only for searching; it must not appear in API responses
+      // Never in API responses. findForLogin asks for the password explicitly.
       omit: {
-        user: { searchText: true },
+        user: {
+          password: true,
+          failedLoginCount: true,
+          lockedUntil: true,
+          searchText: true,
+        },
         patientProfile: { searchText: true },
         service: { searchText: true },
         medicine: { searchText: true },

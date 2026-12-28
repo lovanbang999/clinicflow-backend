@@ -52,7 +52,11 @@ export interface IScheduleRepository {
     startDate?: Date,
     endDate?: Date,
   ): Promise<DoctorBreakTime[]>;
-  deleteDoctorBreakTime(id: string): Promise<DoctorBreakTime>;
+  /** With `doctorId`, only when the break belongs to that doctor. */
+  deleteDoctorBreakTime(
+    id: string,
+    doctorId?: string,
+  ): Promise<DoctorBreakTime>;
 
   createDoctorOffDayTransaction(
     data: Prisma.DoctorOffDayCreateInput,

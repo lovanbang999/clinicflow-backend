@@ -116,10 +116,12 @@ describe('Booking Clinical Flow Integration (e2e)', () => {
   });
 
   it('should authenticate Receptionist successfully', async () => {
-    const res = await request(app.getHttpServer()).post('/auth/login').send({
-      email: 'letan.huong@clinic.com',
-      password: 'receptionist123',
-    });
+    const res = await request(app.getHttpServer())
+      .post('/auth/staff/login')
+      .send({
+        username: 'letan.huong',
+        password: 'receptionist123',
+      });
 
     const body = res.body as AuthResponse;
     expect([200, 201]).toContain(res.status);
@@ -127,10 +129,12 @@ describe('Booking Clinical Flow Integration (e2e)', () => {
   });
 
   it('should authenticate Doctor successfully', async () => {
-    const res = await request(app.getHttpServer()).post('/auth/login').send({
-      email: 'bs.nguyenvana@clinic.com',
-      password: 'doctor123',
-    });
+    const res = await request(app.getHttpServer())
+      .post('/auth/staff/login')
+      .send({
+        username: 'bs.nguyenvana',
+        password: 'doctor123',
+      });
 
     const body = res.body as AuthResponse;
     expect([200, 201]).toContain(res.status);

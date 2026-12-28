@@ -1,31 +1,18 @@
 import { ApiProperty } from '@nestjs/swagger';
 import {
-  IsEmail,
   IsString,
   IsEnum,
   ValidateIf,
-  IsBoolean,
   IsDateString,
   MaxLength,
-  MinLength,
   Matches,
   IsNumber,
 } from 'class-validator';
-import { UserRole, Gender } from '@prisma/client';
+import { Gender } from '@prisma/client';
 import { TEXT_LIMIT } from 'src/common/constants/text-limit.const';
-import { NormalizeEmail } from 'src/common/decorators/normalize-email.decorator';
 
-export class UpdateUserDto {
-  @NormalizeEmail()
-  @ApiProperty({
-    description: 'User email address',
-    example: 'john.doe@example.com',
-    required: false,
-  })
-  @ValidateIf((o, v) => v !== undefined && v !== null && v !== '')
-  @IsEmail({}, { message: 'Invalid email format' })
-  email?: string;
-
+/** What people may change about themselves. Never the sign-in or the roles. */
+export class UpdateProfileDto {
   @ApiProperty({
     description: 'User full name',
     example: 'John Doe',
@@ -76,46 +63,6 @@ export class UpdateUserDto {
   @IsString()
   @MaxLength(500)
   address?: string;
-
-  @ApiProperty({
-    description: 'User role',
-    enum: UserRole,
-    required: false,
-  })
-  @ValidateIf((o, v) => v !== undefined && v !== null && v !== '')
-  @IsEnum(UserRole)
-  role?: UserRole;
-
-  @ApiProperty({
-    description: 'User active status',
-    example: true,
-    required: false,
-  })
-  @ValidateIf((o, v) => v !== undefined && v !== null && v !== '')
-  @IsBoolean()
-  isActive?: boolean;
-
-  @ApiProperty({
-    description: 'Reason for locking/suspending the user',
-    example: 'Violated policies',
-    required: false,
-  })
-  @ValidateIf((o, v) => v !== undefined && v !== null)
-  @IsString()
-  @MaxLength(TEXT_LIMIT.NOTE)
-  lockReason?: string | null;
-
-  @ApiProperty({
-    description: 'New password',
-    example: 'NewPassword123!',
-    required: false,
-    minLength: 6,
-  })
-  @ValidateIf((o, v) => v !== undefined && v !== null && v !== '')
-  @IsString()
-  @MinLength(6, { message: 'Password must be at least 6 characters' })
-  @MaxLength(TEXT_LIMIT.PASSWORD)
-  password?: string;
 
   @ApiProperty({
     description: 'Blood Type',
