@@ -54,8 +54,11 @@ export class VisitServiceOrdersController {
     'Service order detail fetched successfully',
   )
   @ApiOperation({ summary: 'Get service order detail' })
-  getDetail(@Param('id') id: string) {
-    return this.service.getOrderDetail(id);
+  getDetail(
+    @Param('id') id: string,
+    @Req() req: { user: { id: string; role: string } },
+  ) {
+    return this.service.getOrderDetail(id, req.user);
   }
 
   @Patch(':id/start')
