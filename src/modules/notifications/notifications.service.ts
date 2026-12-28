@@ -17,6 +17,7 @@ import {
   I_USER_REPOSITORY,
 } from 'src/core/database/interfaces/user.repository.interface';
 import { Inject } from '@nestjs/common';
+import { getBrandName } from 'src/config/brand.config';
 import { buildFrontendUrl } from 'src/config/frontend.config';
 import { EmailTemplateRenderer } from './utils/email-template.renderer';
 
@@ -180,8 +181,8 @@ export class NotificationsService {
       const isQueued = data.status === 'QUEUED' || !data.startTime;
 
       const subject = isPending
-        ? 'Lịch hẹn mới đang được xử lý - Smart Clinic'
-        : 'Xác nhận lịch hẹn thành công - Smart Clinic';
+        ? `Lịch hẹn mới đang được xử lý - ${getBrandName()}`
+        : `Xác nhận lịch hẹn thành công - ${getBrandName()}`;
 
       const html = this.templates.render('booking-confirmation', {
         ...data,
@@ -218,7 +219,7 @@ export class NotificationsService {
    */
   async sendQueuePromotion(data: BookingEmailData): Promise<void> {
     try {
-      const subject = 'Lịch hẹn của bạn đã được xác nhận - Smart Clinic';
+      const subject = `Lịch hẹn của bạn đã được xác nhận - ${getBrandName()}`;
       const myBookingsUrl = this.buildUrl('/patient/bookings');
 
       const html = this.templates.render('queue-promotion', {
@@ -251,7 +252,7 @@ export class NotificationsService {
    */
   async sendBookingCancellation(data: BookingEmailData): Promise<void> {
     try {
-      const subject = 'Thông báo hủy lịch hẹn - Smart Clinic';
+      const subject = `Thông báo hủy lịch hẹn - ${getBrandName()}`;
       const rebookUrl = this.buildUrl('/booking');
 
       const html = this.templates.render('booking-cancellation', {
@@ -286,7 +287,7 @@ export class NotificationsService {
    */
   async sendBookingReminder(data: BookingEmailData): Promise<void> {
     try {
-      const subject = 'Nhắc hẹn: Lịch khám của bạn vào ngày mai - Smart Clinic';
+      const subject = `Nhắc hẹn: Lịch khám của bạn vào ngày mai - ${getBrandName()}`;
 
       const html = this.templates.render('booking-reminder', {
         ...data,
@@ -318,8 +319,8 @@ export class NotificationsService {
   async sendPostVisitEmail(data: BookingEmailData): Promise<void> {
     try {
       const subject = data.hasPrescription
-        ? 'Đơn thuốc của bạn đã sẵn sàng - Smart Clinic'
-        : 'Hoàn tất buổi thăm khám - Smart Clinic';
+        ? `Đơn thuốc của bạn đã sẵn sàng - ${getBrandName()}`
+        : `Hoàn tất buổi thăm khám - ${getBrandName()}`;
 
       const html = this.templates.render('post-visit', {
         ...data,
@@ -339,7 +340,7 @@ export class NotificationsService {
             : 'Thăm khám hoàn tất',
           content: data.hasPrescription
             ? `Đơn thuốc cho buổi khám ${data.serviceName} đã sẵn sàng. Vui lòng kiểm tra.`
-            : `Cảm ơn bạn đã tin tưởng Smart Clinic. Buổi thăm khám ${data.serviceName} đã hoàn tất.`,
+            : `Cảm ơn bạn đã tin tưởng ${getBrandName()}. Buổi thăm khám ${data.serviceName} đã hoàn tất.`,
           type: data.hasPrescription
             ? NotificationType.LAB_RESULT_READY
             : NotificationType.SYSTEM,
@@ -365,7 +366,7 @@ export class NotificationsService {
     invoiceUrl: string;
   }): Promise<void> {
     try {
-      const subject = `Hóa đơn thanh toán ${data.invoiceNumber} - Smart Clinic`;
+      const subject = `Hóa đơn thanh toán ${data.invoiceNumber} - ${getBrandName()}`;
 
       const html = this.templates.render('invoice', {
         ...data,

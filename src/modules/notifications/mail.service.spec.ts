@@ -273,7 +273,7 @@ describe('MailService', () => {
 
       expect(sendMailSpy).toHaveBeenCalledWith(
         'user@x.com',
-        expect.stringContaining('Smart Clinic') as string,
+        expect.stringContaining('Seedwell Clinic') as string,
         expect.any(String) as string,
         'John',
         'TempPass123',

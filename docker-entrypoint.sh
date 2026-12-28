@@ -1,7 +1,7 @@
 #!/bin/sh
 set -e
 
-echo "🚀 Starting SmartClinic Backend..."
+echo "🚀 Starting Seedwell Clinic backend..."
 
 # Run Prisma migrations
 echo "📦 Running database migrations..."

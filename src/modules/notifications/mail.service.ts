@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createTransport, Transporter } from 'nodemailer';
 import { Resend } from 'resend';
+import { getBrandName } from 'src/config/brand.config';
 import { buildFrontendUrl } from 'src/config/frontend.config';
 import { EmailTemplateRenderer } from './utils/email-template.renderer';
 
@@ -113,7 +114,7 @@ export class MailService {
     fullName: string,
     code: string,
   ): Promise<void> {
-    const subject = 'Mã xác nhận đăng ký - Smart Clinic';
+    const subject = `Mã xác nhận đăng ký - ${getBrandName()}`;
     const html = this.templates.render('verification', {
       fullName,
       code,
@@ -132,7 +133,7 @@ export class MailService {
     fullName: string,
     code: string,
   ): Promise<void> {
-    const subject = 'Yêu cầu khôi phục mật khẩu - Smart Clinic';
+    const subject = `Yêu cầu khôi phục mật khẩu - ${getBrandName()}`;
     const html = this.templates.render('password-reset', {
       fullName,
       code,
@@ -147,7 +148,7 @@ export class MailService {
    * Send welcome email after verification
    */
   async sendWelcomeEmail(email: string, fullName: string): Promise<void> {
-    const subject = 'Chào mừng bạn đến với Smart Clinic - Smart Clinic';
+    const subject = `Chào mừng bạn đến với ${getBrandName()}`;
     const loginUrl = this.buildUrl('/login');
     const html = this.templates.render('welcome', {
       fullName,
@@ -167,7 +168,7 @@ export class MailService {
     fullName: string,
     tempPassword: string,
   ): Promise<void> {
-    const subject = 'Tài khoản Smart Clinic của bạn đã sẵn sàng - Smart Clinic';
+    const subject = `Tài khoản ${getBrandName()} của bạn đã sẵn sàng`;
     const loginUrl = this.buildUrl('/login');
     const html = this.templates.render('welcome-temp-password', {
       fullName,

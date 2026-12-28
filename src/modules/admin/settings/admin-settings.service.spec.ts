@@ -25,7 +25,7 @@ describe('AdminSettingsService', () => {
   describe('getSettingsByCategory', () => {
     it('should retrieve configs and cast dataTypes correctly', async () => {
       systemRepositoryMock.findConfigByCategory.mockResolvedValue([
-        { key: 'clinic.name', value: 'Smart Clinic', dataType: 'string' },
+        { key: 'clinic.name', value: 'Seedwell Clinic', dataType: 'string' },
         { key: 'clinic.capacity', value: '50', dataType: 'number' },
         { key: 'clinic.allowGuest', value: 'true', dataType: 'boolean' },
         {
@@ -41,7 +41,7 @@ describe('AdminSettingsService', () => {
       expect(systemRepositoryMock.findConfigByCategory).toHaveBeenCalledWith(
         'CLINIC',
       );
-      expect(result.name).toBe('Smart Clinic');
+      expect(result.name).toBe('Seedwell Clinic');
       expect(result.capacity).toBe(50);
       expect(result.allowGuest).toBe(true);
       expect(result.schedule).toEqual({ open: 8, close: 17 });
@@ -54,7 +54,7 @@ describe('AdminSettingsService', () => {
       systemRepositoryMock.upsertConfigValue.mockResolvedValue({});
 
       const data = {
-        name: 'Smart Clinic New',
+        name: 'Seedwell Clinic New',
         capacity: 100,
         allowGuest: false,
         schedule: { open: 9, close: 18 },
@@ -66,7 +66,7 @@ describe('AdminSettingsService', () => {
       expect(systemRepositoryMock.upsertConfigValue).toHaveBeenCalledTimes(4);
       expect(systemRepositoryMock.upsertConfigValue).toHaveBeenCalledWith(
         'clinic.name',
-        'Smart Clinic New',
+        'Seedwell Clinic New',
         'CLINIC',
         'string',
         'admin-1',

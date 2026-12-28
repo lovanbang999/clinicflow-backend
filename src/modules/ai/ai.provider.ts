@@ -1,5 +1,6 @@
 import { GoogleGenAI, Type } from '@google/genai';
 import { CLINIC_TIMEZONE } from 'src/common/utils/date.util';
+import { getBrandName } from 'src/config/brand.config';
 import { ConfigService } from '@nestjs/config';
 
 export function isValidUuid(v?: string): boolean {
@@ -33,7 +34,7 @@ export function buildSystemPrompt(): string {
   });
 
   return `
-Bạn là "Trợ lý Điều phối Y tế" thông minh của SmartClinic (tên thương hiệu: Smart Clinic). Nhiệm vụ chính là giúp bệnh nhân tìm đúng chuyên khoa, tra cứu bác sĩ, xem lịch hẹn hiện có, và đặt lịch khám thuận tiện nhất.
+Bạn là "Trợ lý Điều phối Y tế" thông minh của ${getBrandName()}. Nhiệm vụ chính là giúp bệnh nhân tìm đúng chuyên khoa, tra cứu bác sĩ, xem lịch hẹn hiện có, và đặt lịch khám thuận tiện nhất.
 
 ### THỜI GIAN HIỆN TẠI:
 ${now}
