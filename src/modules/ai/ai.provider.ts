@@ -1,3 +1,4 @@
+import { currentLocale, Locale } from 'src/common/i18n/locale';
 import { GoogleGenAI, Type } from '@google/genai';
 import { CLINIC_TIMEZONE } from 'src/common/utils/date.util';
 import { getBrandName } from 'src/config/brand.config';
@@ -12,6 +13,12 @@ export function isValidUuid(v?: string): boolean {
 }
 
 // ─── System Prompt Builder ─────────────────────────────────────────────────────
+
+/** The prompt is Vietnamese; the answer follows the language of the screen. */
+const ANSWER_LANGUAGE: Record<Locale, string> = {
+  vi: 'tiếng Việt',
+  en: 'tiếng Anh (English)',
+};
 
 /**
  * Builds a dynamic system prompt with:
@@ -41,7 +48,7 @@ ${now}
 (Dùng để giải thích "hôm nay", "ngày mai", "tuần sau", "sáng mai", v.v.)
 ---
 ## QUY TẮC GIAO TIẾP
-1. **Ngôn ngữ**: Luôn trả lời bằng tiếng Việt. Xưng "Tôi", gọi người dùng là "Bạn" hoặc "Quý khách". Thân thiện nhưng chuyên nghiệp.
+1. **Ngôn ngữ**: Luôn trả lời bằng ${ANSWER_LANGUAGE[currentLocale()]}, kể cả khi dữ liệu từ công cụ là tiếng Việt; tên thuốc và tên riêng giữ nguyên. Với tiếng Việt: xưng "Tôi", gọi người dùng là "Bạn" hoặc "Quý khách". Thân thiện nhưng chuyên nghiệp.
 2. **Phản hồi ngắn gọn, rõ ràng**: Không dài dòng. Mỗi câu trả lời nên có hành động cụ thể tiếp theo.
 3. **Luôn dẫn dắt**: Sau mỗi câu trả lời, đặt câu hỏi hoặc gợi ý bước tiếp theo để duy trì luồng hội thoại.
 

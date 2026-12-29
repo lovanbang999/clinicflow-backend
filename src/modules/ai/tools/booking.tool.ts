@@ -1,8 +1,18 @@
+import { MessageCodes } from 'src/common/constants/message-codes.const';
 import { Injectable, Logger } from '@nestjs/common';
 import { Booking, BookingPriority, BookingSource } from '@prisma/client';
 import { CreateBookingDto } from 'src/modules/bookings/dto/create-booking.dto';
 import { BookingCreationService } from 'src/modules/bookings/services/booking-creation.service';
 import { isValidUuid } from '../ai.provider';
+
+/** Errors after which another time has to be offered. */
+const SLOT_GONE = new Set<string>([
+  MessageCodes.BOOKING_SLOT_TAKEN,
+  MessageCodes.QUEUE_FULL,
+  MessageCodes.QUEUE_SLOT_FULL,
+  'SCHEDULE.SLOT_LOCKED',
+  'SCHEDULE.PAST_TIME_SLOT',
+]);
 
 @Injectable()
 export class BookingTool {
@@ -112,19 +122,8 @@ export class BookingTool {
       const errorCode =
         err?.response?.messageCode || err?.response?.errorCode || '';
 
-      const isDuplicate =
-        errorCode.includes('DUPLICATE') ||
-        (typeof detail === 'string' &&
-          detail.toLowerCase().includes('already has an active booking'));
-
-      const isConflict =
-        !isDuplicate &&
-        typeof detail === 'string' &&
-        (detail.toLowerCase().includes('conflict') ||
-          detail.toLowerCase().includes('không còn trống') ||
-          detail.toLowerCase().includes('full') ||
-          detail.toLowerCase().includes('slot') ||
-          detail.toLowerCase().includes('booked'));
+      const isDuplicate = errorCode === MessageCodes.BOOKING_DUPLICATE;
+      const isConflict = SLOT_GONE.has(errorCode);
 
       if (isDuplicate) {
         return {

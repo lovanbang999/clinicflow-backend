@@ -150,7 +150,7 @@ export class PrismaBookingRepository implements IBookingRepository {
 
       if (confirmedBookings >= input.maxSlotsPerHour) {
         throw new ApiException(
-          MessageCodes.BOOKING_INVALID_TIME,
+          MessageCodes.BOOKING_SLOT_TAKEN,
           'Time slot is no longer available (Race condition prevented)',
           409,
         );
@@ -227,7 +227,7 @@ export class PrismaBookingRepository implements IBookingRepository {
 
         if (confirmedBookings >= input.maxSlotsPerHour) {
           throw new ApiException(
-            MessageCodes.BOOKING_INVALID_TIME,
+            MessageCodes.BOOKING_SLOT_TAKEN,
             'Time slot is no longer available (Race condition prevented)',
             409,
           );
@@ -304,7 +304,7 @@ export class PrismaBookingRepository implements IBookingRepository {
 
         if (confirmedBookings >= input.maxSlotsPerHour) {
           throw new ApiException(
-            MessageCodes.BOOKING_INVALID_TIME,
+            MessageCodes.BOOKING_SLOT_TAKEN,
             'Time slot is no longer available (Race condition prevented)',
             409,
           );
@@ -1139,10 +1139,11 @@ export class PrismaBookingRepository implements IBookingRepository {
     );
     if (count >= input.maxWalkIns) {
       throw new ApiException(
-        MessageCodes.QUEUE_SLOT_FULL,
+        MessageCodes.QUEUE_FULL,
         `Walk-in queue is full for this doctor today (max ${input.maxWalkIns})`,
         409,
         'Booking creation failed',
+        { max: input.maxWalkIns },
       );
     }
   }

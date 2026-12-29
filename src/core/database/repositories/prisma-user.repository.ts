@@ -1,3 +1,4 @@
+import { Locale, toLocale } from 'src/common/i18n/locale';
 import { Injectable } from '@nestjs/common';
 import { AccountType, Prisma, StaffRole, User } from '@prisma/client';
 import {
@@ -237,7 +238,9 @@ export class PrismaUserRepository implements IUserRepository {
     return this.prisma.user.create({
       data: {
         ...userData,
-        patientProfile: { create: profileData },
+        patientProfile: {
+          create: { locale: userData.locale, ...profileData },
+        },
       },
       include: {
         patientProfile: true,
@@ -452,6 +455,39 @@ export class PrismaUserRepository implements IUserRepository {
       },
     });
     return users.map((u) => u.id);
+  }
+
+  async findLocale({
+    id,
+    email,
+  }: {
+    id?: string;
+    email?: string;
+  }): Promise<Locale> {
+    const account =
+      id || email
+        ? await this.prisma.user.findFirst({
+            where: id ? { id } : { email },
+            select: { locale: true },
+          })
+        : null;
+    if (account || !email) return toLocale(account?.locale);
+    const guest = await this.prisma.patientProfile.findFirst({
+      where: { email },
+      orderBy: { updatedAt: 'desc' },
+      select: { locale: true },
+    });
+    return toLocale(guest?.locale);
+  }
+
+  async setLocale(id: string, locale: Locale): Promise<void> {
+    await this.prisma.$transaction([
+      this.prisma.user.update({ where: { id }, data: { locale } }),
+      this.prisma.patientProfile.updateMany({
+        where: { userId: id },
+        data: { locale },
+      }),
+    ]);
   }
 
   async findMany<T extends Prisma.UserFindManyArgs>(

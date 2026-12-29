@@ -131,6 +131,8 @@ R....... . GET    /bookings/dashboard/receptionist-stats
 ........ + GET    /bookings/my-bookings
 R....... . POST   /bookings/receptionist
 R....... . POST   /bookings/receptionist/direct-service
+.......O . PUT    /catalogue/translations/:type/:id/:locale
+.......O . GET    /catalogue/translations/missing
 public     GET    /categories
 .......O . POST   /categories
 .......O . DELETE /categories/:id
@@ -207,6 +209,7 @@ RCNDTPLO + POST   /upload/avatar
 ...DT... . POST   /upload/lab-result
 RCNDTPLO + GET    /users/me
 RCNDTPLO + PATCH  /users/me
+RCNDTPLO + PATCH  /users/me/locale
 RCNDTPLO + PATCH  /users/me/password
 public     GET    /users/public/doctors
 public     GET    /users/public/doctors/:id

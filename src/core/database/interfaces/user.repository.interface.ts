@@ -1,3 +1,4 @@
+import type { Locale } from 'src/common/i18n/locale';
 import { AccountType, Prisma, StaffRole, User } from '@prisma/client';
 import { UserFilterInput } from '../types/user.repository.types';
 
@@ -204,6 +205,10 @@ export interface IUserRepository {
     newHashedPassword: string,
   ): Promise<void>;
   findActiveUserIdsByRole(role: StaffRole): Promise<string[]>;
+  /** The language somebody reads: an account, or a patient known only by email. */
+  findLocale(person: { id?: string; email?: string }): Promise<Locale>;
+  /** Saves it on the account and on the patient profile. */
+  setLocale(id: string, locale: Locale): Promise<void>;
   findMany<T extends Prisma.UserFindManyArgs>(
     args: Prisma.SelectSubset<T, Prisma.UserFindManyArgs>,
   ): Promise<Prisma.UserGetPayload<T>[]>;

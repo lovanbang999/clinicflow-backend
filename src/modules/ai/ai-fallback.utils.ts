@@ -1,3 +1,5 @@
+import { currentLocale } from 'src/common/i18n/locale';
+import { translate } from 'src/common/i18n/translate';
 import { Subscriber } from 'rxjs';
 import { CHATBOT_TOOLS, GEMINI_SYSTEM_PROMPT } from './ai.provider';
 
@@ -191,9 +193,7 @@ export async function runFallbackConversation(options: {
     if (!toolCalls?.length || !executeTool) {
       subscriber.next({
         data: {
-          text:
-            text ||
-            'Xin lỗi, hiện tại tôi không thể xử lý yêu cầu, vui lòng liên hệ lễ tân.',
+          text: text || translate(currentLocale(), 'assistant.cannotAnswer'),
         },
       });
       subscriber.complete();
@@ -212,7 +212,7 @@ export async function runFallbackConversation(options: {
 
   subscriber.next({
     data: {
-      text: 'Xin lỗi, tôi không thể xử lý yêu cầu này. Vui lòng liên hệ lễ tân hoặc thử lại.',
+      text: translate(currentLocale(), 'assistant.cannotAnswer'),
     },
   });
   subscriber.complete();

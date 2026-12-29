@@ -1,3 +1,4 @@
+import { coded } from 'src/common/exceptions/coded';
 import { BadRequestException, Inject, Injectable } from '@nestjs/common';
 import { MessageCodes } from 'src/common/constants/message-codes.const';
 import { ApiException } from 'src/common/exceptions/api.exception';
@@ -219,7 +220,10 @@ export class AdminServicesService {
       await this.bookingRepository.countActiveBookingsForService(id);
     if (activeBookings > 0) {
       throw new BadRequestException(
-        'Cannot delete service with active bookings',
+        coded(
+          'SERVICE.DELETE.HAS_ACTIVE_BOOKINGS',
+          'Cannot delete service with active bookings',
+        ),
       );
     }
 
@@ -246,7 +250,9 @@ export class AdminServicesService {
     }
 
     if (service.isActive) {
-      throw new BadRequestException('Service is already active');
+      throw new BadRequestException(
+        coded('SERVICE.ALREADY_ACTIVE', 'Service is already active'),
+      );
     }
 
     const restored = await this.catalogRepository.updateService(id, {

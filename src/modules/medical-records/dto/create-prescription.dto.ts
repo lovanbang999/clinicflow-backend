@@ -1,6 +1,7 @@
 import { Type } from 'class-transformer';
 import {
   IsArray,
+  IsIn,
   IsInt,
   IsNumber,
   IsOptional,
@@ -11,6 +12,11 @@ import {
   MaxLength,
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import {
+  FREQUENCY_CODES,
+  ROUTE_CODES,
+  TIMING_CODES,
+} from 'src/common/constants/prescription-codes.const';
 import { TEXT_LIMIT } from 'src/common/constants/text-limit.const';
 
 export class PrescriptionItemDto {
@@ -47,6 +53,21 @@ export class PrescriptionItemDto {
   @IsString()
   @MaxLength(TEXT_LIMIT.SHORT)
   frequency: string;
+
+  @ApiPropertyOptional({ enum: ROUTE_CODES })
+  @IsOptional()
+  @IsIn(ROUTE_CODES)
+  routeCode?: string;
+
+  @ApiPropertyOptional({ enum: FREQUENCY_CODES })
+  @IsOptional()
+  @IsIn(FREQUENCY_CODES)
+  frequencyCode?: string;
+
+  @ApiPropertyOptional({ enum: TIMING_CODES })
+  @IsOptional()
+  @IsIn(TIMING_CODES)
+  timingCode?: string;
 
   @ApiPropertyOptional({ example: 7 })
   @IsOptional()

@@ -96,12 +96,9 @@ describe('BookingTool', () => {
   });
 
   describe('error handling from bookingsService', () => {
-    it('should return isDuplicate=true when error code contains DUPLICATE', async () => {
+    it('says so when the patient already has a booking', async () => {
       (mockBookingCreationService.create as jest.Mock).mockRejectedValue({
-        response: {
-          messageCode: 'BOOKING_DUPLICATE',
-          message: 'Already exists',
-        },
+        response: { messageCode: 'BOOKING.CREATE.DUPLICATE' },
       });
 
       const result = await tool.execute(validArgs);
@@ -109,25 +106,25 @@ describe('BookingTool', () => {
       expect(result).toMatchObject({ status: 'error', isDuplicate: true });
     });
 
-    it('should return isDuplicate=true when error message contains "already has an active booking"', async () => {
-      (mockBookingCreationService.create as jest.Mock).mockRejectedValue({
-        message: 'Patient already has an active booking with this doctor',
-      });
+    it.each([
+      'BOOKING.CREATE.SLOT_TAKEN',
+      'QUEUE.FULL',
+      'SCHEDULE.SLOT_LOCKED',
+    ])(
+      'offers another time after %s, whatever the text says',
+      async (messageCode) => {
+        (mockBookingCreationService.create as jest.Mock).mockRejectedValue({
+          response: { messageCode, message: 'any text' },
+        });
 
-      const result = await tool.execute(validArgs);
+        const result = await tool.execute(validArgs);
 
-      expect(result).toMatchObject({ status: 'error', isDuplicate: true });
-    });
-
-    it('should return slotUnavailable=true when error message contains "conflict"', async () => {
-      (mockBookingCreationService.create as jest.Mock).mockRejectedValue({
-        message: 'Slot conflict with another booking',
-      });
-
-      const result = await tool.execute(validArgs);
-
-      expect(result).toMatchObject({ status: 'error', slotUnavailable: true });
-    });
+        expect(result).toMatchObject({
+          status: 'error',
+          slotUnavailable: true,
+        });
+      },
+    );
 
     it('should return a generic error for unknown failures', async () => {
       (mockBookingCreationService.create as jest.Mock).mockRejectedValue(

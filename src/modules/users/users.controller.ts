@@ -39,6 +39,7 @@ import {
   RegisterPatientDto,
 } from './dto/quick-create-patient.dto';
 import { UpdatePatientProfileDto } from './dto/update-patient-profile.dto';
+import { UpdateLocaleDto } from './dto/update-locale.dto';
 import { UpdateProfileDto } from './dto/update-profile.dto';
 import { UsersService } from './users.service';
 
@@ -315,6 +316,20 @@ export class UsersController {
     @Body() dto: UpdateProfileDto,
   ) {
     return this.usersService.updateProfile(userId, dto);
+  }
+
+  @Patch('me/locale')
+  @RequirePermission('account.self')
+  @AllowTemporaryPassword()
+  @ResponseMessage(MessageCodes.USER_UPDATED, 'Language saved')
+  @ApiOperation({
+    summary: 'Choose the language of my emails and notifications',
+  })
+  updateLocale(
+    @CurrentUser('id') userId: string,
+    @Body() dto: UpdateLocaleDto,
+  ) {
+    return this.usersService.updateLocale(userId, dto.locale);
   }
 
   @Patch('me/password')

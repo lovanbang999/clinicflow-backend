@@ -1047,10 +1047,8 @@ describe('SchedulesService', () => {
         notificationsServiceMock.createInAppNotification,
       ).toHaveBeenCalledWith({
         userId: 'doc-1',
-        title: 'Yêu cầu nghỉ phép bị từ chối',
-        content: expect.stringContaining(
-          'Yêu cầu nghỉ phép ngày 01/12/2028',
-        ) as unknown as string,
+        code: 'OFF_DAY_REJECTED',
+        params: { date: expect.stringContaining('2028-12-01') as string },
         type: 'SYSTEM',
       });
       expect(result.status).toBe(OffDayStatus.REJECTED);

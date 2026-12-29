@@ -89,13 +89,13 @@ describe('BookingNotificationService', () => {
       expect(mockNotifications.sendBookingConfirmation).not.toHaveBeenCalled();
     });
 
-    it('should use fallback service name if service is null', async () => {
+    it('leaves the name out when there is no service yet', async () => {
       const booking = makeBooking({ service: null });
 
       await service.sendBookingNotification(booking as never);
 
       expect(mockNotifications.sendBookingConfirmation).toHaveBeenCalledWith(
-        expect.objectContaining({ serviceName: 'Tư vấn (Chưa xác định)' }),
+        expect.objectContaining({ serviceName: undefined }),
       );
     });
 
@@ -158,7 +158,7 @@ describe('BookingNotificationService', () => {
       expect(mockNotifications.notifyRole).toHaveBeenCalledWith(
         expect.objectContaining({
           role: 'RECEPTIONIST',
-          title: 'Lịch hẹn mới',
+          code: 'BOOKING_CREATED_DESK',
           metadata: { bookingId: 'booking-1', status: BookingStatus.CONFIRMED },
         }),
       );
@@ -170,7 +170,10 @@ describe('BookingNotificationService', () => {
       await service.notifyFrontDeskOfBooking(booking as never, 'UPDATED');
 
       expect(mockNotifications.notifyRole).toHaveBeenCalledWith(
-        expect.objectContaining({ title: 'Cập nhật lịch hẹn' }),
+        expect.objectContaining({
+          code: 'BOOKING_STATUS_DESK',
+          params: expect.objectContaining({ status: 'IN_PROGRESS' }) as object,
+        }),
       );
     });
 
@@ -185,8 +188,10 @@ describe('BookingNotificationService', () => {
 
       expect(mockNotifications.notifyRole).toHaveBeenCalledWith(
         expect.objectContaining({
-          title: 'Lịch hẹn đã hủy',
-          content: expect.stringContaining('Patient no-show') as string,
+          code: 'BOOKING_CANCELLED_DESK',
+          params: expect.objectContaining({
+            reason: 'Patient no-show',
+          }) as object,
         }),
       );
     });
@@ -201,8 +206,8 @@ describe('BookingNotificationService', () => {
       expect(mockNotifications.notifyRole).toHaveBeenCalledWith(
         expect.objectContaining({
           role: 'CASHIER',
-          title: 'Chờ thanh toán & Khám chuyên khoa',
-          content: expect.stringContaining('X-Ray') as string,
+          code: 'PAYMENT_DUE',
+          params: expect.objectContaining({ serviceName: 'X-Ray' }) as object,
           metadata: expect.objectContaining({
             bookingId: 'booking-1',
             type: 'PAYMENT_REQUIRED',

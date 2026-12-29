@@ -1,3 +1,4 @@
+import { coded } from 'src/common/exceptions/coded';
 import { Injectable, BadRequestException, Inject } from '@nestjs/common';
 import { UploadService } from 'src/modules/upload/upload.service';
 import {
@@ -50,7 +51,9 @@ export class ServicesService {
 
     const category = await this.catalogRepository.findCategoryById(categoryId);
     if (!category) {
-      throw new BadRequestException('Invalid category ID');
+      throw new BadRequestException(
+        coded('CATEGORY.NOT_FOUND', 'Invalid category ID'),
+      );
     }
 
     // Check for duplicate service name
@@ -69,18 +72,28 @@ export class ServicesService {
     // Validate business rules
     if (durationMinutes <= 0 || durationMinutes > 120) {
       throw new BadRequestException(
-        'Duration must be between 1 and 120 minutes',
+        coded(
+          'SERVICE.DURATION_RANGE',
+          'Duration must be between 1 and 120 minutes',
+          { min: 1, max: 120 },
+        ),
       );
     }
 
     if (maxSlotsPerHour <= 0 || maxSlotsPerHour > 10) {
       throw new BadRequestException(
-        'Max slots per hour must be between 1 and 10',
+        coded(
+          'SERVICE.SLOTS_RANGE',
+          'Max slots per hour must be between 1 and 10',
+          { min: 1, max: 10 },
+        ),
       );
     }
 
     if (price < 0) {
-      throw new BadRequestException('Price must be non-negative');
+      throw new BadRequestException(
+        coded('SERVICE.PRICE_NEGATIVE', 'Price must be non-negative'),
+      );
     }
 
     // Create service
@@ -180,7 +193,10 @@ export class ServicesService {
 
     if (categoryId) {
       const cat = await this.catalogRepository.findCategoryById(categoryId);
-      if (!cat) throw new BadRequestException('Invalid category ID');
+      if (!cat)
+        throw new BadRequestException(
+          coded('CATEGORY.NOT_FOUND', 'Invalid category ID'),
+        );
     }
 
     // If updating name, check for duplicates
@@ -213,7 +229,11 @@ export class ServicesService {
     if (durationMinutes !== undefined) {
       if (durationMinutes <= 0 || durationMinutes > 120) {
         throw new BadRequestException(
-          'Duration must be between 1 and 120 minutes',
+          coded(
+            'SERVICE.DURATION_RANGE',
+            'Duration must be between 1 and 120 minutes',
+            { min: 1, max: 120 },
+          ),
         );
       }
     }
@@ -221,13 +241,19 @@ export class ServicesService {
     if (maxSlotsPerHour !== undefined) {
       if (maxSlotsPerHour <= 0 || maxSlotsPerHour > 10) {
         throw new BadRequestException(
-          'Max slots per hour must be between 1 and 10',
+          coded(
+            'SERVICE.SLOTS_RANGE',
+            'Max slots per hour must be between 1 and 10',
+            { min: 1, max: 10 },
+          ),
         );
       }
     }
 
     if (price !== undefined && price < 0) {
-      throw new BadRequestException('Price must be non-negative');
+      throw new BadRequestException(
+        coded('SERVICE.PRICE_NEGATIVE', 'Price must be non-negative'),
+      );
     }
 
     // Update service
@@ -305,7 +331,9 @@ export class ServicesService {
     }
 
     if (service.isActive) {
-      throw new BadRequestException('Service is already active');
+      throw new BadRequestException(
+        coded('SERVICE.ALREADY_ACTIVE', 'Service is already active'),
+      );
     }
 
     const restoredService = await this.catalogRepository.updateService(id, {

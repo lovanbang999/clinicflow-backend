@@ -2,6 +2,8 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createTransport, Transporter } from 'nodemailer';
 import { Resend } from 'resend';
+import { DEFAULT_LOCALE, Locale } from 'src/common/i18n/locale';
+import { translate } from 'src/common/i18n/translate';
 import { getBrandName } from 'src/config/brand.config';
 import { buildFrontendUrl } from 'src/config/frontend.config';
 import { EmailTemplateRenderer } from './utils/email-template.renderer';
@@ -106,80 +108,90 @@ export class MailService {
     });
   }
 
-  /**
-   * Send verification email with OTP code
-   */
+  /** Sends the code that confirms a new account. */
   async sendVerificationEmail(
     email: string,
     fullName: string,
     code: string,
+    locale: Locale = DEFAULT_LOCALE,
   ): Promise<void> {
-    const subject = `Mã xác nhận đăng ký - ${getBrandName()}`;
-    const html = this.templates.render('verification', {
-      fullName,
+    await this.sendTemplate('verification', 'verification', locale, {
+      to: email,
+      name: fullName,
       code,
-      subject,
-      subheader: 'Xác thực tài khoản',
     });
-
-    await this.sendMail(email, subject, html, fullName, code);
   }
 
-  /**
-   * Send password reset email with OTP code
-   */
+  /** Sends the code that allows a new password. */
   async sendPasswordResetEmail(
     email: string,
     fullName: string,
     code: string,
+    locale: Locale = DEFAULT_LOCALE,
   ): Promise<void> {
-    const subject = `Yêu cầu khôi phục mật khẩu - ${getBrandName()}`;
-    const html = this.templates.render('password-reset', {
-      fullName,
+    await this.sendTemplate('password-reset', 'passwordReset', locale, {
+      to: email,
+      name: fullName,
       code,
-      subject,
-      subheader: 'Khôi phục mật khẩu',
     });
-
-    await this.sendMail(email, subject, html, fullName, code);
   }
 
-  /**
-   * Send welcome email after verification
-   */
-  async sendWelcomeEmail(email: string, fullName: string): Promise<void> {
-    const subject = `Chào mừng bạn đến với ${getBrandName()}`;
-    const loginUrl = this.buildUrl('/login');
-    const html = this.templates.render('welcome', {
-      fullName,
-      loginUrl,
-      subject,
-      subheader: 'Bắt đầu hành trình sức khỏe',
+  /** Welcomes somebody who confirmed their account. */
+  async sendWelcomeEmail(
+    email: string,
+    fullName: string,
+    locale: Locale = DEFAULT_LOCALE,
+  ): Promise<void> {
+    await this.sendTemplate('welcome', 'welcome', locale, {
+      to: email,
+      name: fullName,
+      loginUrl: this.buildUrl(`/${locale}/login`),
     });
-
-    await this.sendMail(email, subject, html, fullName);
   }
 
-  /**
-   * Send welcome email with temporary password
-   */
+  /** Tells a patient the password of the account the clinic made for them. */
   async sendTemporaryPasswordEmail(
     email: string,
     fullName: string,
     tempPassword: string,
+    locale: Locale = DEFAULT_LOCALE,
   ): Promise<void> {
-    const subject = `Tài khoản ${getBrandName()} của bạn đã sẵn sàng`;
-    const loginUrl = this.buildUrl('/login');
-    const html = this.templates.render('welcome-temp-password', {
-      fullName,
+    await this.sendTemplate('welcome-temp-password', 'tempPassword', locale, {
+      to: email,
+      name: fullName,
       email,
       tempPassword,
-      loginUrl,
-      subject,
-      subheader: 'Tài khoản và mật khẩu tạm thời',
+      loginUrl: this.buildUrl(`/${locale}/login`),
     });
+  }
 
-    await this.sendMail(email, subject, html, fullName, tempPassword);
+  private async sendTemplate(
+    template: string,
+    texts: 'verification' | 'passwordReset' | 'welcome' | 'tempPassword',
+    locale: Locale,
+    data: {
+      to: string;
+      name: string;
+      code?: string;
+      email?: string;
+      tempPassword?: string;
+      loginUrl?: string;
+    },
+  ): Promise<void> {
+    const subject = translate(locale, `emails.${texts}.subject`, {
+      brandName: getBrandName(),
+    });
+    const html = this.templates.render(
+      template,
+      {
+        ...data,
+        subject,
+        subheader: translate(locale, `emails.${texts}.heading`),
+      },
+      locale,
+    );
+    const { to, name, code, tempPassword } = data;
+    await this.sendMail(to, subject, html, name, code ?? tempPassword);
   }
 
   /**
@@ -277,7 +289,7 @@ export class MailService {
 
     this.logger.log(`
       ═══════════════════════════════════════
-      📧 EMAIL (${mode})
+      EMAIL (${mode})
       ═══════════════════════════════════════
       To: ${to}
       Subject: ${subject}

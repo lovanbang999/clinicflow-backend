@@ -4,6 +4,7 @@ import { ConfigService } from '@nestjs/config';
 import { NotificationsGateway } from './notifications.gateway';
 import {
   NotificationType,
+  InvoiceType,
   NotificationChannel,
   Prisma,
   StaffRole,
@@ -19,6 +20,20 @@ import {
 import { Inject } from '@nestjs/common';
 import { getBrandName } from 'src/config/brand.config';
 import { buildFrontendUrl } from 'src/config/frontend.config';
+import { currentLocale, Locale } from 'src/common/i18n/locale';
+import { NotificationCode } from 'src/common/i18n/messages';
+import {
+  formatDate,
+  formatDateWithWeekday,
+  formatMoney,
+  isNotificationCode,
+  MessageKey,
+  MessageParams,
+  renderNotification,
+  term,
+  translate,
+} from 'src/common/i18n/translate';
+import { CatalogueTranslationsService } from 'src/modules/catalogue/catalogue-translations.service';
 import { EmailTemplateRenderer } from './utils/email-template.renderer';
 
 export interface BookingEmailData {
@@ -26,20 +41,36 @@ export interface BookingEmailData {
   patientId?: string; // Added to link in-app notification
   patientName: string;
   patientEmail: string;
-  doctorName: string;
-  serviceName: string;
-  bookingDate: string;
+  doctorName?: string;
+  /** Vietnamese name; sent in the language of the patient when it has one. */
+  serviceName?: string;
+  serviceId?: string | null;
+  bookingDate: Date | string;
   startTime?: string | null;
   endTime?: string | null;
   duration: number;
   status: string;
-  price?: number;
-  patientNotes?: string;
   queuePosition?: number;
   estimatedWaitTime?: number;
   diagnosisName?: string;
   hasPrescription?: boolean;
 }
+
+/** What happened, instead of a finished sentence. See common/i18n/messages. */
+interface NotificationContent {
+  code: NotificationCode;
+  params?: MessageParams;
+  type: NotificationType;
+  metadata?: Prisma.InputJsonValue;
+}
+
+type EmailTexts =
+  | 'bookingConfirmation'
+  | 'queuePromotion'
+  | 'bookingCancellation'
+  | 'bookingReminder'
+  | 'postVisit'
+  | 'invoice';
 
 const TEMPLATE_NAMES = [
   'booking-confirmation',
@@ -66,32 +97,36 @@ export class NotificationsService {
     @Inject(I_USER_REPOSITORY) private readonly userRepository: IUserRepository,
     @Inject(forwardRef(() => NotificationsGateway))
     private readonly gateway: NotificationsGateway,
+    private readonly catalogue: CatalogueTranslationsService,
   ) {}
 
   /**
-   * Create and send an in-app notification
+   * Saves what happened and shows it to the person if they are online.
+   * The title and content are only a copy in their language of today.
    */
-  async createInAppNotification(data: {
-    userId: string;
-    title: string;
-    content: string;
-    type: NotificationType;
-    metadata?: Prisma.InputJsonValue;
-  }) {
+  async createInAppNotification({
+    userId,
+    code,
+    params = {},
+    type,
+    metadata,
+  }: NotificationContent & { userId: string }) {
     try {
+      const locale = await this.userRepository.findLocale({ id: userId });
       const notification = await this.systemRepository.createNotification({
         data: {
-          userId: data.userId,
-          title: data.title,
-          content: data.content,
-          type: data.type,
+          userId,
+          ...(await this.render(locale, code, params)),
+          code,
+          params,
+          type,
           channel: NotificationChannel.IN_APP,
-          metadata: data.metadata ?? Prisma.JsonNull,
+          metadata: metadata ?? Prisma.JsonNull,
         },
       });
 
       // Send via WebSocket if user is connected
-      this.gateway.sendToUser(data.userId, notification);
+      this.gateway.sendToUser(userId, notification);
 
       return notification;
     } catch (error) {
@@ -104,47 +139,60 @@ export class NotificationsService {
    * Send notification to all users with a specific role.
    * Useful for notifying all receptionists or all technicians.
    */
-  async notifyRole(data: {
-    role: StaffRole;
-    title: string;
-    content: string;
-    type: NotificationType;
-    metadata?: Prisma.InputJsonValue;
-  }) {
+  async notifyRole({
+    role,
+    ...content
+  }: NotificationContent & { role: StaffRole }) {
     try {
-      const userIds = await this.userRepository.findActiveUserIdsByRole(
-        data.role,
-      );
-
-      const notifications = await Promise.all(
+      const userIds = await this.userRepository.findActiveUserIdsByRole(role);
+      return await Promise.all(
         userIds.map((userId) =>
-          this.createInAppNotification({
-            userId,
-            title: data.title,
-            content: data.content,
-            type: data.type,
-            metadata: data.metadata,
-          }),
+          this.createInAppNotification({ userId, ...content }),
         ),
       );
-
-      return notifications;
     } catch (error) {
-      this.logger.error(`Failed to notify role ${data.role}:`, error);
+      this.logger.error(`Failed to notify role ${role}:`, error);
     }
   }
 
-  /**
-   * Get user's in-app notifications
-   */
+  /** The newest ones, written in the language of the screen that asks. */
   async getMyNotifications(userId: string) {
-    const list = await this.systemRepository.findUserInAppNotifications(
-      userId,
-      50,
+    const [list, unreadCount] = await Promise.all([
+      this.systemRepository.findUserInAppNotifications(userId, 50),
+      this.systemRepository.countUnreadInAppNotifications(userId),
+    ]);
+    const locale = currentLocale();
+    const notifications = await Promise.all(
+      list.map(async (item) =>
+        isNotificationCode(item.code)
+          ? {
+              ...item,
+              ...(await this.render(
+                locale,
+                item.code,
+                (item.params ?? {}) as MessageParams,
+              )),
+            }
+          : item,
+      ),
     );
-    const unreadCount =
-      await this.systemRepository.countUnreadInAppNotifications(userId);
-    return { notifications: list, unreadCount };
+    return { notifications, unreadCount };
+  }
+
+  private async render(
+    locale: Locale,
+    code: NotificationCode,
+    params: MessageParams,
+  ) {
+    const translated = await this.catalogue.nameOf(
+      params.serviceId as string | undefined,
+      locale,
+    );
+    return renderNotification(locale, code, {
+      brandName: getBrandName(),
+      ...params,
+      ...(translated && { serviceName: translated }),
+    });
   }
 
   /**
@@ -161,219 +209,102 @@ export class NotificationsService {
     return this.systemRepository.markAllNotificationsAsRead(userId);
   }
 
-  /**
-   * Send booking confirmation email
-   */
   async sendBookingConfirmation(data: BookingEmailData): Promise<void> {
-    try {
-      const isPending = data.status === 'PENDING';
-      const isQueued = data.status === 'QUEUED' || !data.startTime;
-
-      const subject = isPending
-        ? `Lịch hẹn mới đang được xử lý - ${getBrandName()}`
-        : `Xác nhận lịch hẹn thành công - ${getBrandName()}`;
-
-      const html = this.templates.render('booking-confirmation', {
-        ...data,
-        isQueued,
+    const isPending = data.status === 'PENDING';
+    await this.sendAboutBooking('booking confirmation', data, {
+      template: 'booking-confirmation',
+      texts: 'bookingConfirmation',
+      subject: isPending ? 'subjectPending' : 'subject',
+      values: () => ({
         isPending,
-        subject,
-        subheader: 'Xác nhận đặt lịch',
-      });
-
-      await this.mailService.sendMail(data.patientEmail, subject, html);
-      this.logger.log(
-        `Booking confirmation email sent to ${data.patientEmail}`,
-      );
-
-      // Trigger in-app notification
-      if (data.patientId) {
-        await this.createInAppNotification({
-          userId: data.patientId,
-          title: isPending ? 'Lịch hẹn đang xử lý' : 'Lịch hẹn đã xác nhận',
-          content: isPending
-            ? `Lịch hẹn khám ${data.serviceName} của bạn đang được hệ thống xử lý.`
-            : `Lịch hẹn khám ${data.serviceName} của bạn đã được xác nhận thành công.`,
-          type: NotificationType.BOOKING_CONFIRMED,
-          metadata: { bookingId: data.bookingId },
-        });
-      }
-    } catch (error) {
-      this.logger.error('Failed to send booking confirmation email:', error);
-    }
+        isQueued: data.status === 'QUEUED' || !data.startTime,
+      }),
+      code: isPending ? 'BOOKING_PROCESSING' : 'BOOKING_CONFIRMED',
+      type: NotificationType.BOOKING_CONFIRMED,
+    });
   }
 
-  /**
-   * Send queue promotion notification
-   */
+  /** A place became free for somebody on the waiting list. */
   async sendQueuePromotion(data: BookingEmailData): Promise<void> {
-    try {
-      const subject = `Lịch hẹn của bạn đã được xác nhận - ${getBrandName()}`;
-      const myBookingsUrl = this.buildUrl('/patient/bookings');
-
-      const html = this.templates.render('queue-promotion', {
-        ...data,
-        myBookingsUrl,
-        subject,
-        subheader: 'Thông báo xác nhận lịch',
-      });
-
-      await this.mailService.sendMail(data.patientEmail, subject, html);
-      this.logger.log(`Queue promotion email sent to ${data.patientEmail}`);
-
-      // Trigger in-app notification
-      if (data.patientId) {
-        await this.createInAppNotification({
-          userId: data.patientId,
-          title: 'Lịch hẹn đã được xác nhận',
-          content: `Lịch hẹn khám ${data.serviceName} của bạn đã được chuyển từ hàng đợi sang xác nhận.`,
-          type: NotificationType.BOOKING_CONFIRMED,
-          metadata: { bookingId: data.bookingId },
-        });
-      }
-    } catch (error) {
-      this.logger.error('Failed to send queue promotion email:', error);
-    }
+    await this.sendAboutBooking('queue promotion', data, {
+      template: 'queue-promotion',
+      texts: 'queuePromotion',
+      values: (locale) => ({
+        myBookingsUrl: this.buildUrl(locale, '/patient/bookings'),
+      }),
+      code: 'BOOKING_PROMOTED',
+      type: NotificationType.BOOKING_CONFIRMED,
+    });
   }
 
-  /**
-   * Send booking cancellation notification
-   */
   async sendBookingCancellation(data: BookingEmailData): Promise<void> {
-    try {
-      const subject = `Thông báo hủy lịch hẹn - ${getBrandName()}`;
-      const rebookUrl = this.buildUrl('/booking');
-
-      const html = this.templates.render('booking-cancellation', {
-        ...data,
-        rebookUrl,
-        subject,
-        subheader: 'Hủy lịch hẹn',
-      });
-
-      await this.mailService.sendMail(data.patientEmail, subject, html);
-      this.logger.log(
-        `Booking cancellation email sent to ${data.patientEmail}`,
-      );
-
-      // Trigger in-app notification
-      if (data.patientId) {
-        await this.createInAppNotification({
-          userId: data.patientId,
-          title: 'Lịch hẹn đã bị hủy',
-          content: `Lịch hẹn khám ${data.serviceName} vào ngày ${data.bookingDate} đã bị hủy.`,
-          type: NotificationType.BOOKING_CANCELLED,
-          metadata: { bookingId: data.bookingId },
-        });
-      }
-    } catch (error) {
-      this.logger.error('Failed to send booking cancellation email:', error);
-    }
+    await this.sendAboutBooking('booking cancellation', data, {
+      template: 'booking-cancellation',
+      texts: 'bookingCancellation',
+      values: (locale) => ({ rebookUrl: this.buildUrl(locale, '/booking') }),
+      code: 'BOOKING_CANCELLED',
+      type: NotificationType.BOOKING_CANCELLED,
+    });
   }
 
-  /**
-   * Send booking reminder (24 hours before)
-   */
   async sendBookingReminder(data: BookingEmailData): Promise<void> {
-    try {
-      const subject = `Nhắc hẹn: Lịch khám của bạn vào ngày mai - ${getBrandName()}`;
-
-      const html = this.templates.render('booking-reminder', {
-        ...data,
-        subject,
-        subheader: 'Nhắc lịch khám bệnh',
-      });
-
-      await this.mailService.sendMail(data.patientEmail, subject, html);
-      this.logger.log(`Booking reminder email sent to ${data.patientEmail}`);
-
-      // Trigger in-app notification
-      if (data.patientId) {
-        await this.createInAppNotification({
-          userId: data.patientId,
-          title: 'Nhắc nhở lịch khám',
-          content: `Bạn có lịch khám ${data.serviceName} vào ngày mai. Đừng quên nhé!`,
-          type: NotificationType.APPOINTMENT_REMINDER,
-          metadata: { bookingId: data.bookingId },
-        });
-      }
-    } catch (error) {
-      this.logger.error('Failed to send booking reminder email:', error);
-    }
+    await this.sendAboutBooking('booking reminder', data, {
+      template: 'booking-reminder',
+      texts: 'bookingReminder',
+      code: 'BOOKING_REMINDER',
+      type: NotificationType.APPOINTMENT_REMINDER,
+    });
   }
 
-  /**
-   * Send post-visit email (Thank you + Prescription notification)
-   */
+  /** Thanks the patient, and tells them when there is medicine to collect. */
   async sendPostVisitEmail(data: BookingEmailData): Promise<void> {
-    try {
-      const subject = data.hasPrescription
-        ? `Đơn thuốc của bạn đã sẵn sàng - ${getBrandName()}`
-        : `Hoàn tất buổi thăm khám - ${getBrandName()}`;
-
-      const html = this.templates.render('post-visit', {
-        ...data,
-        subject,
-        subheader: 'Kết quả thăm khám',
-      });
-
-      await this.mailService.sendMail(data.patientEmail, subject, html);
-      this.logger.log(`Post-visit email sent to ${data.patientEmail}`);
-
-      // Trigger in-app notification
-      if (data.patientId) {
-        await this.createInAppNotification({
-          userId: data.patientId,
-          title: data.hasPrescription
-            ? 'Đơn thuốc sẵn sàng'
-            : 'Thăm khám hoàn tất',
-          content: data.hasPrescription
-            ? `Đơn thuốc cho buổi khám ${data.serviceName} đã sẵn sàng. Vui lòng kiểm tra.`
-            : `Cảm ơn bạn đã tin tưởng ${getBrandName()}. Buổi thăm khám ${data.serviceName} đã hoàn tất.`,
-          type: data.hasPrescription
-            ? NotificationType.LAB_RESULT_READY
-            : NotificationType.SYSTEM,
-          metadata: { bookingId: data.bookingId },
-        });
-      }
-    } catch (error) {
-      this.logger.error('Failed to send post-visit email:', error);
-    }
+    const { hasPrescription } = data;
+    await this.sendAboutBooking('post-visit', data, {
+      template: 'post-visit',
+      texts: 'postVisit',
+      subject: hasPrescription ? 'subjectPrescription' : 'subject',
+      code: hasPrescription ? 'PRESCRIPTION_READY' : 'VISIT_FINISHED',
+      type: hasPrescription
+        ? NotificationType.LAB_RESULT_READY
+        : NotificationType.SYSTEM,
+    });
   }
 
-  /**
-   * Send invoice email
-   */
   async sendInvoiceEmail(data: {
     patientId?: string; // Added to link in-app notification
     patientName: string;
     patientEmail: string;
+    invoiceId: string;
     invoiceNumber: string;
-    invoiceDate: string;
-    invoiceType: string;
-    totalAmount: string;
-    invoiceUrl: string;
+    invoiceDate: Date;
+    invoiceType: InvoiceType;
+    totalAmount: number;
   }): Promise<void> {
     try {
-      const subject = `Hóa đơn thanh toán ${data.invoiceNumber} - ${getBrandName()}`;
-
-      const html = this.templates.render('invoice', {
-        ...data,
-        subject,
-        subheader: 'Hóa đơn dịch vụ',
+      const { invoiceNumber, invoiceType } = data;
+      const locale = await this.recipientLocale(data);
+      await this.sendEmail(locale, data.patientEmail, {
+        template: 'invoice',
+        texts: 'invoice',
+        name: data.patientName,
+        values: {
+          invoiceNumber,
+          invoiceDate: formatDate(locale, data.invoiceDate),
+          invoiceType: term(locale, 'invoiceType', invoiceType),
+          totalAmount: formatMoney(locale, data.totalAmount),
+          invoiceUrl: this.buildUrl(
+            locale,
+            `/patient/billing/${data.invoiceId}`,
+          ),
+        },
       });
-
-      await this.mailService.sendMail(data.patientEmail, subject, html);
-      this.logger.log(`Invoice email sent to ${data.patientEmail}`);
-
-      // Trigger in-app notification
       if (data.patientId) {
         await this.createInAppNotification({
           userId: data.patientId,
-          title: 'Hóa đơn mới',
-          content: `Hóa đơn ${data.invoiceNumber} cho dịch vụ ${data.invoiceType} đã được phát hành.`,
+          code: 'INVOICE_ISSUED',
+          params: { invoiceNumber, invoiceType },
           type: NotificationType.INVOICE_ISSUED,
-          metadata: { invoiceNumber: data.invoiceNumber },
+          metadata: { invoiceNumber },
         });
       }
     } catch (error) {
@@ -381,9 +312,111 @@ export class NotificationsService {
     }
   }
 
-  private buildUrl(path: string): string {
+  /** One email and one notification about a booking, in the patient's language. */
+  private async sendAboutBooking(
+    what: string,
+    data: BookingEmailData,
+    message: {
+      template: string;
+      texts: EmailTexts;
+      subject?: string;
+      values?: (locale: Locale) => Record<string, unknown>;
+      code: NotificationCode;
+      type: NotificationType;
+    },
+  ): Promise<void> {
+    try {
+      const locale = await this.recipientLocale(data);
+      const date = new Date(data.bookingDate).toISOString();
+      const minutes = (count?: number) =>
+        count ? translate(locale, 'terms.minutes', { count }) : undefined;
+
+      await this.sendEmail(locale, data.patientEmail, {
+        ...message,
+        name: data.patientName,
+        values: {
+          bookingId: data.bookingId,
+          doctorName: data.doctorName || translate(locale, 'terms.doctor'),
+          serviceName:
+            (await this.catalogue.nameOf(data.serviceId, locale)) ||
+            data.serviceName ||
+            translate(locale, 'terms.consultation'),
+          bookingDate: formatDateWithWeekday(locale, date),
+          time: [data.startTime, data.endTime].filter(Boolean).join(' - '),
+          duration: minutes(data.duration),
+          queuePosition: data.queuePosition,
+          estimatedWait: minutes(data.estimatedWaitTime),
+          diagnosisName: data.diagnosisName,
+          hasPrescription: data.hasPrescription,
+          ...message.values?.(locale),
+        },
+      });
+
+      if (data.patientId) {
+        await this.createInAppNotification({
+          userId: data.patientId,
+          code: message.code,
+          params: {
+            serviceId: data.serviceId,
+            serviceName: data.serviceName,
+            date,
+            time: data.startTime,
+          },
+          type: message.type,
+          metadata: { bookingId: data.bookingId },
+        });
+      }
+    } catch (error) {
+      this.logger.error(`Failed to send ${what} email:`, error);
+    }
+  }
+
+  private async sendEmail(
+    locale: Locale,
+    to: string,
+    {
+      template,
+      texts,
+      subject: subjectKey = 'subject',
+      name,
+      values,
+    }: {
+      template: string;
+      texts: EmailTexts;
+      subject?: string;
+      name: string;
+      values: Record<string, unknown>;
+    },
+  ) {
+    const subject = translate(
+      locale,
+      `emails.${texts}.${subjectKey}` as MessageKey,
+      { brandName: getBrandName(), ...(values as MessageParams) },
+    );
+    const html = this.templates.render(
+      template,
+      {
+        ...values,
+        name,
+        subject,
+        subheader: translate(locale, `emails.${texts}.heading`),
+      },
+      locale,
+    );
+    await this.mailService.sendMail(to, subject, html);
+    this.logger.log(`Email ${template} sent to ${to}`);
+  }
+
+  private recipientLocale(data: { patientId?: string; patientEmail: string }) {
+    return this.userRepository.findLocale({
+      id: data.patientId,
+      email: data.patientEmail,
+    });
+  }
+
+  private buildUrl(locale: Locale, path: string): string {
     return buildFrontendUrl(
-      path,
+      `/${locale}${path}`,
       this.configService.get<string>('FRONTEND_URL'),
     );
   }

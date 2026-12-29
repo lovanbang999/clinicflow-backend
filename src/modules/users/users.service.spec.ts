@@ -184,6 +184,7 @@ describe('UsersService', () => {
         'patienta@test.com',
         'Patient A',
         expect.any(String) as string,
+        'vi',
       );
     });
 

@@ -2,7 +2,6 @@ import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { NotificationsService } from './notifications.service';
 import { format, addDays, startOfDay, endOfDay } from 'date-fns';
-import { vi } from 'date-fns/locale';
 import {
   IBookingRepository,
   I_BOOKING_REPOSITORY,
@@ -109,11 +108,12 @@ export class BookingReminderService {
     await this.notificationsService.sendBookingReminder({
       bookingId: booking.bookingCode ?? booking.id,
       patientId: booking.patientProfile?.userId ?? undefined,
-      patientName: booking.patientProfile?.fullName ?? 'Quý bệnh nhân',
+      patientName: booking.patientProfile?.fullName ?? '',
       patientEmail: email,
-      doctorName: booking.doctor?.fullName ?? 'Bác sĩ',
-      serviceName: booking.service?.name ?? 'Khám tổng quát',
-      bookingDate: format(date, 'EEEE, dd/MM/yyyy', { locale: vi }),
+      doctorName: booking.doctor?.fullName,
+      serviceName: booking.service?.name,
+      serviceId: booking.serviceId,
+      bookingDate: date,
       startTime: booking.startTime ?? '',
       endTime: booking.endTime ?? '',
       duration: booking.service?.durationMinutes ?? 30,

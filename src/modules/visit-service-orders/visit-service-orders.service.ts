@@ -1,3 +1,4 @@
+import { coded } from 'src/common/exceptions/coded';
 import {
   BadRequestException,
   ConflictException,
@@ -62,9 +63,14 @@ export class VisitServiceOrdersService {
   ): Promise<VisitServiceOrder> {
     const order =
       await this.visitServiceOrderRepository.findVisitServiceOrderById(orderId);
-    if (!order) throw new NotFoundException('Service order not found');
+    if (!order)
+      throw new NotFoundException(
+        coded('EMR.ORDER_NOT_FOUND', 'Service order not found'),
+      );
     if (order.status !== ServiceOrderStatus.PENDING)
-      throw new ConflictException(`Order is already ${order.status}`);
+      throw new ConflictException(
+        coded('EMR.ORDER_FINISHED', `Order is already ${order.status}`),
+      );
     await this.openForResult(order, user);
 
     const updated =
@@ -88,11 +94,18 @@ export class VisitServiceOrdersService {
   ): Promise<VisitServiceOrder> {
     const order =
       await this.visitServiceOrderRepository.findVisitServiceOrderById(orderId);
-    if (!order) throw new NotFoundException('Service order not found');
+    if (!order)
+      throw new NotFoundException(
+        coded('EMR.ORDER_NOT_FOUND', 'Service order not found'),
+      );
     if (order.status === ServiceOrderStatus.COMPLETED)
-      throw new ConflictException('Order already completed');
+      throw new ConflictException(
+        coded('EMR.ORDER_FINISHED', 'Order already completed'),
+      );
     if (order.status === ServiceOrderStatus.CANCELLED)
-      throw new BadRequestException('Cannot complete a cancelled order');
+      throw new BadRequestException(
+        coded('EMR.ORDER_CANCELLED', 'Cannot complete a cancelled order'),
+      );
     await this.openForResult(order, user);
 
     const result =
@@ -114,8 +127,10 @@ export class VisitServiceOrdersService {
       this.notificationsService
         .createInAppNotification({
           userId: result.record.booking.doctorId,
-          title: 'Kết quả CLS đã có',
-          content: `Bệnh nhân ${result.record.booking.patientProfile?.fullName ?? '...'} đã hoàn tất các chỉ định cận lâm sàng. Bạn có thể chẩn đoán ngay.`,
+          code: 'RESULTS_READY_DOCTOR',
+          params: {
+            patientName: result.record.booking.patientProfile?.fullName,
+          },
           type: NotificationType.LAB_RESULT_READY,
           metadata: {
             bookingId: result.record.bookingId,
@@ -142,7 +157,10 @@ export class VisitServiceOrdersService {
       await this.visitServiceOrderRepository.findVisitServiceOrderDetailById(
         orderId,
       );
-    if (!order) throw new NotFoundException('Service order not found');
+    if (!order)
+      throw new NotFoundException(
+        coded('EMR.ORDER_NOT_FOUND', 'Service order not found'),
+      );
     return this.patientAccess.read(
       user,
       order.patientProfileId,

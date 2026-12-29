@@ -1,3 +1,4 @@
+import { coded } from 'src/common/exceptions/coded';
 import { BadRequestException, Inject, Injectable } from '@nestjs/common';
 import { MessageCodes } from 'src/common/constants/message-codes.const';
 import { ApiException } from 'src/common/exceptions/api.exception';
@@ -208,7 +209,9 @@ export class AdminMedicinesService {
     }
 
     if (medicine.isActive) {
-      throw new BadRequestException('Medicine is already active');
+      throw new BadRequestException(
+        coded('MEDICINE.ALREADY_ACTIVE', 'Medicine is already active'),
+      );
     }
 
     const restored = await this.medicineRepository.updateMedicineById(id, {

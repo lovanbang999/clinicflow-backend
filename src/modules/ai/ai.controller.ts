@@ -1,3 +1,4 @@
+import { coded } from 'src/common/exceptions/coded';
 import {
   Controller,
   Post,
@@ -127,7 +128,9 @@ export class AiController {
       user.id,
     );
     if (!result)
-      throw new NotFoundException('Session not found or access denied');
+      throw new NotFoundException(
+        coded('AI.SESSION.NOT_FOUND', 'Session not found or access denied'),
+      );
     return { data: result };
   }
 
@@ -159,6 +162,8 @@ export class AiController {
   ): Promise<void> {
     const owns = await this.aiSessionService.ownsSession(sessionId, userId);
     if (!owns)
-      throw new ForbiddenException('Session not found or access denied');
+      throw new ForbiddenException(
+        coded('AI.SESSION.NOT_FOUND', 'Session not found or access denied'),
+      );
   }
 }

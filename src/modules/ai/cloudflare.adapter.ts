@@ -1,3 +1,5 @@
+import { currentLocale } from 'src/common/i18n/locale';
+import { translate } from 'src/common/i18n/translate';
 import { Injectable, Logger } from '@nestjs/common';
 import { Subscriber } from 'rxjs';
 import {
@@ -40,7 +42,7 @@ export class CloudflareAdapter {
       this.logger.warn('Cloudflare credentials not configured.');
       subscriber.next({
         data: {
-          text: 'Hệ thống AI hiện đang xử lý quá nhiều yêu cầu. Vui lòng thử lại sau ít phút hoặc liên hệ trực tiếp tổng đài.',
+          text: translate(currentLocale(), 'assistant.busy'),
         },
       });
       subscriber.complete();
@@ -71,7 +73,7 @@ export class CloudflareAdapter {
       this.logger.error('Cloudflare fallback failed:', error);
       subscriber.next({
         data: {
-          text: 'Hệ thống tư vấn tự động hiện đang bảo trì. Vui lòng để lại số điện thoại để trung tâm tư vấn trực tiếp.',
+          text: translate(currentLocale(), 'assistant.offline'),
         },
       });
       subscriber.complete();

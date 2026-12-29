@@ -1,6 +1,8 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { InvoiceStatus, InvoiceType } from '@prisma/client';
-import { format } from 'date-fns';
+import { currentLocale } from 'src/common/i18n/locale';
+import { MESSAGES } from 'src/common/i18n/messages';
+import { formatDateTime, term } from 'src/common/i18n/translate';
 import { sumBy } from 'src/common/utils/collection.util';
 import {
   I_FINANCE_REPOSITORY,
@@ -66,49 +68,10 @@ export class InvoiceExportService {
       return str;
     };
 
-    const translateInvoiceType = (type: InvoiceType) => {
-      switch (type) {
-        case InvoiceType.CONSULTATION:
-          return 'Khám bệnh/Tư vấn';
-        case InvoiceType.SERVICE:
-          return 'Dịch vụ/Xét nghiệm';
-        case InvoiceType.PHARMACY:
-          return 'Dược phẩm';
-        default:
-          return type;
-      }
-    };
-
-    const translateInvoiceStatus = (status: InvoiceStatus) => {
-      switch (status) {
-        case InvoiceStatus.DRAFT:
-          return 'Nháp';
-        case InvoiceStatus.OPEN:
-          return 'Chờ thanh toán';
-        case InvoiceStatus.ISSUED:
-          return 'Chờ thanh toán (Đã phát hành)';
-        case InvoiceStatus.PAID:
-          return 'Đã thanh toán';
-        case InvoiceStatus.CANCELLED:
-          return 'Đã hủy';
-        case InvoiceStatus.REFUNDED:
-          return 'Đã hoàn tiền';
-        default:
-          return status;
-      }
-    };
-
-    const headers = [
-      'Mã hóa đơn',
-      'Mã lịch hẹn',
-      'Tên bệnh nhân',
-      'Mã bệnh nhân',
-      'Loại hóa đơn',
-      'Tổng tiền (VND)',
-      'Đã thanh toán (VND)',
-      'Trạng thái',
-      'Ngày thanh toán',
-    ];
+    const locale = currentLocale();
+    const headers = Object.values(MESSAGES[locale].invoiceExport).map(
+      escapeCsv,
+    );
 
     const rows = invoices.map((invoice) => {
       const paidAmount =
@@ -117,7 +80,7 @@ export class InvoiceExportService {
           : sumBy(invoice.payments, (p) => p.amountPaid);
 
       const paidAtStr = invoice.paidAt
-        ? format(new Date(invoice.paidAt), 'dd/MM/yyyy HH:mm')
+        ? formatDateTime(locale, invoice.paidAt)
         : '';
 
       return [
@@ -125,10 +88,10 @@ export class InvoiceExportService {
         invoice.booking?.bookingCode || '',
         invoice.booking?.patientProfile?.fullName || '',
         invoice.booking?.patientProfile?.patientCode || '',
-        translateInvoiceType(invoice.invoiceType),
+        term(locale, 'invoiceType', invoice.invoiceType),
         Number(invoice.totalAmount),
         paidAmount,
-        translateInvoiceStatus(invoice.status),
+        term(locale, 'invoiceStatus', invoice.status),
         paidAtStr,
       ].map(escapeCsv);
     });

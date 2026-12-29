@@ -118,7 +118,7 @@ export class BookingValidatorService {
 
     if (!doctor.isActive) {
       throw new ApiException(
-        MessageCodes.ACCOUNT_INACTIVE,
+        MessageCodes.BOOKING_DOCTOR_INACTIVE,
         'Doctor is not active',
         400,
         'Booking validation failed',
@@ -148,7 +148,7 @@ export class BookingValidatorService {
 
     if (!workingHours) {
       throw new ApiException(
-        MessageCodes.SCHEDULE_NOT_FOUND,
+        MessageCodes.BOOKING_DOCTOR_OFF,
         'Doctor does not work on this day',
         400,
         'Booking validation failed',
@@ -162,10 +162,11 @@ export class BookingValidatorService {
         startTime >= workingHours.endTime
       ) {
         throw new ApiException(
-          MessageCodes.BOOKING_INVALID_TIME,
+          MessageCodes.BOOKING_OUTSIDE_HOURS,
           `Time slot is outside doctor's working hours (${workingHours.startTime} - ${workingHours.endTime})`,
           400,
           'Booking validation failed',
+          { from: workingHours.startTime, to: workingHours.endTime },
         );
       }
     }
@@ -275,6 +276,7 @@ export class BookingValidatorService {
         `Invalid status transition from ${currentStatus} to ${newStatus}`,
         400,
         'Status update failed',
+        { from: currentStatus, to: newStatus },
       );
     }
   }

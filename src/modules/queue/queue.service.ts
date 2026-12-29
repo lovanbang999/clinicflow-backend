@@ -1,3 +1,4 @@
+import { coded } from 'src/common/exceptions/coded';
 import {
   BadRequestException,
   Inject,
@@ -210,43 +211,40 @@ export class QueueService {
     }
 
     // Notify staff
-    const statusLabels: Record<string, string> = {
-      CONFIRMED: 'đã xác nhận',
-      CHECKED_IN: 'đã check-in',
-      COMPLETED: 'đã hoàn thành',
-      CANCELLED: 'đã hủy',
-    };
+    try {
+      await this.notificationsService.notifyRole({
+        role: StaffRole.RECEPTIONIST,
+        type: NotificationType.SYSTEM,
+        code: 'PATIENT_IN_QUEUE_DESK',
+        params: {
+          patientName: booking.patientProfile?.fullName,
+          position: currentPosition,
+        },
+        metadata: { bookingId: booking.id, status: BookingStatus.CHECKED_IN },
+      });
+    } catch (err) {
+      this.logger.error(
+        `Failed to notify the front desk of booking check-in ${booking.id}`,
+        err instanceof Error ? err.stack : String(err),
+      );
+    }
 
-    if (statusLabels[BookingStatus.CHECKED_IN]) {
-      try {
-        await this.notificationsService.notifyRole({
-          role: StaffRole.RECEPTIONIST,
-          type: NotificationType.SYSTEM,
-          title: 'Cập nhật lịch hẹn',
-          content: `Lịch hẹn của ${booking.patientProfile?.fullName ?? 'Bệnh nhân'} đã vào hàng đợi (STT: ${currentPosition}).`,
-          metadata: { bookingId: booking.id, status: BookingStatus.CHECKED_IN },
-        });
-      } catch (err) {
-        this.logger.error(
-          `Failed to notify the front desk of booking check-in ${booking.id}`,
-          err instanceof Error ? err.stack : String(err),
-        );
-      }
-
-      try {
-        await this.notificationsService.createInAppNotification({
-          userId: booking.doctorId,
-          title: 'Bệnh nhân mới vào hàng đợi',
-          content: `Bệnh nhân ${booking.patientProfile?.fullName ?? 'Bệnh nhân'} (STT: ${currentPosition}) đã check-in và đang đợi khám.`,
-          type: 'SYSTEM',
-          metadata: { bookingId: booking.id, status: BookingStatus.CHECKED_IN },
-        });
-      } catch (err) {
-        this.logger.error(
-          `Failed to notify doctor for booking check-in ${booking.id}`,
-          err instanceof Error ? err.stack : String(err),
-        );
-      }
+    try {
+      await this.notificationsService.createInAppNotification({
+        userId: booking.doctorId,
+        code: 'PATIENT_IN_QUEUE_DOCTOR',
+        params: {
+          patientName: booking.patientProfile?.fullName,
+          position: currentPosition,
+        },
+        type: 'SYSTEM',
+        metadata: { bookingId: booking.id, status: BookingStatus.CHECKED_IN },
+      });
+    } catch (err) {
+      this.logger.error(
+        `Failed to notify doctor for booking check-in ${booking.id}`,
+        err instanceof Error ? err.stack : String(err),
+      );
     }
 
     return result;
@@ -465,7 +463,9 @@ export class QueueService {
 
     // Check if booking is actually queued
     if (queueRecord.booking.status !== BookingStatus.CHECKED_IN) {
-      throw new BadRequestException('Booking is not in queue');
+      throw new BadRequestException(
+        coded('QUEUE.NOT_FOUND', 'Booking is not in queue'),
+      );
     }
 
     // Check if slot is now available

@@ -1,3 +1,4 @@
+import type { Locale } from 'src/common/i18n/locale';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { AccountType, Prisma, StaffRole } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
@@ -138,6 +139,11 @@ export class UsersService {
     return user;
   }
 
+  async updateLocale(id: string, locale: Locale) {
+    await this.userRepository.setLocale(id, locale);
+    return { locale };
+  }
+
   /** People change their own details; the medical ones only for patients. */
   async updateProfile(id: string, dto: UpdateProfileDto) {
     const existing = await this.findOne(id);
@@ -226,7 +232,7 @@ export class UsersService {
 
     if (!isPasswordValid) {
       throw new ApiException(
-        MessageCodes.INVALID_CREDENTIALS,
+        MessageCodes.CURRENT_PASSWORD_WRONG,
         'Current password is incorrect',
         400,
         'Password change failed',

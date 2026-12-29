@@ -33,6 +33,7 @@ const OPEN_FIELDS: Record<string, string[]> = {
     'licenseIssuedAt',
     'fullName',
     'avatar',
+    'locale',
     'dateOfBirth',
     'gender',
     'isActive',
@@ -43,6 +44,7 @@ const OPEN_FIELDS: Record<string, string[]> = {
   ],
   PatientProfile: [
     'fullName',
+    'locale',
     'dateOfBirth',
     'gender',
     'patientCode',
@@ -86,6 +88,7 @@ const OPEN_FIELDS: Record<string, string[]> = {
     'isFinalized',
   ],
   VisitServiceOrder: [
+    'serviceName',
     'status',
     'orderedBy',
     'performedBy',
@@ -117,6 +120,9 @@ const OPEN_FIELDS: Record<string, string[]> = {
   PrescriptionItem: [
     'medicineName',
     'frequency',
+    'routeCode',
+    'frequencyCode',
+    'timingCode',
     'durationDays',
     'quantity',
     'unit',

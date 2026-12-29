@@ -1,3 +1,5 @@
+import { currentLocale, toLocale } from 'src/common/i18n/locale';
+import { coded } from 'src/common/exceptions/coded';
 import {
   HttpStatus,
   Inject,
@@ -113,6 +115,7 @@ export class AuthService {
         fullName,
         phone,
         isActive: false,
+        locale: currentLocale(),
       },
       { patientCode, fullName },
     );
@@ -124,14 +127,19 @@ export class AuthService {
     );
 
     // Send verification email
-    await this.mailService.sendVerificationEmail(email, fullName, otpCode);
+    await this.mailService.sendVerificationEmail(
+      email,
+      fullName,
+      otpCode,
+      toLocale(user.locale),
+    );
 
     // Notify admins of new registration
     await this.notificationsService.notifyRole({
       role: StaffRole.RECEPTIONIST,
       type: NotificationType.SYSTEM,
-      title: 'Thành viên mới',
-      content: `${fullName} vừa đăng ký tài khoản bệnh nhân.`,
+      code: 'PATIENT_REGISTERED',
+      params: { patientName: fullName },
       metadata: { userId: user.id },
     });
 
@@ -164,8 +172,8 @@ export class AuthService {
 
     if (!latestCode) {
       throw new ApiException(
-        MessageCodes.INVALID_OTP,
-        'Không tìm thấy mã OTP nào',
+        MessageCodes.OTP_NOT_FOUND,
+        'No code was requested',
         400,
         'Verification failed',
       );
@@ -173,8 +181,8 @@ export class AuthService {
 
     if (latestCode.isUsed) {
       throw new ApiException(
-        MessageCodes.INVALID_OTP,
-        'Mã OTP đã được sử dụng hoặc đã bị vô hiệu hóa',
+        MessageCodes.OTP_USED,
+        'The code was already used or replaced',
         400,
         'Verification failed',
       );
@@ -184,7 +192,7 @@ export class AuthService {
     if (new Date() > latestCode.expiresAt) {
       throw new ApiException(
         MessageCodes.OTP_EXPIRED,
-        'Mã OTP đã hết hạn',
+        'The code has expired',
         400,
         'Verification failed',
       );
@@ -199,9 +207,10 @@ export class AuthService {
 
       throw new ApiException(
         MessageCodes.INVALID_OTP,
-        `Mã OTP không đúng. Bạn còn ${5 - newAttempts} lần thử.`,
+        `Wrong code, ${5 - newAttempts} attempts left`,
         400,
         'Verification failed',
+        { count: 5 - newAttempts },
       );
     }
 
@@ -215,7 +224,11 @@ export class AuthService {
     await this.userRepository.verifyEmailTransaction(user.id, latestCode.id);
 
     // Send welcome email
-    await this.mailService.sendWelcomeEmail(email, user.fullName);
+    await this.mailService.sendWelcomeEmail(
+      email,
+      user.fullName,
+      toLocale(user.locale),
+    );
 
     // Generate tokens
     const tokens = await this.tokenService.generateTokenPair(user);
@@ -256,7 +269,12 @@ export class AuthService {
     );
 
     // Send verification email
-    await this.mailService.sendVerificationEmail(email, user.fullName, otpCode);
+    await this.mailService.sendVerificationEmail(
+      email,
+      user.fullName,
+      otpCode,
+      toLocale(user.locale),
+    );
 
     return { email };
   }
@@ -285,6 +303,7 @@ export class AuthService {
       email,
       user.fullName,
       otpCode,
+      toLocale(user.locale),
     );
 
     return { email };
@@ -315,8 +334,8 @@ export class AuthService {
 
     if (!latestCode) {
       throw new ApiException(
-        MessageCodes.INVALID_OTP,
-        'Không tìm thấy mã OTP nào',
+        MessageCodes.OTP_NOT_FOUND,
+        'No code was requested',
         400,
         'OTP verification failed',
       );
@@ -324,8 +343,8 @@ export class AuthService {
 
     if (latestCode.isUsed) {
       throw new ApiException(
-        MessageCodes.INVALID_OTP,
-        'Mã OTP đã được sử dụng hoặc đã bị vô hiệu hóa',
+        MessageCodes.OTP_USED,
+        'The code was already used or replaced',
         400,
         'OTP verification failed',
       );
@@ -335,7 +354,7 @@ export class AuthService {
     if (new Date() > latestCode.expiresAt) {
       throw new ApiException(
         MessageCodes.OTP_EXPIRED,
-        'Mã OTP đã hết hạn',
+        'The code has expired',
         400,
         'OTP verification failed',
       );
@@ -350,9 +369,10 @@ export class AuthService {
 
       throw new ApiException(
         MessageCodes.INVALID_OTP,
-        `Mã OTP không đúng. Bạn còn ${5 - newAttempts} lần thử.`,
+        `Wrong code, ${5 - newAttempts} attempts left`,
         400,
         'OTP verification failed',
+        { count: 5 - newAttempts },
       );
     }
 
@@ -384,8 +404,8 @@ export class AuthService {
 
     if (!latestCode) {
       throw new ApiException(
-        MessageCodes.INVALID_OTP,
-        'Không tìm thấy mã OTP nào',
+        MessageCodes.OTP_NOT_FOUND,
+        'No code was requested',
         400,
         'Password reset failed',
       );
@@ -393,8 +413,8 @@ export class AuthService {
 
     if (latestCode.isUsed) {
       throw new ApiException(
-        MessageCodes.INVALID_OTP,
-        'Mã OTP đã được sử dụng hoặc đã bị vô hiệu hóa',
+        MessageCodes.OTP_USED,
+        'The code was already used or replaced',
         400,
         'Password reset failed',
       );
@@ -403,7 +423,7 @@ export class AuthService {
     if (new Date() > latestCode.expiresAt) {
       throw new ApiException(
         MessageCodes.OTP_EXPIRED,
-        'Mã OTP đã hết hạn',
+        'The code has expired',
         400,
         'Password reset failed',
       );
@@ -418,9 +438,10 @@ export class AuthService {
 
       throw new ApiException(
         MessageCodes.INVALID_OTP,
-        `Mã OTP không đúng. Bạn còn ${5 - newAttempts} lần thử.`,
+        `Wrong code, ${5 - newAttempts} attempts left`,
         400,
         'Password reset failed',
+        { count: 5 - newAttempts },
       );
     }
 
@@ -467,6 +488,7 @@ export class AuthService {
         'Too many wrong passwords. Try again in 15 minutes.',
         HttpStatus.LOCKED,
         'Login failed',
+        { minutes: 15 },
       );
     }
 
@@ -575,11 +597,15 @@ export class AuthService {
     const user = await this.userRepository.findByIdWithProfile(userId);
 
     if (!user) {
-      throw new UnauthorizedException('User not found');
+      throw new UnauthorizedException(
+        coded('USER.NOT_FOUND', 'User not found'),
+      );
     }
 
     if (!user.isActive) {
-      throw new UnauthorizedException('Account is deactivated');
+      throw new UnauthorizedException(
+        coded('AUTH.LOGIN.ACCOUNT_INACTIVE', 'Account is deactivated'),
+      );
     }
 
     return user;
@@ -595,7 +621,9 @@ export class AuthService {
       });
       return payload;
     } catch {
-      throw new UnauthorizedException('Invalid token');
+      throw new UnauthorizedException(
+        coded('AUTH.REFRESH.INVALID_TOKEN', 'Invalid token'),
+      );
     }
   }
 
@@ -629,6 +657,7 @@ export class AuthService {
       fullName: user.fullName,
       phone: user.phone,
       avatar: user.avatar,
+      locale: user.locale,
       accountType: user.accountType,
       roles: user.roles,
       permissions: permissionsFor(user.accountType, user.roles),

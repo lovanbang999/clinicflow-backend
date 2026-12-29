@@ -122,6 +122,9 @@ export interface IClinicalRepository {
         medicineName: string;
         dosage: string;
         frequency: string;
+        routeCode?: string;
+        frequencyCode?: string;
+        timingCode?: string;
         durationDays?: number;
         quantity: number;
         unit?: string;

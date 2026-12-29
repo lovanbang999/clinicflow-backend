@@ -43,7 +43,6 @@ import {
   StaffRole,
   VisitStep,
 } from '@prisma/client';
-import { format } from 'date-fns';
 import { formatSequenceCode } from 'src/common/utils/code.util';
 import { sumBy } from 'src/common/utils/collection.util';
 import {
@@ -51,7 +50,6 @@ import {
   getClinicTodayUtc,
 } from 'src/common/utils/date.util';
 import { getSkip } from 'src/common/utils/pagination.util';
-import { buildFrontendUrl } from 'src/config/frontend.config';
 import {
   I_LAB_ORDER_REPOSITORY,
   ILabOrderRepository,
@@ -90,13 +88,6 @@ export class BillingService {
   ) {}
 
   private readonly logger = new Logger(BillingService.name);
-
-  private formatVNCurrency(amount: number): string {
-    return new Intl.NumberFormat('vi-VN', {
-      style: 'currency',
-      currency: 'VND',
-    }).format(amount);
-  }
 
   /** Patients reach only their own invoices; staff need invoice.read, which the guard checks. */
   private async validateInvoiceAccess(
@@ -595,10 +586,10 @@ export class BillingService {
           patientName: updated.booking.patientProfile.fullName,
           patientEmail: updated.booking.patientProfile.user.email,
           invoiceNumber: updated.invoiceNumber,
-          invoiceDate: format(updated.createdAt, 'dd/MM/yyyy'),
+          invoiceId: updated.id,
+          invoiceDate: updated.createdAt,
           invoiceType: updated.invoiceType,
-          totalAmount: this.formatVNCurrency(Number(updated.totalAmount)),
-          invoiceUrl: buildFrontendUrl(`/patient/billing/${updated.id}`),
+          totalAmount: Number(updated.totalAmount),
         })
         .catch((err) =>
           this.logger.error(
@@ -656,12 +647,10 @@ export class BillingService {
           patientName: updatedInvoice.booking.patientProfile.fullName,
           patientEmail: updatedInvoice.booking.patientProfile.user.email,
           invoiceNumber: updatedInvoice.invoiceNumber,
-          invoiceDate: format(updatedInvoice.createdAt, 'dd/MM/yyyy'),
+          invoiceId: updatedInvoice.id,
+          invoiceDate: updatedInvoice.createdAt,
           invoiceType: updatedInvoice.invoiceType,
-          totalAmount: this.formatVNCurrency(
-            Number(updatedInvoice.totalAmount),
-          ),
-          invoiceUrl: buildFrontendUrl(`/patient/billing/${updatedInvoice.id}`),
+          totalAmount: Number(updatedInvoice.totalAmount),
         })
         .catch((err) =>
           this.logger.error(
@@ -671,15 +660,15 @@ export class BillingService {
         );
     }
 
-    const patientName =
-      updatedInvoice.booking?.patientProfile?.fullName || 'Khách';
     await this.notificationsService.notifyRole({
       role: StaffRole.CASHIER,
       type: NotificationType.SYSTEM,
-      title: 'Thanh toán mới',
-      content: `${patientName} đã thanh toán hóa đơn ${
-        updatedInvoice.invoiceNumber
-      } (${this.formatVNCurrency(Number(updatedInvoice.totalAmount))}).`,
+      code: 'PAYMENT_RECEIVED',
+      params: {
+        patientName: updatedInvoice.booking?.patientProfile?.fullName,
+        invoiceNumber: updatedInvoice.invoiceNumber,
+        amount: Number(updatedInvoice.totalAmount),
+      },
       metadata: {
         invoiceId: updatedInvoice.id,
         amount: Number(updatedInvoice.totalAmount),

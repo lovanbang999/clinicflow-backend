@@ -132,7 +132,7 @@ export class BookingCreationService {
 
     if (!isAvailable) {
       throw new ApiException(
-        MessageCodes.BOOKING_INVALID_TIME,
+        MessageCodes.BOOKING_SLOT_TAKEN,
         'Time slot is no longer available or is temporarily locked',
         409,
         'Booking validation failed',
@@ -259,10 +259,11 @@ export class BookingCreationService {
 
       if (walkInCount >= maxWalkIns) {
         throw new ApiException(
-          MessageCodes.QUEUE_SLOT_FULL,
+          MessageCodes.QUEUE_FULL,
           `Walk-in queue is full for this doctor today (max ${maxWalkIns})`,
           409,
           'Booking creation failed',
+          { max: maxWalkIns },
         );
       }
     }
@@ -392,10 +393,11 @@ export class BookingCreationService {
         );
       if (walkInCount >= maxWalkIns) {
         throw new ApiException(
-          MessageCodes.QUEUE_SLOT_FULL,
+          MessageCodes.QUEUE_FULL,
           `Walk-in queue is full for this doctor today (max ${maxWalkIns})`,
           409,
           'Direct service booking failed',
+          { max: maxWalkIns },
         );
       }
     }
@@ -451,8 +453,11 @@ export class BookingCreationService {
     // Notify receptionists of new direct service booking
     await this.notificationsService.notifyRole({
       role: StaffRole.CASHIER,
-      title: 'Đặt thẳng dịch vụ mới',
-      content: `Bệnh nhân ${result.patientProfile.fullName} đã đăng ký ${services.length} dịch vụ trực tiếp. Vui lòng thu phí.`,
+      code: 'DIRECT_SERVICES_TO_BILL',
+      params: {
+        patientName: result.patientProfile.fullName,
+        count: services.length,
+      },
       type: NotificationType.SYSTEM,
       metadata: { bookingId: result.id, source: 'DIRECT_SERVICE' },
     });
