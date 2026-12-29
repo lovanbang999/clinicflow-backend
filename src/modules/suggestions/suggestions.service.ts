@@ -1,3 +1,4 @@
+import { coded } from 'src/common/exceptions/coded';
 import { BadRequestException, Inject, Injectable } from '@nestjs/common';
 import { DayOfWeek, DoctorBreakTime, DoctorWorkingHours } from '@prisma/client';
 import {
@@ -74,11 +75,15 @@ export class SuggestionsService {
     today.setHours(0, 0, 0, 0);
 
     if (start < today) {
-      throw new BadRequestException('Start date cannot be in the past');
+      throw new BadRequestException(
+        coded('SCHEDULE.PAST_DATE', 'Start date cannot be in the past'),
+      );
     }
 
     if (end < start) {
-      throw new BadRequestException('End date must be after start date');
+      throw new BadRequestException(
+        coded('SCHEDULE.START_AFTER_END', 'End date must be after start date'),
+      );
     }
 
     // Get doctor, service info
@@ -88,11 +93,15 @@ export class SuggestionsService {
     ]);
 
     if (!doctor) {
-      throw new BadRequestException('Doctor not found');
+      throw new BadRequestException(
+        coded('USER.NOT_FOUND', 'Doctor not found'),
+      );
     }
 
     if (!service) {
-      throw new BadRequestException('Service not found');
+      throw new BadRequestException(
+        coded('SERVICE.NOT_FOUND', 'Service not found'),
+      );
     }
 
     // Get doctor's working hours

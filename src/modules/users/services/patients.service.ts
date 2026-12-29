@@ -1,3 +1,4 @@
+import { toLocale } from 'src/common/i18n/locale';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { AccountType } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
@@ -83,6 +84,7 @@ export class PatientsService {
         isActive: true,
         isVerified: true,
         isPasswordTemp: true,
+        locale: existingGuest.locale,
         ...(dateOfBirth && { dateOfBirth: new Date(dateOfBirth) }),
         ...(gender && { gender }),
         ...(address && { address }),
@@ -110,7 +112,12 @@ export class PatientsService {
 
       // Send welcome email with temporary password asynchronously
       void this.mailService
-        .sendTemporaryPasswordEmail(email, fullName, tempPassword)
+        .sendTemporaryPasswordEmail(
+          email,
+          fullName,
+          tempPassword,
+          toLocale(upgradedUserWithProfile.locale),
+        )
         .catch((err: unknown) => {
           const errMsg = err instanceof Error ? err.message : String(err);
           this.logger.error(
@@ -167,7 +174,12 @@ export class PatientsService {
 
     // Send welcome email with temporary password asynchronously
     void this.mailService
-      .sendTemporaryPasswordEmail(email, fullName, tempPassword)
+      .sendTemporaryPasswordEmail(
+        email,
+        fullName,
+        tempPassword,
+        toLocale(result.locale),
+      )
       .catch((err: unknown) => {
         const errMsg = err instanceof Error ? err.message : String(err);
         this.logger.error(

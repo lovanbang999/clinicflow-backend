@@ -177,7 +177,7 @@ describe('BookingValidatorService', () => {
       });
     });
 
-    it('should throw ACCOUNT_INACTIVE if doctor is inactive', async () => {
+    it('should throw BOOKING_DOCTOR_INACTIVE if doctor is inactive', async () => {
       profileRepository.findPatientProfileById!.mockResolvedValue({
         id: 'patient-1',
       });
@@ -190,7 +190,7 @@ describe('BookingValidatorService', () => {
 
       await expect(service.validateBooking(mockDto)).rejects.toMatchObject({
         response: expect.objectContaining({
-          messageCode: MessageCodes.ACCOUNT_INACTIVE,
+          messageCode: MessageCodes.BOOKING_DOCTOR_INACTIVE,
           errorMessage: 'Doctor is not active',
         }) as unknown,
       });
@@ -215,7 +215,7 @@ describe('BookingValidatorService', () => {
       });
     });
 
-    it('should throw SCHEDULE_NOT_FOUND if doctor has no working hours configured for the day', async () => {
+    it('should throw BOOKING_DOCTOR_OFF if doctor has no working hours configured for the day', async () => {
       profileRepository.findPatientProfileById!.mockResolvedValue({
         id: 'patient-1',
       });
@@ -233,12 +233,12 @@ describe('BookingValidatorService', () => {
 
       await expect(service.validateBooking(mockDto)).rejects.toMatchObject({
         response: expect.objectContaining({
-          messageCode: MessageCodes.SCHEDULE_NOT_FOUND,
+          messageCode: MessageCodes.BOOKING_DOCTOR_OFF,
         }) as unknown,
       });
     });
 
-    it('should throw BOOKING_INVALID_TIME if start time is outside working hours', async () => {
+    it('should throw BOOKING_OUTSIDE_HOURS if start time is outside working hours', async () => {
       profileRepository.findPatientProfileById!.mockResolvedValue({
         id: 'patient-1',
       });
@@ -264,7 +264,8 @@ describe('BookingValidatorService', () => {
         }),
       ).rejects.toMatchObject({
         response: expect.objectContaining({
-          messageCode: MessageCodes.BOOKING_INVALID_TIME,
+          messageCode: MessageCodes.BOOKING_OUTSIDE_HOURS,
+          params: { from: '08:00', to: '17:00' },
         }) as unknown,
       });
     });

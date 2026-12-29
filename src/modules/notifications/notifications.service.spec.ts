@@ -1,3 +1,5 @@
+import { runWithLocale } from 'src/common/i18n/locale';
+import { CatalogueTranslationsService } from 'src/modules/catalogue/catalogue-translations.service';
 import { Test, TestingModule } from '@nestjs/testing';
 import { NotificationsService } from './notifications.service';
 import { MailService } from './mail.service';
@@ -39,6 +41,7 @@ describe('NotificationsService', () => {
 
     userRepositoryMock = {
       findActiveUserIdsByRole: jest.fn(),
+      findLocale: jest.fn().mockResolvedValue('vi'),
     };
 
     gatewayMock = {
@@ -54,6 +57,13 @@ describe('NotificationsService', () => {
         { provide: I_SYSTEM_REPOSITORY, useValue: systemRepositoryMock },
         { provide: I_USER_REPOSITORY, useValue: userRepositoryMock },
         { provide: NotificationsGateway, useValue: gatewayMock },
+        {
+          provide: CatalogueTranslationsService,
+          useValue: {
+            nameOf: (id: string | undefined, locale: string) =>
+              Promise.resolve(id && locale === 'en' ? 'Cardiology' : undefined),
+          },
+        },
       ],
     }).compile();
 
@@ -67,8 +77,7 @@ describe('NotificationsService', () => {
 
       const result = await service.createInAppNotification({
         userId: 'user-1',
-        title: 'Hello',
-        content: 'World',
+        code: 'RESULTS_READY_PATIENT',
         type: NotificationType.SYSTEM,
       });
 
@@ -85,8 +94,7 @@ describe('NotificationsService', () => {
       await expect(
         service.createInAppNotification({
           userId: 'user-1',
-          title: 'Hello',
-          content: 'World',
+          code: 'RESULTS_READY_PATIENT',
           type: NotificationType.SYSTEM,
         }),
       ).rejects.toThrow('DB Error');
@@ -104,8 +112,7 @@ describe('NotificationsService', () => {
 
       const result = await service.notifyRole({
         role: StaffRole.TECHNICIAN,
-        title: 'Hello',
-        content: 'World',
+        code: 'RESULTS_READY_PATIENT',
         type: NotificationType.SYSTEM,
       });
 
@@ -126,6 +133,68 @@ describe('NotificationsService', () => {
       const result = await service.getMyNotifications('user-1');
       expect(result.notifications).toEqual([{ id: 'notif-1' }]);
       expect(result.unreadCount).toBe(1);
+    });
+  });
+
+  describe('languages', () => {
+    const saved = {
+      id: 'notif-1',
+      title: 'Lịch hẹn đã bị hủy',
+      content: 'cũ',
+      code: 'BOOKING_CANCELLED',
+      params: {
+        serviceId: 'svc-1',
+        serviceName: 'Khám tim mạch',
+        date: '2026-12-28T00:00:00.000Z',
+      },
+    };
+
+    it('rewrites saved notifications in the language of the screen', async () => {
+      systemRepositoryMock.findUserInAppNotifications.mockResolvedValue([
+        saved,
+      ]);
+
+      const english = await runWithLocale('en', () =>
+        service.getMyNotifications('user-1'),
+      );
+      const vietnamese = await runWithLocale('vi', () =>
+        service.getMyNotifications('user-1'),
+      );
+
+      expect(english.notifications[0].content).toBe(
+        'Your appointment for Cardiology on 28 Dec 2026 was cancelled.',
+      );
+      expect(vietnamese.notifications[0].content).toBe(
+        'Lịch hẹn Khám tim mạch ngày 28/12/2026 đã bị hủy.',
+      );
+    });
+
+    it('sends the email in the language of the patient, not of the desk', async () => {
+      userRepositoryMock.findLocale.mockResolvedValue('en');
+
+      await runWithLocale('vi', () =>
+        service.sendBookingCancellation({
+          bookingId: 'BK-1',
+          patientName: 'Alex',
+          patientEmail: 'alex@example.com',
+          serviceId: 'svc-1',
+          serviceName: 'Khám tim mạch',
+          bookingDate: new Date('2026-12-28'),
+          startTime: '09:00',
+          duration: 30,
+          status: 'CANCELLED',
+        }),
+      );
+
+      const [, subject, html] = mailServiceMock.sendMail.mock.calls[0] as [
+        string,
+        string,
+        string,
+      ];
+      expect(subject).toBe('Appointment cancelled - Seedwell Clinic');
+      expect(html).toContain('Monday, 28 Dec 2026');
+      expect(html).toContain('Cardiology');
+      expect(html).not.toMatch(/[ăđơưạảấầẩẫậắằẳẵặẹẻẽếềểễệ]/i);
     });
   });
 
@@ -256,10 +325,10 @@ describe('NotificationsService', () => {
         patientName: 'Test Patient',
         patientEmail: 'patient@example.com',
         invoiceNumber: 'INV-001',
-        invoiceDate: '2026-07-10',
-        invoiceType: 'LAB',
-        totalAmount: '500,000 VND',
-        invoiceUrl: 'http://localhost:3000/invoice/1',
+        invoiceId: 'invoice-1',
+        invoiceDate: new Date('2026-07-10'),
+        invoiceType: 'SERVICE',
+        totalAmount: 500000,
       });
 
       expect(mailServiceMock.sendMail).toHaveBeenCalledWith(
@@ -281,8 +350,7 @@ describe('NotificationsService', () => {
       await service.notifyRole({
         role: StaffRole.OWNER,
         type: NotificationType.SYSTEM,
-        title: 'New Event',
-        content: 'Something happened',
+        code: 'OFF_DAY_REQUESTED',
       });
 
       expect(systemRepositoryMock.createNotification).toHaveBeenCalled();
@@ -297,8 +365,7 @@ describe('NotificationsService', () => {
       await service.notifyRole({
         role: StaffRole.OWNER,
         type: NotificationType.SYSTEM,
-        title: 'New Event',
-        content: 'Something happened',
+        code: 'OFF_DAY_REQUESTED',
       });
 
       expect(systemRepositoryMock.createNotification).not.toHaveBeenCalled();

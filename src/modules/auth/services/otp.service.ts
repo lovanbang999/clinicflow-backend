@@ -41,9 +41,10 @@ export class OtpService {
       if (hasCooldown) {
         throw new ApiException(
           'AUTH.OTP.COOLDOWN',
-          'Vui lòng đợi 60 giây trước khi yêu cầu mã OTP mới.',
+          'Please wait 60 seconds before you ask for a new code.',
           429,
           'Rate limit exceeded',
+          { seconds: 60 },
         );
       }
 
@@ -52,9 +53,10 @@ export class OtpService {
       if (dailyCount >= 5) {
         throw new ApiException(
           'AUTH.OTP.DAILY_LIMIT',
-          'Bạn đã vượt quá số lần yêu cầu OTP trong ngày (tối đa 5 lần).',
+          'Too many codes requested today (at most 5).',
           429,
           'Daily limit exceeded',
+          { max: 5 },
         );
       }
     } else {
@@ -68,9 +70,10 @@ export class OtpService {
         if (timeSinceLastCode < 60000) {
           throw new ApiException(
             'AUTH.OTP.COOLDOWN',
-            'Vui lòng đợi 60 giây trước khi yêu cầu mã OTP mới.',
+            'Please wait 60 seconds before you ask for a new code.',
             429,
             'Rate limit exceeded',
+            { seconds: 60 },
           );
         }
       }
@@ -85,9 +88,10 @@ export class OtpService {
       if (countToday >= 5) {
         throw new ApiException(
           'AUTH.OTP.DAILY_LIMIT',
-          'Bạn đã vượt quá số lần yêu cầu OTP trong ngày (tối đa 5 lần).',
+          'Too many codes requested today (at most 5).',
           429,
           'Daily limit exceeded',
+          { max: 5 },
         );
       }
     }
@@ -210,9 +214,10 @@ export class OtpService {
       }
       throw new ApiException(
         'AUTH.OTP.BLOCKED',
-        'Mã OTP đã bị khóa do nhập sai quá 5 lần. Vui lòng yêu cầu gửi lại mã mới.',
+        'The code is blocked after 5 wrong attempts. Ask for a new one.',
         400,
         'Verification failed',
+        { max: 5 },
       );
     }
 

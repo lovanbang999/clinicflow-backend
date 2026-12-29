@@ -241,6 +241,18 @@ describe('MailService', () => {
       );
     });
 
+    it('writes in the language of the recipient', async () => {
+      await service.sendVerificationEmail('user@x.com', 'John', '123', 'en');
+
+      expect(sendMailSpy).toHaveBeenCalledWith(
+        'user@x.com',
+        'Your confirmation code - Seedwell Clinic',
+        expect.any(String) as string,
+        'John',
+        '123',
+      );
+    });
+
     it('sendPasswordResetEmail should call sendMail with email and code', async () => {
       await service.sendPasswordResetEmail('user@x.com', 'John', '654321');
 
@@ -261,6 +273,7 @@ describe('MailService', () => {
         expect.stringContaining('Chào mừng') as string,
         expect.any(String) as string,
         'John',
+        undefined,
       );
     });
 

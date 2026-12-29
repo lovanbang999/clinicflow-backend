@@ -1,3 +1,4 @@
+import { coded } from 'src/common/exceptions/coded';
 import {
   BadRequestException,
   ConflictException,
@@ -14,8 +15,6 @@ import {
   StaffRole,
   VisitStep,
 } from '@prisma/client';
-import { format } from 'date-fns';
-import { vi } from 'date-fns/locale';
 import { MessageCodes } from 'src/common/constants/message-codes.const';
 import { ApiException } from 'src/common/exceptions/api.exception';
 import {
@@ -94,7 +93,10 @@ export class MedicalRecordsService {
     user: AuthUser,
   ): Promise<BookingDetail> {
     const booking = await this.bookingRepository.findBookingById(bookingId);
-    if (!booking) throw new NotFoundException('Booking not found');
+    if (!booking)
+      throw new NotFoundException(
+        coded('BOOKING.NOT_FOUND', 'Booking not found'),
+      );
     await this.patientAccess.edit(user, booking, {
       entityType: 'MedicalRecord',
       entityId: bookingId,
@@ -107,8 +109,8 @@ export class MedicalRecordsService {
       this.notificationsService
         .createInAppNotification({
           userId: record.booking.doctorId,
-          title: 'Kết quả khám/CLS đã có',
-          content: `Bệnh nhân ${record.booking.patientProfile?.fullName ?? '...'} đã hoàn tất các chỉ định. Bạn có thể chẩn đoán.`,
+          code: 'RESULTS_READY_DOCTOR',
+          params: { patientName: record.booking.patientProfile?.fullName },
           type: NotificationType.LAB_RESULT_READY,
           metadata: {
             bookingId: record.bookingId,
@@ -137,8 +139,7 @@ export class MedicalRecordsService {
         this.notificationsService
           .createInAppNotification({
             userId: record.booking.patientProfile.userId,
-            title: 'Kết quả CLS đã có',
-            content: `Tất cả kết quả xét nghiệm của bạn đã có. Vui lòng quay lại phòng khám gặp bác sĩ.`,
+            code: 'RESULTS_READY_PATIENT',
             type: NotificationType.LAB_RESULT_READY,
             metadata: { bookingId: record.bookingId },
           })
@@ -179,7 +180,10 @@ export class MedicalRecordsService {
       await this.clinicalRepository.findActiveServicesWithDoctors(serviceIds);
     if (servicesWithDoctors.length !== serviceIds.length) {
       throw new BadRequestException(
-        'One or more service IDs are invalid or inactive',
+        coded(
+          'SERVICE.NOT_FOUND',
+          'One or more service IDs are invalid or inactive',
+        ),
       );
     }
 
@@ -195,11 +199,10 @@ export class MedicalRecordsService {
     await this.billingService.syncLabInvoice(bookingId);
 
     // Notify the cashiers and the patient
-    const patientName = booking.patientProfile?.fullName ?? 'Bệnh nhân';
     await this.notificationsService.notifyRole({
       role: StaffRole.CASHIER,
-      title: 'Chỉ định CLS mới',
-      content: `Bệnh nhân ${patientName} có chỉ định CLS mới. Vui lòng thu phí tại quầy.`,
+      code: 'ORDERS_TO_BILL',
+      params: { patientName: booking.patientProfile?.fullName },
       type: NotificationType.SYSTEM,
       metadata: { bookingId },
     });
@@ -207,8 +210,7 @@ export class MedicalRecordsService {
     if (booking.patientProfile?.userId) {
       await this.notificationsService.createInAppNotification({
         userId: booking.patientProfile.userId,
-        title: 'Chỉ định mới từ Bác sĩ',
-        content: `Bác sĩ đã chỉ định các dịch vụ CLS. Vui lòng di chuyển ra quầy lễ tân để thanh toán.`,
+        code: 'ORDERS_TO_PAY',
         type: NotificationType.SYSTEM,
         metadata: { bookingId },
       });
@@ -224,10 +226,15 @@ export class MedicalRecordsService {
     const order =
       await this.visitServiceOrderRepository.findVisitServiceOrderById(orderId);
     if (!order || order.bookingId !== bookingId)
-      throw new NotFoundException('Service order not found');
+      throw new NotFoundException(
+        coded('EMR.ORDER_NOT_FOUND', 'Service order not found'),
+      );
     if (order.status !== ServiceOrderStatus.PENDING)
       throw new ConflictException(
-        'Cannot remove a service order that is already in progress',
+        coded(
+          'EMR.ORDER_STARTED',
+          'Cannot remove a service order that is already in progress',
+        ),
       );
 
     await this.visitServiceOrderRepository.deleteVisitServiceOrderById(orderId);
@@ -241,7 +248,10 @@ export class MedicalRecordsService {
   // GET Results — composite response for B4
   async getVisitResults(bookingId: string, user: AuthUser) {
     const booking = await this.bookingRepository.findBookingById(bookingId);
-    if (!booking) throw new NotFoundException('Booking not found');
+    if (!booking)
+      throw new NotFoundException(
+        coded('BOOKING.NOT_FOUND', 'Booking not found'),
+      );
 
     await this.patientAccess.open(
       user,
@@ -281,7 +291,10 @@ export class MedicalRecordsService {
       );
     if (!record)
       throw new NotFoundException(
-        'Medical record not found. Complete B1 first.',
+        coded(
+          'EMR.SYMPTOMS_FIRST',
+          'Medical record not found. Complete B1 first.',
+        ),
       );
 
     // Guard: can only diagnose when results are ready OR there are no service orders
@@ -295,7 +308,10 @@ export class MedicalRecordsService {
     ];
     if (orderCount > 0 && !allowedSteps.includes(record.visitStep)) {
       throw new BadRequestException(
-        `Cannot save diagnosis: visit step is "${record.visitStep}". All service orders must be completed first.`,
+        coded(
+          'EMR.RESULTS_FIRST',
+          `Cannot save diagnosis: visit step is "${record.visitStep}". All service orders must be completed first.`,
+        ),
       );
     }
 
@@ -319,7 +335,10 @@ export class MedicalRecordsService {
       );
     if (!record)
       throw new NotFoundException(
-        'Medical record not found. Complete B4 first.',
+        coded(
+          'EMR.CONCLUSION_FIRST',
+          'Medical record not found. Complete B4 first.',
+        ),
       );
     if (
       record.visitStep !== VisitStep.DIAGNOSED &&
@@ -327,7 +346,10 @@ export class MedicalRecordsService {
       record.visitStep !== VisitStep.COMPLETED
     ) {
       throw new BadRequestException(
-        `Cannot prescribe: visit step is "${record.visitStep}". Finalize diagnosis (B4) first.`,
+        coded(
+          'EMR.CONCLUSION_FIRST',
+          `Cannot prescribe: visit step is "${record.visitStep}". Finalize diagnosis (B4) first.`,
+        ),
       );
     }
 
@@ -348,13 +370,13 @@ export class MedicalRecordsService {
       );
 
       // Tell the pharmacy, and the cash desk that bills the medicine
-      const patientName =
-        updatedRecord.booking?.patientProfile?.fullName ?? 'Bệnh nhân';
       for (const role of [StaffRole.PHARMACIST, StaffRole.CASHIER]) {
         await this.notificationsService.notifyRole({
           role,
-          title: 'Có đơn thuốc mới',
-          content: `Bệnh nhân ${patientName} đã hoàn tất buổi khám và có đơn thuốc. Vui lòng chuẩn bị thuốc.`,
+          code: 'PRESCRIPTION_NEW',
+          params: {
+            patientName: updatedRecord.booking?.patientProfile?.fullName,
+          },
           type: NotificationType.SYSTEM,
           metadata: { bookingId: updatedRecord.bookingId },
         });
@@ -379,12 +401,11 @@ export class MedicalRecordsService {
       patientName: booking.patientProfile.fullName,
       patientEmail: booking.patientProfile.user.email,
       doctorName: booking.doctor.fullName,
-      serviceName: booking.service?.name ?? 'Tư vấn (Chưa xác định)',
-      bookingDate: format(booking.bookingDate, 'EEEE, dd/MM/yyyy', {
-        locale: vi,
-      }),
-      startTime: booking.startTime ?? '',
-      endTime: booking.endTime ?? '',
+      serviceName: booking.service?.name,
+      serviceId: booking.serviceId,
+      bookingDate: booking.bookingDate,
+      startTime: booking.startTime,
+      endTime: booking.endTime,
       duration: booking.service?.durationMinutes ?? 0,
       status: booking.status as string,
       diagnosisName: record.diagnosisName ?? undefined,
@@ -533,7 +554,9 @@ export class MedicalRecordsService {
     const patientProfile =
       await this.profileRepository.findPatientProfileByUserId(user.id);
     if (!patientProfile)
-      throw new NotFoundException('Patient profile not found');
+      throw new NotFoundException(
+        coded('PATIENT.NOT_FOUND', 'Patient profile not found'),
+      );
 
     return this.getPatientHistory(patientProfile.id, page, limit, user);
   }
@@ -543,7 +566,9 @@ export class MedicalRecordsService {
     const patientProfile =
       await this.profileRepository.findPatientProfileByUserId(userId);
     if (!patientProfile)
-      throw new NotFoundException('Patient profile not found');
+      throw new NotFoundException(
+        coded('PATIENT.NOT_FOUND', 'Patient profile not found'),
+      );
 
     const now = new Date();
     const startOfYear = new Date(now.getFullYear(), 0, 1);
@@ -599,17 +624,25 @@ export class MedicalRecordsService {
         { prescription: true },
       );
     if (!record) {
-      throw new NotFoundException('Medical record not found');
+      throw new NotFoundException(
+        coded('EMR.NOT_FOUND', 'Medical record not found'),
+      );
     }
     const prescription = record.prescription;
     if (!prescription) {
       throw new NotFoundException(
-        'Prescription not found. Doctor has not issued a prescription yet.',
+        coded(
+          'PRESCRIPTION.NOT_FOUND',
+          'Prescription not found. Doctor has not issued a prescription yet.',
+        ),
       );
     }
     if (prescription.isFulfilledInternally === true) {
       throw new BadRequestException(
-        'Prescription is already fulfilled internally.',
+        coded(
+          'PRESCRIPTION.ALREADY_FULFILLED',
+          'Prescription is already fulfilled internally.',
+        ),
       );
     }
 
@@ -628,7 +661,10 @@ export class MedicalRecordsService {
   /** What a pharmacist needs to hand out medicine: no diagnosis, no history. */
   async getPrescription(bookingId: string, user: AuthUser) {
     const booking = await this.bookingRepository.findBookingById(bookingId);
-    if (!booking) throw new NotFoundException('Booking not found');
+    if (!booking)
+      throw new NotFoundException(
+        coded('BOOKING.NOT_FOUND', 'Booking not found'),
+      );
     const permissions = await this.patientAccess.open(
       user,
       booking.patientProfileId,
@@ -662,7 +698,10 @@ export class MedicalRecordsService {
   /** Printing happens in the browser; this leaves the trace of it. */
   async logPrint(bookingId: string, user: AuthUser): Promise<null> {
     const booking = await this.bookingRepository.findBookingById(bookingId);
-    if (!booking) throw new NotFoundException('Booking not found');
+    if (!booking)
+      throw new NotFoundException(
+        coded('BOOKING.NOT_FOUND', 'Booking not found'),
+      );
     await this.patientAccess.open(
       user,
       booking.patientProfileId,
@@ -680,7 +719,10 @@ export class MedicalRecordsService {
   async startSpecialistExamination(vsoId: string, user: AuthUser) {
     const vso =
       await this.visitServiceOrderRepository.findVisitServiceOrderById(vsoId);
-    if (!vso) throw new NotFoundException('Service order not found');
+    if (!vso)
+      throw new NotFoundException(
+        coded('EMR.ORDER_NOT_FOUND', 'Service order not found'),
+      );
 
     await this.patientAccess.edit(
       user,
@@ -693,7 +735,10 @@ export class MedicalRecordsService {
 
     if (vso.status !== ServiceOrderStatus.PAID) {
       throw new BadRequestException(
-        'Service must be paid before starting examination',
+        coded(
+          'EMR.ORDER_UNPAID',
+          'Service must be paid before starting examination',
+        ),
       );
     }
 
@@ -720,7 +765,10 @@ export class MedicalRecordsService {
   ) {
     const vso =
       await this.visitServiceOrderRepository.findVisitServiceOrderById(vsoId);
-    if (!vso) throw new NotFoundException('Service order not found');
+    if (!vso)
+      throw new NotFoundException(
+        coded('EMR.ORDER_NOT_FOUND', 'Service order not found'),
+      );
 
     await this.patientAccess.edit(
       user,
@@ -737,7 +785,10 @@ export class MedicalRecordsService {
     ];
     if (!validStatuses.includes(vso.status)) {
       throw new BadRequestException(
-        'Invalid order status for recording results',
+        coded(
+          'EMR.ORDER_NOT_STARTED',
+          'Invalid order status for recording results',
+        ),
       );
     }
 

@@ -1,3 +1,4 @@
+import { coded } from 'src/common/exceptions/coded';
 import {
   Injectable,
   BadRequestException,
@@ -61,7 +62,9 @@ export class UploadService {
     this.validateFile(file, IMAGE_UPLOAD_CONFIG);
 
     if (!file) {
-      throw new BadRequestException('No file provided');
+      throw new BadRequestException(
+        coded('UPLOAD.NO_FILE', 'No file provided'),
+      );
     }
 
     // Existing files use this old name: keep it until REL-03 has moved them.
@@ -78,7 +81,9 @@ export class UploadService {
     this.validateFile(file, IMAGE_UPLOAD_CONFIG);
 
     if (!file) {
-      throw new BadRequestException('No file provided');
+      throw new BadRequestException(
+        coded('UPLOAD.NO_FILE', 'No file provided'),
+      );
     }
 
     // Old name kept until REL-03, as for icons.
@@ -90,7 +95,10 @@ export class UploadService {
     file: Express.Multer.File | undefined,
   ): Promise<UploadResult> {
     this.validateFile(file, LAB_RESULT_UPLOAD_CONFIG);
-    if (!file) throw new BadRequestException('No file provided');
+    if (!file)
+      throw new BadRequestException(
+        coded('UPLOAD.NO_FILE', 'No file provided'),
+      );
 
     const name = await this.labFileStorage.save(
       file.buffer,
@@ -163,7 +171,9 @@ export class UploadService {
     config: UploadValidationConfig,
   ): void {
     if (!file) {
-      throw new BadRequestException('No file provided');
+      throw new BadRequestException(
+        coded('UPLOAD.NO_FILE', 'No file provided'),
+      );
     }
 
     if (file.originalname) {
@@ -174,19 +184,28 @@ export class UploadService {
 
     if (file.size > config.maxFileSize) {
       throw new BadRequestException(
-        `File size exceeds ${config.maxSizeLabel} limit`,
+        coded(
+          'UPLOAD.TOO_LARGE',
+          `File size exceeds ${config.maxSizeLabel} limit`,
+          { size: config.maxSizeLabel },
+        ),
       );
     }
 
     const ext = extname(file.originalname).toLowerCase();
     if (!config.allowedExtensions.includes(ext)) {
       throw new BadRequestException(
-        `Invalid file type. Allowed types: ${config.allowedExtensions.join(', ')}`,
+        coded(
+          'UPLOAD.TYPE_NOT_ALLOWED',
+          `Invalid file type. Allowed types: ${config.allowedExtensions.join(', ')}`,
+        ),
       );
     }
 
     if (!config.allowedMimeTypes.includes(file.mimetype)) {
-      throw new BadRequestException('Invalid file MIME type');
+      throw new BadRequestException(
+        coded('UPLOAD.TYPE_NOT_ALLOWED', 'Invalid file MIME type'),
+      );
     }
   }
 }

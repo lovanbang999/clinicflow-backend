@@ -43,7 +43,7 @@ describe('CloudflareAdapter', () => {
         expect.objectContaining({
           data: expect.objectContaining({
             text: expect.stringContaining(
-              'Hệ thống AI hiện đang xử lý quá nhiều yêu cầu',
+              'Trợ lý đang nhận quá nhiều câu hỏi',
             ) as string,
           }) as unknown,
         }),
@@ -160,9 +160,7 @@ describe('CloudflareAdapter', () => {
       expect(mockSubscriber.next).toHaveBeenCalledWith(
         expect.objectContaining({
           data: expect.objectContaining({
-            text: expect.stringContaining(
-              'Hệ thống tư vấn tự động hiện đang bảo trì',
-            ) as string,
+            text: expect.stringContaining('Trợ lý đang tạm ngừng') as string,
           }) as unknown,
         }),
       );

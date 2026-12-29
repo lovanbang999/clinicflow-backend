@@ -1,3 +1,4 @@
+import { notificationText } from 'src/common/i18n/translate';
 import { HttpStatus, Injectable } from '@nestjs/common';
 import {
   BookingStatus,
@@ -917,8 +918,7 @@ export class PrismaFinanceRepository implements IFinanceRepository {
               await tx.notification.create({
                 data: {
                   userId: tech.id,
-                  title: 'Phiếu xét nghiệm mới',
-                  content: `Bệnh nhân ${patientName} đã thanh toán. Vui lòng thực hiện các chỉ định xét nghiệm.`,
+                  ...notificationText('LAB_WORK_NEW', { patientName }),
                   type: 'SYSTEM',
                   channel: NotificationChannel.IN_APP,
                   metadata: {
@@ -933,8 +933,7 @@ export class PrismaFinanceRepository implements IFinanceRepository {
               await tx.notification.create({
                 data: {
                   userId: invoicePatientProfileUserId,
-                  title: 'Thanh toán xét nghiệm thành công',
-                  content: `Thanh toán cho các chỉ định xét nghiệm đã được xác nhận. Vui lòng di chuyển đến khu vực cận lâm sàng.`,
+                  ...notificationText('LAB_PAYMENT_CONFIRMED'),
                   type: 'SYSTEM',
                   channel: NotificationChannel.IN_APP,
                   metadata: {

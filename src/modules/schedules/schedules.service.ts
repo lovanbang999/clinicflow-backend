@@ -1,3 +1,4 @@
+import { coded } from 'src/common/exceptions/coded';
 import {
   BadRequestException,
   HttpStatus,
@@ -52,7 +53,9 @@ export class SchedulesService {
     }
 
     if (startTime >= endTime) {
-      throw new BadRequestException('Start time must be before end time');
+      throw new BadRequestException(
+        coded('SCHEDULE.START_AFTER_END', 'Start time must be before end time'),
+      );
     }
 
     const existing = await this.scheduleRepository.findDoctorWorkingHours(
@@ -141,7 +144,9 @@ export class SchedulesService {
     }
 
     if (startTime >= endTime) {
-      throw new BadRequestException('Start time must be before end time');
+      throw new BadRequestException(
+        coded('SCHEDULE.START_AFTER_END', 'Start time must be before end time'),
+      );
     }
 
     const today = new Date();
@@ -149,7 +154,9 @@ export class SchedulesService {
     const breakDate = new Date(date);
 
     if (breakDate < today) {
-      throw new BadRequestException('Cannot create break time for past dates');
+      throw new BadRequestException(
+        coded('SCHEDULE.PAST_DATE', 'Cannot create break time for past dates'),
+      );
     }
 
     const breakTime = await this.scheduleRepository.createDoctorBreakTime({
@@ -227,13 +234,19 @@ export class SchedulesService {
       if (item.enabled) {
         if (item.startTime >= item.endTime) {
           throw new BadRequestException(
-            `Start time must be before end time for ${item.dayOfWeek}`,
+            coded(
+              'SCHEDULE.START_AFTER_END',
+              `Start time must be before end time for ${item.dayOfWeek}`,
+            ),
           );
         }
         if (item.breakStartTime && item.breakEndTime) {
           if (item.breakStartTime >= item.breakEndTime) {
             throw new BadRequestException(
-              `Break start time must be before break end time for ${item.dayOfWeek}`,
+              coded(
+                'SCHEDULE.START_AFTER_END',
+                `Break start time must be before break end time for ${item.dayOfWeek}`,
+              ),
             );
           }
           if (
@@ -241,7 +254,10 @@ export class SchedulesService {
             item.breakEndTime > item.endTime
           ) {
             throw new BadRequestException(
-              `Break time must be within working hours for ${item.dayOfWeek}`,
+              coded(
+                'SCHEDULE.BREAK_OUTSIDE_HOURS',
+                `Break time must be within working hours for ${item.dayOfWeek}`,
+              ),
             );
           }
         }

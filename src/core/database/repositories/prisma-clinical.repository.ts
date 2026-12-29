@@ -1,3 +1,4 @@
+import { coded } from 'src/common/exceptions/coded';
 import { BadRequestException, Injectable } from '@nestjs/common';
 import {
   BookingStatus,
@@ -261,7 +262,10 @@ export class PrismaClinicalRepository implements IClinicalRepository {
       ];
       if (lockedSteps.includes(record.visitStep)) {
         throw new BadRequestException(
-          'Cannot order services after diagnosis is finalized',
+          coded(
+            'EMR.ORDER_AFTER_CONCLUSION',
+            'Cannot order services after diagnosis is finalized',
+          ),
         );
       }
 
@@ -359,6 +363,9 @@ export class PrismaClinicalRepository implements IClinicalRepository {
         medicineName: string;
         dosage: string;
         frequency: string;
+        routeCode?: string;
+        frequencyCode?: string;
+        timingCode?: string;
         durationDays?: number;
         quantity: number;
         unit?: string;
@@ -397,6 +404,9 @@ export class PrismaClinicalRepository implements IClinicalRepository {
             medicineName: item.medicineName,
             dosage: item.dosage,
             frequency: item.frequency,
+            routeCode: item.routeCode,
+            frequencyCode: item.frequencyCode,
+            timingCode: item.timingCode,
             durationDays: item.durationDays,
             quantity: item.quantity,
             unit: item.unit ?? 'viên',

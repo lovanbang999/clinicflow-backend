@@ -18,6 +18,7 @@ import {
 import * as bcrypt from 'bcrypt';
 import { LICENSED_ROLES } from '../src/common/permissions/permissions';
 import { createPgAdapter } from '../src/core/database/prisma/pg-adapter';
+import { addTranslations } from './translations';
 import * as fs from 'fs';
 import * as path from 'path';
 import Redis from 'ioredis';
@@ -1391,6 +1392,9 @@ async function main() {
   } else {
     console.warn('  ⚠️ ICD-10 file not found at', icd10Path);
   }
+
+  // Names and texts in English, and the most common diagnoses
+  await addTranslations(prisma);
 
   // 13. SEED MEDICINES
   console.log('\n💊 Seeding medicines...');

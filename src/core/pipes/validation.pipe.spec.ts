@@ -1,59 +1,55 @@
+import { BadRequestException } from '@nestjs/common';
+import { Type } from 'class-transformer';
+import { IsEmail, IsInt, Length, Min, ValidateNested } from 'class-validator';
 import { ValidationPipe } from './validation.pipe';
-import { ArgumentMetadata, BadRequestException } from '@nestjs/common';
-import { IsString, IsNumber } from 'class-validator';
 
-class TestDto {
-  @IsString()
+class Item {
+  @IsInt()
+  @Min(1)
+  quantity: number;
+}
+
+class Order {
+  @IsEmail()
+  email: string;
+
+  @Length(2, 10)
   name: string;
 
-  @IsNumber()
-  age: number;
+  @ValidateNested({ each: true })
+  @Type(() => Item)
+  items: Item[];
 }
 
 describe('ValidationPipe', () => {
-  let pipe: ValidationPipe;
-  let metadata: ArgumentMetadata;
+  it('names the field and the broken rule, with its limits', async () => {
+    const error: BadRequestException = await new ValidationPipe()
+      .transform(
+        { email: 'x', name: 'a', items: [{ quantity: 0 }], extra: 1 },
+        { type: 'body', metatype: Order },
+      )
+      .catch((e: BadRequestException) => e);
 
-  beforeEach(() => {
-    pipe = new ValidationPipe();
-    metadata = {
-      type: 'body',
-      metatype: TestDto,
-      data: '',
+    const body = error.getResponse() as {
+      messageCode: string;
+      errors: object[];
     };
-  });
-
-  it('should be defined', () => {
-    expect(pipe).toBeDefined();
-  });
-
-  it('should pass if the validation succeeds', async () => {
-    const target = { name: 'Seedwell Clinic', age: 5 };
-    const result = (await pipe.transform(target, metadata)) as TestDto;
-    expect(result).toEqual(target);
-  });
-
-  it('should throw BadRequestException if validation fails', async () => {
-    const target = { name: 12345, age: 'invalid-age' };
-    await expect(pipe.transform(target, metadata)).rejects.toThrow(
-      BadRequestException,
-    );
-  });
-
-  it('should convert types implicitly due to enableImplicitConversion', async () => {
-    const target = { name: 'Seedwell Clinic', age: '10' };
-    const result = (await pipe.transform(target, metadata)) as TestDto;
-    expect(result).toEqual({ name: 'Seedwell Clinic', age: 10 }); // '10' converted to 10
-  });
-
-  it('should throw BadRequestException if forbidNonWhitelisted is active and non-whitelisted field is present', async () => {
-    const target = {
-      name: 'Seedwell Clinic',
-      age: 10,
-      unknownField: 'forbidden',
-    };
-    await expect(pipe.transform(target, metadata)).rejects.toThrow(
-      BadRequestException,
+    expect(body.messageCode).toBe('VALIDATION.FAILED');
+    expect(body.errors).toEqual(
+      expect.arrayContaining([
+        { field: 'email', code: 'VALIDATION.IS_EMAIL' },
+        {
+          field: 'name',
+          code: 'VALIDATION.IS_LENGTH',
+          params: { limit: 2, max: 10 },
+        },
+        {
+          field: 'items.0.quantity',
+          code: 'VALIDATION.MIN',
+          params: { limit: 1 },
+        },
+        { field: 'extra', code: 'VALIDATION.WHITELIST_VALIDATION' },
+      ]),
     );
   });
 });

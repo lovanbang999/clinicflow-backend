@@ -1,83 +1,40 @@
-<h2>Chào {{patientName}},</h2>
-
 {{#if isQueued}}
 <div class="status-alert pending">
-    <div class="status-alert-title">Đang trong danh sách chờ</div>
-    <div class="status-alert-body">Lịch hẹn của bạn hiện đang nằm trong hàng đợi. Chúng tôi sẽ thông báo ngay khi có bác sĩ sẵn sàng phục vụ bạn.</div>
+    <div class="status-alert-title">{{t "bookingConfirmation.queuedTitle"}}</div>
+    <div class="status-alert-body">{{t "bookingConfirmation.queued"}}</div>
+</div>
+{{else if isPending}}
+<div class="status-alert pending">
+    <div class="status-alert-title">{{t "bookingConfirmation.pendingTitle"}}</div>
+    <div class="status-alert-body">{{t "bookingConfirmation.pending"}}</div>
 </div>
 {{else}}
-    {{#if isPending}}
-    <div class="status-alert pending">
-        <div class="status-alert-title">Đang trong quá trình xử lý</div>
-        <div class="status-alert-body">Lịch hẹn khám bệnh của bạn đã được ghi nhận và đang trong quá trình sắp xếp lịch khám.</div>
-    </div>
-    {{else}}
-    <div class="status-alert confirmed">
-        <div class="status-alert-title">Lịch hẹn đã xác nhận thành công</div>
-        <div class="status-alert-body">Lịch hẹn khám bệnh của bạn tại {{brandName}} đã được xác nhận chính thức.</div>
-    </div>
-    {{/if}}
+<div class="status-alert confirmed">
+    <div class="status-alert-title">{{t "bookingConfirmation.confirmedTitle"}}</div>
+    <div class="status-alert-body">{{t "bookingConfirmation.confirmed"}}</div>
+</div>
 {{/if}}
 
 <div class="section-card">
-    <div class="section-title">Chi tiết lịch hẹn</div>
-    
-    <div class="detail-row">
-        <span class="detail-label">Mã đặt lịch:</span>
-        <span class="detail-value">{{bookingId}}</span>
-    </div>
-    
-    <div class="detail-row">
-        <span class="detail-label">Bác sĩ:</span>
-        <span class="detail-value">{{doctorName}}</span>
-    </div>
-    
-    <div class="detail-row">
-        <span class="detail-label">Dịch vụ:</span>
-        <span class="detail-value">{{serviceName}}</span>
-    </div>
-
-    <div class="detail-row">
-        <span class="detail-label">Thời lượng:</span>
-        <span class="detail-value">{{duration}} phút</span>
-    </div>
-
-    {{#unless isQueued}}
-    <div class="detail-row">
-        <span class="detail-label">Ngày khám:</span>
-        <span class="detail-value">{{bookingDate}}</span>
-    </div>
-    
-    <div class="detail-row">
-        <span class="detail-label">Thời gian:</span>
-        <span class="detail-value">{{startTime}} - {{endTime}}</span>
-    </div>
-    {{/unless}}
-
-    {{#if queuePosition}}
-    <div class="detail-row">
-        <span class="detail-label">Số thứ tự chờ:</span>
-        <span class="detail-value">#{{queuePosition}}</span>
-    </div>
-    
-    <div class="detail-row">
-        <span class="detail-label">Chờ dự kiến:</span>
-        <span class="detail-value">{{estimatedWaitTime}} phút</span>
-    </div>
-    {{/if}}
+    <div class="section-title">{{t "booking.details"}}</div>
+    {{field "bookingId"}}
+    {{field "doctorName"}}
+    {{field "serviceName"}}
+    {{field "duration"}}
+    {{field "bookingDate"}}
+    {{field "time"}}
+    {{field "queuePosition"}}
+    {{field "estimatedWait"}}
 </div>
-
 {{#unless isQueued}}
-<div class="section-card" style="border-left-color: #cbd5e1;">
-    <div class="section-title" style="color: #475569;">Lưu ý quan trọng</div>
-    <ul style="margin: 0; padding-left: 20px; font-size: 14px; color: #475569; line-height: 1.6;">
-        <li style="margin-bottom: 6px;">Vui lòng có mặt trước giờ hẹn 10 phút để hoàn tất thủ tục đón tiếp.</li>
-        <li style="margin-bottom: 6px;">Mang theo CMND/CCCD hoặc giấy tờ tùy thân và các hồ sơ y tế liên quan (nếu có).</li>
-        <li>Nếu cần thay đổi hoặc hủy lịch khám, quý khách vui lòng thông báo trước ít nhất 24 giờ.</li>
+<div class="section-card">
+    <div class="section-title">{{t "booking.notes"}}</div>
+    <ul class="notes">
+        <li>{{t "booking.arrive"}}</li>
+        <li>{{t "booking.bring"}}</li>
+        <li>{{t "booking.change"}}</li>
     </ul>
 </div>
 {{/unless}}
 
-<p style="margin-top: 24px;">Nếu quý khách có bất kỳ thắc mắc nào, vui lòng liên hệ với phòng khám qua số hotline để được hỗ trợ kịp thời.</p>
-
-<p>Trân trọng,<br><strong>Đội ngũ {{brandName}}</strong></p>
+<p>{{t "booking.help"}}</p>

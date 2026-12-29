@@ -142,6 +142,7 @@ export class AdminRoomsService {
         `This room still has ${activeSlots} active schedule slots.`,
         HttpStatus.BAD_REQUEST,
         'Cannot deactivate room',
+        { count: activeSlots },
       );
     }
 

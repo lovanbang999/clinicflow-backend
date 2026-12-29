@@ -206,8 +206,8 @@ describe('BookingReminderService', () => {
       expect(notificationsService.sendBookingReminder).toHaveBeenCalledWith(
         expect.objectContaining({
           bookingId: 'bk-fallback', // fallback to id when code is missing
-          doctorName: 'Bác sĩ',
-          serviceName: 'Khám tổng quát',
+          doctorName: undefined,
+          serviceName: undefined,
           startTime: '',
           endTime: '',
           duration: 30,

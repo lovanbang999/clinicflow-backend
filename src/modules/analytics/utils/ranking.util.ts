@@ -23,7 +23,7 @@ export function rankServicesByRevenue(
 
     const current = totals.get(booking.serviceId);
     totals.set(booking.serviceId, {
-      name: booking.service?.name ?? 'Chưa xác định',
+      name: booking.service?.name ?? '',
       count: (current?.count ?? 0) + 1,
       revenue: (current?.revenue ?? 0) + Number(totalAmount),
     });

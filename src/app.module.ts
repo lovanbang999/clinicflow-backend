@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { ScheduleModule } from '@nestjs/schedule';
 import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
@@ -18,6 +18,9 @@ import { JwtAuthGuard } from './core/guards/jwt-auth.guard';
 import { RateLimitGuard } from './core/guards/rate-limit.guard';
 import { PermissionsGuard } from './core/guards/permissions.guard';
 import { RedactInterceptor } from './core/interceptors/redact.interceptor';
+import { localeMiddleware } from './common/i18n/locale';
+import { CatalogueModule } from './modules/catalogue/catalogue.module';
+import { TranslateInterceptor } from './modules/catalogue/translate.interceptor';
 import { AccessModule } from './modules/access/access.module';
 import { UploadModule } from './modules/upload/upload.module';
 import { AdminModule } from './modules/admin/admin.module';
@@ -49,6 +52,7 @@ import { throttlerConfig } from './config/throttler.config';
 
     // Global modules
     PrismaModule,
+    CatalogueModule,
 
     // Feature modules
     AuthModule,
@@ -99,11 +103,19 @@ import { throttlerConfig } from './config/throttler.config';
       provide: APP_INTERCEPTOR,
       useClass: TransformInterceptor,
     },
-    // Last in the list, so it runs first on the way out
+    // The last ones run first on the way out: take out, then translate the rest
+    {
+      provide: APP_INTERCEPTOR,
+      useClass: TranslateInterceptor,
+    },
     {
       provide: APP_INTERCEPTOR,
       useClass: RedactInterceptor,
     },
   ],
 })
-export class AppModule {}
+export class AppModule implements NestModule {
+  configure(consumer: MiddlewareConsumer) {
+    consumer.apply(localeMiddleware).forRoutes('*');
+  }
+}

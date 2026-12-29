@@ -16,6 +16,10 @@ type HttpExceptionResponseObject = {
   message?: string | string[];
   error?: string;
   statusCode?: number;
+  /** Set by coded() and by the ValidationPipe. */
+  messageCode?: string;
+  params?: ApiResponse['params'];
+  errors?: ApiResponse['errors'];
 };
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -65,6 +69,8 @@ export class HttpExceptionFilter implements ExceptionFilter {
     // Otherwise, format it to our standard
     let message = 'An error occurred';
     let errorMessage = 'Error';
+    let messageCode = `HTTP.${status}`;
+    let details: Pick<ApiResponse, 'params' | 'errors'> = {};
 
     if (typeof exceptionResponse === 'string') {
       message = exceptionResponse;
@@ -80,15 +86,22 @@ export class HttpExceptionFilter implements ExceptionFilter {
       if (typeof exceptionResponse.error === 'string') {
         errorMessage = exceptionResponse.error;
       }
+      if (typeof exceptionResponse.messageCode === 'string') {
+        messageCode = exceptionResponse.messageCode;
+        errorMessage = message;
+        const { params, errors } = exceptionResponse;
+        details = { ...(params && { params }), ...(errors && { errors }) };
+      }
     }
 
     const errorResponse: ApiResponse = {
       success: false,
       statusCode: status,
       message,
-      messageCode: `HTTP.${status}`,
+      messageCode,
       errorMessage,
-      errorCode: `HTTP.${status}`,
+      errorCode: messageCode,
+      ...details,
       timestamp: new Date().toISOString(),
     };
 

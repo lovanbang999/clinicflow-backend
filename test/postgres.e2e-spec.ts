@@ -196,7 +196,7 @@ describe('PostgreSQL (e2e)', () => {
       expect(done).toHaveLength(3);
       expect(errors).toHaveLength(17);
       errors.forEach((error) =>
-        expect(codeOf(error)).toBe(MessageCodes.BOOKING_INVALID_TIME),
+        expect(codeOf(error)).toBe(MessageCodes.BOOKING_SLOT_TAKEN),
       );
       const saved = await prisma.booking.count({
         where: { doctorId, bookingDate: DAY, startTime: '09:00' },
@@ -221,7 +221,7 @@ describe('PostgreSQL (e2e)', () => {
       );
       expect(done).toHaveLength(5);
       errors.forEach((error) =>
-        expect(codeOf(error)).toBe(MessageCodes.QUEUE_SLOT_FULL),
+        expect(codeOf(error)).toBe(MessageCodes.QUEUE_FULL),
       );
     });
 

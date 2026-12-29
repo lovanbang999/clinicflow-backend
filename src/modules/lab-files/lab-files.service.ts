@@ -1,3 +1,4 @@
+import { coded } from 'src/common/exceptions/coded';
 import {
   ForbiddenException,
   Inject,
@@ -27,7 +28,7 @@ export class LabFilesService {
     user: AuthUser,
   ): Promise<{ content: Buffer; contentType: string }> {
     if (!this.storage.isValidName(name)) {
-      throw new NotFoundException('File not found');
+      throw new NotFoundException(coded('UPLOAD.NOT_FOUND', 'File not found'));
     }
     const owner = await this.labOrderRepository.findLabFileOwner(name);
     if (owner) {
@@ -39,11 +40,14 @@ export class LabFilesService {
       );
     } else if (!user.roles.includes(StaffRole.TECHNICIAN)) {
       // Only who records results previews a file that is not attached yet
-      throw new ForbiddenException('You are not allowed to view this file');
+      throw new ForbiddenException(
+        coded('UPLOAD.VIEW_DENIED', 'You are not allowed to view this file'),
+      );
     }
 
     const content = await this.storage.read(name);
-    if (!content) throw new NotFoundException('File not found');
+    if (!content)
+      throw new NotFoundException(coded('UPLOAD.NOT_FOUND', 'File not found'));
     return { content, contentType: this.storage.contentType(name) };
   }
 }

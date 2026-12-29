@@ -1,3 +1,5 @@
+import { currentLocale } from 'src/common/i18n/locale';
+import { translate } from 'src/common/i18n/translate';
 import { Injectable, Inject, Logger } from '@nestjs/common';
 import {
   GoogleGenAI,
@@ -255,8 +257,7 @@ export class AiService {
         this.logger.warn(
           `processChat exceeded ${MAX_TURNS} turns — forcing completion`,
         );
-        const maxTurnsMsg =
-          '\n\nXin lỗi, tôi không thể xử lý yêu cầu này. Vui lòng thử lại hoặc đặt câu hỏi cụ thể hơn.';
+        const maxTurnsMsg = `\n\n${translate(currentLocale(), 'assistant.askAgain')}`;
         subscriber.next({ data: { text: maxTurnsMsg } });
         fullModelText += maxTurnsMsg;
         break;

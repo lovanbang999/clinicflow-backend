@@ -100,8 +100,8 @@ export class EmergencyAccessService {
   ) {
     await this.notificationsService.notifyRole({
       role: StaffRole.CLINICAL_LEAD,
-      title: 'Mở khẩn hồ sơ',
-      content: `${user.fullName} đã mở khẩn hồ sơ của ${patientName}. Lý do: ${reason}`,
+      code: 'EMERGENCY_OPENED_LEAD',
+      params: { doctorName: user.fullName, patientName, reason },
       type: NotificationType.SYSTEM,
       metadata: { emergencyAccessId },
     });
@@ -109,8 +109,8 @@ export class EmergencyAccessService {
     try {
       await this.notificationsService.createInAppNotification({
         userId: patientUserId,
-        title: 'Hồ sơ của bạn được mở khẩn',
-        content: `Bác sĩ ${user.fullName} đã mở hồ sơ bệnh án của bạn. Lý do: ${reason}`,
+        code: 'EMERGENCY_OPENED_PATIENT',
+        params: { doctorName: user.fullName, reason },
         type: NotificationType.SYSTEM,
         metadata: { emergencyAccessId },
       });

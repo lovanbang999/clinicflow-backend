@@ -1,3 +1,4 @@
+import { coded } from 'src/common/exceptions/coded';
 import {
   BadRequestException,
   HttpStatus,
@@ -64,7 +65,9 @@ export class OffDaysService {
     today.setHours(0, 0, 0, 0);
     const offDate = new Date(date);
     if (offDate < today) {
-      throw new BadRequestException('Cannot preview off day for past dates');
+      throw new BadRequestException(
+        coded('SCHEDULE.PAST_DATE', 'Cannot preview off day for past dates'),
+      );
     }
 
     const dateStart = new Date(date);
@@ -112,7 +115,9 @@ export class OffDaysService {
     const offDate = new Date(date);
 
     if (offDate < today) {
-      throw new BadRequestException('Cannot create off day for past dates');
+      throw new BadRequestException(
+        coded('SCHEDULE.PAST_DATE', 'Cannot create off day for past dates'),
+      );
     }
 
     const existing = await this.scheduleRepository.findDoctorOffDay(
@@ -156,8 +161,8 @@ export class OffDaysService {
       await this.notificationsService.notifyRole({
         role: StaffRole.OWNER,
         type: NotificationType.ADMIN_ACTIVITY,
-        title: 'Yêu cầu nghỉ phép mới',
-        content: `Bác sĩ ${doctor.fullName} đã đăng ký nghỉ ngày ${format(offDateObj, 'dd/MM/yyyy')} với lý do: ${reason || 'Không có'}`,
+        code: 'OFF_DAY_REQUESTED',
+        params: { doctorName: doctor.fullName, date, reason },
         metadata: { offDayId: offDay.id, doctorId, date },
       });
     } catch (err) {
@@ -254,7 +259,12 @@ export class OffDaysService {
     }
 
     if (offDay.status !== OffDayStatus.PENDING) {
-      throw new BadRequestException('Off day request is already processed');
+      throw new BadRequestException(
+        coded(
+          'SCHEDULE.OFF_DAY_PROCESSED',
+          'Off day request is already processed',
+        ),
+      );
     }
 
     const doctorId = offDay.doctorId;
@@ -287,11 +297,12 @@ export class OffDaysService {
           await this.notificationsService.sendBookingCancellation({
             bookingId: booking.id,
             patientId: booking.patientProfile?.userId || undefined,
-            patientName: booking.patientProfile?.fullName || 'Bệnh nhân',
+            patientName: booking.patientProfile?.fullName ?? '',
             patientEmail,
-            doctorName: booking.doctor?.fullName || 'Bác sĩ',
-            serviceName: booking.service?.name || 'Khám bệnh',
-            bookingDate: format(new Date(booking.bookingDate), 'dd/MM/yyyy'),
+            doctorName: booking.doctor?.fullName,
+            serviceName: booking.service?.name,
+            serviceId: booking.serviceId,
+            bookingDate: booking.bookingDate,
             startTime: booking.startTime,
             duration: booking.service?.durationMinutes || 30,
             status: 'CANCELLED',
@@ -324,8 +335,8 @@ export class OffDaysService {
     // Send in-app notification to the doctor
     await this.notificationsService.createInAppNotification({
       userId: doctorId,
-      title: 'Yêu cầu nghỉ phép được phê duyệt',
-      content: `Yêu cầu nghỉ phép ngày ${format(offDateObj, 'dd/MM/yyyy')} của bạn đã được phê duyệt.`,
+      code: 'OFF_DAY_APPROVED',
+      params: { date: offDay.offDate.toISOString() },
       type: 'SYSTEM',
     });
 
@@ -343,7 +354,12 @@ export class OffDaysService {
     }
 
     if (offDay.status !== OffDayStatus.PENDING) {
-      throw new BadRequestException('Off day request is already processed');
+      throw new BadRequestException(
+        coded(
+          'SCHEDULE.OFF_DAY_PROCESSED',
+          'Off day request is already processed',
+        ),
+      );
     }
 
     // Reject (or delete) the request
@@ -358,8 +374,8 @@ export class OffDaysService {
     // Send in-app notification to the doctor
     await this.notificationsService.createInAppNotification({
       userId: offDay.doctorId,
-      title: 'Yêu cầu nghỉ phép bị từ chối',
-      content: `Yêu cầu nghỉ phép ngày ${format(new Date(offDay.offDate), 'dd/MM/yyyy')} của bạn đã bị từ chối.`,
+      code: 'OFF_DAY_REJECTED',
+      params: { date: offDay.offDate.toISOString() },
       type: 'SYSTEM',
     });
 

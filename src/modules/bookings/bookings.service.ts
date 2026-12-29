@@ -51,6 +51,14 @@ const EXAMINATION_STATUSES: BookingStatus[] = [
   BookingStatus.COMPLETED,
 ];
 
+/** Changes the front desk wants to hear about. */
+const REPORTED_STATUSES = new Set<BookingStatus>([
+  BookingStatus.CONFIRMED,
+  BookingStatus.CHECKED_IN,
+  BookingStatus.COMPLETED,
+  BookingStatus.CANCELLED,
+]);
+
 @Injectable()
 export class BookingsService {
   private readonly logger = new Logger(BookingsService.name);
@@ -327,8 +335,8 @@ export class BookingsService {
         this.notificationsService
           .createInAppNotification({
             userId: patientUserId,
-            title: 'Đã đến lượt khám của bạn',
-            content: `Bác sĩ ${updatedBooking.doctor?.fullName ?? ''} đang chờ bạn. Vui lòng di chuyển vào phòng ${updatedBooking.roomId || 'khám'}.`,
+            code: 'PATIENT_TURN',
+            params: { doctorName: updatedBooking.doctor?.fullName },
             type: NotificationType.SYSTEM,
             metadata: {
               bookingId: updatedBooking.id,
@@ -364,13 +372,7 @@ export class BookingsService {
     }
 
     // Tell the front desk about the change
-    const statusLabels: Record<string, string> = {
-      CONFIRMED: 'đã xác nhận',
-      CHECKED_IN: 'đã check-in',
-      COMPLETED: 'đã hoàn thành',
-      CANCELLED: 'đã hủy',
-    };
-    if (statusLabels[status]) {
+    if (REPORTED_STATUSES.has(status)) {
       await this.bookingNotification.notifyFrontDeskOfBooking(
         updatedBooking,
         'UPDATED',
@@ -450,7 +452,7 @@ export class BookingsService {
     if (activeExam) {
       throw new ApiException(
         MessageCodes.BOOKING_DOCTOR_BUSY,
-        'Bác sĩ đang khám cho một bệnh nhân khác. Vui lòng lưu nháp hoặc hoàn tất phiên khám hiện tại trước khi gọi bệnh nhân tiếp theo.',
+        'The doctor is still seeing another patient',
         400,
         'Start examination failed',
       );

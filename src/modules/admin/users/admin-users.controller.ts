@@ -1,3 +1,4 @@
+import { coded } from 'src/common/exceptions/coded';
 import {
   Controller,
   Get,
@@ -202,7 +203,9 @@ export class AdminUsersController {
     @CurrentUser() actor: Express.User,
   ) {
     if (actor.id === id) {
-      throw new ForbiddenException('Cannot lock your own account');
+      throw new ForbiddenException(
+        coded('USER.OWN_ACCOUNT', 'Cannot lock your own account'),
+      );
     }
     return this.staffService.setActive(id, dto.isActive, dto.reason);
   }
@@ -230,7 +233,9 @@ export class AdminUsersController {
   @ApiResponse({ status: 403, description: 'Forbidden, permission missing' })
   deleteUser(@CurrentUser('id') actorId: string, @Param('id') id: string) {
     if (actorId === id) {
-      throw new ForbiddenException('Cannot delete your own account');
+      throw new ForbiddenException(
+        coded('USER.OWN_ACCOUNT', 'Cannot delete your own account'),
+      );
     }
     return this.staffService.remove(id);
   }

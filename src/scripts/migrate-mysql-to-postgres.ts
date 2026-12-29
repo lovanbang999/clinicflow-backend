@@ -30,8 +30,25 @@ const NEW_COLUMNS = new Set([
   'users.lockedUntil',
   'audit_logs.actorRoles',
   'audit_logs.patientProfileId',
+  'users.locale',
+  'patient_profiles.locale',
+  'icd10_codes.nameEn',
+  'notifications.code',
+  'notifications.params',
+  'prescription_items.routeCode',
+  'prescription_items.frequencyCode',
+  'prescription_items.timingCode',
+  'visit_service_orders.serviceName',
 ]);
-const NEW_TABLES = new Set(['staff_role_assignments', 'emergency_accesses']);
+const NEW_TABLES = new Set([
+  'staff_role_assignments',
+  'emergency_accesses',
+  'service_translations',
+  'category_translations',
+  'room_translations',
+  'doctor_profile_translations',
+  'medicine_translations',
+]);
 /** Only in MySQL: the one role of an account, see convert_old_role(). */
 const OLD_ROLE = 'users.role';
 const ROLES_FROM_OLD: Record<string, string[]> = {
