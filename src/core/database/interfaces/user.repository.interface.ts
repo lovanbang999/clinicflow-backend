@@ -47,14 +47,9 @@ export type UserPaginationResult = Prisma.UserGetPayload<{
 export type PublicDoctorResult = Prisma.UserGetPayload<{
   select: {
     id: true;
-    email: true;
     fullName: true;
-    phone: true;
     avatar: true;
-    dateOfBirth: true;
     gender: true;
-    address: true;
-    roles: true;
     isActive: true;
     createdAt: true;
     updatedAt: true;
@@ -89,24 +84,15 @@ export type PublicDoctorResult = Prisma.UserGetPayload<{
         endTime: true;
       };
     };
-    offDays: {
-      select: {
-        offDate: true;
-        reason: true;
-      };
-    };
   };
 }>;
 
 export type PublicDoctorByIdResult = Prisma.UserGetPayload<{
   select: {
     id: true;
-    email: true;
     fullName: true;
-    phone: true;
     avatar: true;
     gender: true;
-    roles: true;
     isActive: true;
     createdAt: true;
     updatedAt: true;
@@ -126,12 +112,6 @@ export type PublicDoctorByIdResult = Prisma.UserGetPayload<{
         dayOfWeek: true;
         startTime: true;
         endTime: true;
-      };
-    };
-    offDays: {
-      select: {
-        offDate: true;
-        reason: true;
       };
     };
   };
@@ -213,7 +193,6 @@ export interface IUserRepository {
     args: Prisma.SelectSubset<T, Prisma.UserFindManyArgs>,
   ): Promise<Prisma.UserGetPayload<T>[]>;
   count(args: Prisma.UserCountArgs): Promise<number>;
-  countNewPatients(gte: Date, lte?: Date): Promise<number>;
   // Relation methods
   findByEmailOrPhone(
     email: string,

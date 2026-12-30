@@ -106,6 +106,11 @@ export const en: Messages = {
       content:
         '{number}, level {level}. Please call the person who reported it now.',
     },
+    DISEASE_DUE: {
+      title: 'Report to the health station',
+      content:
+        'Visit {visitCode}: the commune health station has to know before {time}.',
+    },
     MEDICINE_RECALLED: {
       title: 'Batch recalled',
       content: '{medicineName}, batch {lot}. {count} patients received it.',
@@ -566,6 +571,34 @@ export const en: Messages = {
     license: 'Licence {number}',
   },
 
+  /** The Excel file of the revenue report. */
+  report: {
+    byDay: 'By day',
+    byMonth: 'By month',
+    byDoctor: 'By doctor',
+    byService: 'By service',
+    byMethod: 'By payment method',
+    basis: 'Money collected minus refunds, in dong',
+    day: 'Day',
+    month: 'Month',
+    doctor: 'Doctor',
+    service: 'Service',
+    method: 'Payment method',
+    visits: 'Visits',
+    receipts: 'Receipts',
+    count: 'Times',
+    consultation: 'Consultations',
+    services: 'Services',
+    ordered: 'Services ordered',
+    medicine: 'Medicine',
+    other: 'Other',
+    discount: 'Discounts',
+    refunded: 'Refunded',
+    net: 'Collected',
+    total: 'Total',
+    medicineRow: 'Medicine, not split by doctor',
+    otherRow: 'Not linked to a doctor',
+  },
   receipt: {
     title: 'RECEIPT',
     refundTitle: 'REFUND RECEIPT',

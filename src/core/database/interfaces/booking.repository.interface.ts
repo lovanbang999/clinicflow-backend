@@ -15,13 +15,6 @@ import { UnbilledOrdersInclude } from 'src/core/database/types/prisma-payload.ty
 export const I_BOOKING_REPOSITORY = 'IBookingRepository';
 
 export interface IBookingRepository {
-  // Common counts
-  countBookingsByService(
-    serviceId: string,
-    statuses?: string[],
-  ): Promise<number>;
-  // Generic Booking CRUD
-  countBooking(args: Prisma.BookingCountArgs): Promise<number>;
   findManyBooking<T extends Prisma.BookingFindManyArgs>(
     args: Prisma.SelectSubset<T, Prisma.BookingFindManyArgs>,
   ): Promise<Prisma.BookingGetPayload<T>[]>;
@@ -75,12 +68,6 @@ export interface IBookingRepository {
     page: number,
     limit: number,
   ): Promise<[BookingWithRelations[], number]>;
-  findDoctorPatientsPaginated(
-    doctorId: string,
-    search: string | undefined,
-    page: number,
-    limit: number,
-  ): Promise<{ patients: any[]; total: number }>;
   findBookingById(id: string): Promise<BookingDetail | null>;
   findBookingWithRelations(id: string): Promise<BookingWithRelations | null>;
   findBookingsByDoctorAndDate(
@@ -189,19 +176,4 @@ export interface IBookingRepository {
       }>[],
     ]
   >;
-  // Analytics-oriented methods
-  findTodayBookingsForDoctor(userId: string): Promise<
-    Prisma.BookingGetPayload<{
-      select: {
-        id: true;
-        startTime: true;
-        endTime: true;
-        status: true;
-        source: true;
-        patientProfile: { select: { fullName: true } };
-        service: { select: { name: true } };
-      };
-    }>[]
-  >;
-  countActiveBookingsForService(serviceId: string): Promise<number>;
 }

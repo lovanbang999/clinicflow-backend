@@ -46,6 +46,8 @@ export const PERMISSIONS = [
   'emergency.open',
   'emergency.review',
   'audit.read',
+  'compliance.read', // what the law asks of the clinic, no names of patients
+  'privacy.manage', // what patients ask about their own data
   // Money
   'invoice.read',
   'invoice.edit',
@@ -174,6 +176,8 @@ export const ROLE_PERMISSIONS: Record<StaffRole, readonly Permission[]> = {
     'disease.report',
     'emergency.review',
     'audit.read',
+    'compliance.read',
+    'privacy.manage',
   ],
   OWNER: [
     'account.self',
@@ -186,6 +190,7 @@ export const ROLE_PERMISSIONS: Record<StaffRole, readonly Permission[]> = {
     'discount.approve',
     'cash.receive',
     'incident.report',
+    'compliance.read',
     'report.revenue',
   ],
 };

@@ -8,12 +8,14 @@ describe('StaffService', () => {
   const users = {
     findById: jest.fn(),
     findByEmail: jest.fn(),
+    findByPhone: jest.fn(),
     isUsernameTaken: jest.fn(),
     createStaff: jest.fn(),
     update: jest.fn(),
     setStaffRoles: jest.fn(),
     deactivateStaff: jest.fn(),
   };
+  const prisma = { user: { findFirst: jest.fn() } };
   const tokens = { revokeAllForUser: jest.fn() };
   const usersService = { clearPublicDoctorsCache: jest.fn() };
   const owner = staffUser('OWNER');
@@ -28,6 +30,7 @@ describe('StaffService', () => {
     roles: [StaffRole.NURSE],
     licenseNumber: '000020/HNO-GPHN',
     licenseIssuedAt: new Date('2020-01-01'),
+    isActive: true,
     deletedAt: null,
   };
   const newStaff = {
@@ -52,6 +55,7 @@ describe('StaffService', () => {
       tokens as never,
       usersService as never,
       access.patientAccess['auditService'],
+      prisma as never,
     );
   });
 
@@ -127,14 +131,14 @@ describe('StaffService', () => {
       service.update(owner, 'u-1', { roles: ['RECEPTIONIST'] }),
     ).rejects.toMatchObject({ status: 409 });
     users.deactivateStaff.mockResolvedValue('LAST_OWNER');
-    await expect(service.setActive('u-1', false)).rejects.toMatchObject({
+    await expect(service.setActive(owner, 'u-1', false)).rejects.toMatchObject({
       status: 409,
     });
     await expect(service.remove('u-1')).rejects.toMatchObject({ status: 409 });
   });
 
   it('ends every session of a locked account and after a password reset', async () => {
-    await service.setActive('u-1', false, 'Left');
+    await service.setActive(owner, 'u-1', false, 'Left');
     expect(tokens.revokeAllForUser).toHaveBeenCalledTimes(1);
     const { temporaryPassword } = await service.resetPassword(owner, 'u-1');
     expect(temporaryPassword.length).toBeGreaterThanOrEqual(10);
@@ -147,6 +151,38 @@ describe('StaffService', () => {
       }),
     );
     expect(tokens.revokeAllForUser).toHaveBeenCalledTimes(2);
-    expect(access.logged()).toEqual(['STAFF_PASSWORD_RESET']);
+    expect(access.logged()).toEqual(['STAFF_LOCK', 'STAFF_PASSWORD_RESET']);
+  });
+
+  it('has one clinical lead, and names who it is', async () => {
+    prisma.user.findFirst.mockResolvedValue({ fullName: 'Binh' });
+    const refused = {
+      response: { messageCode: 'USER.ONE_LEAD', params: { name: 'Binh' } },
+    };
+    const lead = { roles: [StaffRole.CLINICAL_LEAD] };
+    await expect(
+      service.create(owner, {
+        ...newStaff,
+        ...lead,
+        licenseNumber: '1',
+        licenseIssuedAt: '2020-01-01',
+      }),
+    ).rejects.toMatchObject(refused);
+    await expect(service.update(owner, 'u-1', lead)).rejects.toMatchObject(
+      refused,
+    );
+    users.findById.mockResolvedValue({ ...nurse, ...lead, isActive: false });
+    await expect(service.setActive(owner, 'u-1', true)).rejects.toMatchObject(
+      refused,
+    );
+    expect(users.createStaff).not.toHaveBeenCalled();
+    expect(users.setStaffRoles).not.toHaveBeenCalled();
+  });
+
+  it('does not give two colleagues one phone number', async () => {
+    users.findByPhone.mockResolvedValue({ id: 'u-9', accountType: 'STAFF' });
+    await expect(
+      service.create(owner, { ...newStaff, phone: '0912345678' }),
+    ).rejects.toMatchObject({ status: 409 });
   });
 });

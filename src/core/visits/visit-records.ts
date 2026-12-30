@@ -463,7 +463,9 @@ export class VisitRecords {
 
   /** Diseases the commune health station has to hear about within 24 hours. */
   private notifiable(tx: Tx, codes: string[]) {
-    return tx.notifiableDisease.findMany({ where: { code: { in: codes } } });
+    return tx.notifiableDisease.findMany({
+      where: { code: { in: codes }, isActive: true },
+    });
   }
 
   /**

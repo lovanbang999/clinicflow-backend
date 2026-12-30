@@ -2,6 +2,7 @@ import { ForbiddenException } from '@nestjs/common';
 import { staffUser } from 'src/common/testing/auth-user';
 import { CreateStaffDto } from 'src/modules/users/dto/create-staff.dto';
 import { StaffService } from 'src/modules/users/services/staff.service';
+import { TeamService } from 'src/modules/users/services/team.service';
 import { AdminUsersController } from './admin-users.controller';
 
 describe('AdminUsersController', () => {
@@ -16,6 +17,7 @@ describe('AdminUsersController', () => {
   };
   const controller = new AdminUsersController(
     service as unknown as StaffService,
+    {} as TeamService,
   );
   const owner = staffUser('OWNER');
 
@@ -39,9 +41,14 @@ describe('AdminUsersController', () => {
       { isActive: false, reason: 'Left' },
       owner,
     );
-    expect(service.setActive).toHaveBeenCalledWith('u-1', false, 'Left');
+    expect(service.setActive).toHaveBeenCalledWith(owner, 'u-1', false, 'Left');
     await controller.suspendUser('u-1', { isActive: true }, owner);
-    expect(service.setActive).toHaveBeenCalledWith('u-1', true, undefined);
+    expect(service.setActive).toHaveBeenCalledWith(
+      owner,
+      'u-1',
+      true,
+      undefined,
+    );
   });
 
   it('does not let owners lock or delete themselves', () => {

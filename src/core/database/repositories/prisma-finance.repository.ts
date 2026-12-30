@@ -48,9 +48,6 @@ export class PrismaFinanceRepository implements IFinanceRepository {
   deleteInvoice(args: Prisma.InvoiceDeleteArgs): Promise<Invoice> {
     return this.prisma.invoice.delete(args);
   }
-  groupByInvoice(args: Prisma.InvoiceGroupByArgs): Promise<unknown[]> {
-    return this.prisma.invoice.groupBy(args as never) as Promise<unknown[]>;
-  }
 
   private async recalculateTotals(tx: TransactionClient, invoiceId: string) {
     const items = await tx.invoiceItem.findMany({ where: { invoiceId } });
@@ -685,50 +682,5 @@ export class PrismaFinanceRepository implements IFinanceRepository {
         },
       }),
     ) as unknown as InvoiceDetailPostPaymentResult | null;
-  }
-
-  async findPaidInvoicesForReport(filter: { gte?: Date; lte?: Date }): Promise<
-    Array<{
-      id: string;
-      invoiceNumber: string;
-      invoiceType: string;
-      totalAmount: Prisma.Decimal | number;
-      paidAt: Date | null;
-      booking: {
-        patientProfile: { fullName: string; patientCode: string } | null;
-        doctor: { fullName: string } | null;
-      } | null;
-      payments: Array<{ paymentMethod: string }>;
-    }>
-  > {
-    return (await this.prisma.invoice.findMany({
-      where: {
-        status: 'PAID',
-        ...(filter.gte || filter.lte
-          ? { paidAt: { gte: filter.gte, lte: filter.lte } }
-          : {}),
-      },
-      include: {
-        booking: {
-          select: {
-            patientProfile: { select: { fullName: true, patientCode: true } },
-            doctor: { select: { fullName: true } },
-          },
-        },
-        payments: { select: { paymentMethod: true } },
-      },
-      orderBy: { paidAt: 'desc' },
-    })) as unknown as Array<{
-      id: string;
-      invoiceNumber: string;
-      invoiceType: string;
-      totalAmount: Prisma.Decimal | number;
-      paidAt: Date | null;
-      booking: {
-        patientProfile: { fullName: string; patientCode: string } | null;
-        doctor: { fullName: string } | null;
-      } | null;
-      payments: Array<{ paymentMethod: string }>;
-    }>;
   }
 }

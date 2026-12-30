@@ -1,3 +1,4 @@
+import type { MedicineKind } from '@prisma/client';
 import { randomInt } from 'crypto';
 import type { ErrorParams } from 'src/common/exceptions/coded';
 import { AllergyMedicine, findAllergy } from './allergy-match';
@@ -6,7 +7,7 @@ import { MONTHS_UNDER_6 } from './visit-queue';
 /** What a prescription has to meet, form and limits of circular 26/2025. Pure. */
 export interface PrescribedItem {
   /** Null when the medicine is not in the catalogue, or no longer sold. */
-  medicine: AllergyMedicine | null;
+  medicine: (AllergyMedicine & { kind?: MedicineKind }) | null;
   medicineName: string;
   dosage: string;
   frequency: string;
@@ -85,6 +86,13 @@ export function problemOf(
       return {
         code: 'PRESCRIPTION.NOT_IN_CATALOGUE',
         reason: `${medicine} is not in the catalogue`,
+        params: { medicine },
+      };
+    }
+    if (item.medicine.kind === 'SUPPLEMENT') {
+      return {
+        code: 'PRESCRIPTION.SUPPLEMENT',
+        reason: `${medicine} is a dietary supplement`,
         params: { medicine },
       };
     }

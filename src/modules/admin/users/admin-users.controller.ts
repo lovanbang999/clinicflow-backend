@@ -27,6 +27,7 @@ import { CreateStaffDto } from 'src/modules/users/dto/create-staff.dto';
 import { FilterUserDto } from 'src/modules/users/dto/filter-user.dto';
 import { AdminSuspendUserDto } from './dto/admin-suspend-user.dto';
 import { CurrentUser } from 'src/common/decorators/current-user.decorator';
+import { TeamService } from 'src/modules/users/services/team.service';
 import { UpdateStaffDto } from 'src/modules/users/dto/update-staff.dto';
 import { ResponseMessage } from 'src/common/decorators/response-message.decorator';
 import { MessageCodes } from 'src/common/constants/message-codes.const';
@@ -37,7 +38,28 @@ import { RequirePermission } from 'src/common/permissions/require-permission.dec
 @RequirePermission('staff.manage')
 @Controller('admin')
 export class AdminUsersController {
-  constructor(private readonly staffService: StaffService) {}
+  constructor(
+    private readonly staffService: StaffService,
+    private readonly team: TeamService,
+  ) {}
+
+  @Get('team')
+  @ApiOperation({
+    summary: 'Everybody who works here and how their account is',
+  })
+  getTeam() {
+    return this.team.list();
+  }
+
+  @Post('users/:id/unlock')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Lets somebody try again after wrong passwords' })
+  async unlock(
+    @CurrentUser() actor: Express.User,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.staffService.unlock(actor, id);
+  }
 
   /**
    * GET /admin/users
@@ -207,7 +229,7 @@ export class AdminUsersController {
         coded('USER.OWN_ACCOUNT', 'Cannot lock your own account'),
       );
     }
-    return this.staffService.setActive(id, dto.isActive, dto.reason);
+    return this.staffService.setActive(actor, id, dto.isActive, dto.reason);
   }
 
   /**

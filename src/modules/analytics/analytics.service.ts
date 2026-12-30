@@ -2,13 +2,11 @@ import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import { MessageCodes } from 'src/common/constants/message-codes.const';
 import { ApiException } from 'src/common/exceptions/api.exception';
 import {
-  I_BOOKING_ANALYTICS_REPOSITORY,
-  IBookingAnalyticsRepository,
-} from 'src/core/database/interfaces/booking-analytics.repository.interface';
-import {
-  I_BOOKING_REPOSITORY,
-  IBookingRepository,
-} from 'src/core/database/interfaces/booking.repository.interface';
+  getClinicTimeString,
+  getClinicTodayUtc,
+  startOfClinicMonth,
+  toDateColumn,
+} from 'src/common/utils/date.util';
 import {
   I_CLINICAL_REPOSITORY,
   IClinicalRepository,
@@ -21,7 +19,46 @@ import {
   I_PROFILE_REPOSITORY,
   IProfileRepository,
 } from 'src/core/database/interfaces/profile.repository.interface';
+import {
+  I_VISIT_ANALYTICS_REPOSITORY,
+  IVisitAnalyticsRepository,
+} from 'src/core/database/interfaces/visit-analytics.repository.interface';
+import type { DoctorVisitFacts } from 'src/core/database/interfaces/visit-analytics.repository.interface';
+import { instantsOf, periodAndBefore } from './utils/period.util';
 import { countByMonth, rankDiagnoses } from './utils/ranking.util';
+
+const DAY_MS = 86_400_000;
+const MINUTE_MS = 60_000;
+/** Monday first, by the number JavaScript gives the day. */
+const WEEK = [
+  { day: 'T2', dow: 1 },
+  { day: 'T3', dow: 2 },
+  { day: 'T4', dow: 3 },
+  { day: 'T5', dow: 4 },
+  { day: 'T6', dow: 5 },
+  { day: 'T7', dow: 6 },
+  { day: 'CN', dow: 0 },
+];
+
+const isFinished = ({ status }: Pick<DoctorVisitFacts, 'status'>) =>
+  status === 'CLINICALLY_FINISHED' || status === 'CLOSED';
+
+/** Average minutes, or null when nothing was measured. */
+function averageMinutes(spans: readonly [Date | null, Date | null][]) {
+  const minutes = spans.flatMap(([start, end]) =>
+    start && end && end >= start
+      ? [(end.getTime() - start.getTime()) / MINUTE_MS]
+      : [],
+  );
+  return minutes.length
+    ? Math.round(minutes.reduce((sum, m) => sum + m, 0) / minutes.length)
+    : null;
+}
+
+const percent = (part: number, whole: number) =>
+  whole ? Math.round((part / whole) * 100) : 0;
+/** Growth in percent. Nothing before means nothing to compare with. */
+const growth = (now: number, before: number) => percent(now - before, before);
 
 @Injectable()
 export class AnalyticsService {
@@ -32,10 +69,8 @@ export class AnalyticsService {
     private readonly clinicalRepository: IClinicalRepository,
     @Inject(I_FINANCE_ANALYTICS_REPOSITORY)
     private readonly financeAnalyticsRepository: IFinanceAnalyticsRepository,
-    @Inject(I_BOOKING_REPOSITORY)
-    private readonly bookingRepository: IBookingRepository,
-    @Inject(I_BOOKING_ANALYTICS_REPOSITORY)
-    private readonly bookingAnalyticsRepository: IBookingAnalyticsRepository,
+    @Inject(I_VISIT_ANALYTICS_REPOSITORY)
+    private readonly visits: IVisitAnalyticsRepository,
   ) {}
 
   // PATIENT ANALYTICS
@@ -99,358 +134,200 @@ export class AnalyticsService {
     return rankDiagnoses(records);
   }
 
+  /** How the visits and appointments of this month ended. */
   async getDoctorBookingStatusBreakdown(userId: string) {
-    const statuses: Array<'COMPLETED' | 'CANCELLED' | 'NO_SHOW'> = [
-      'COMPLETED',
-      'CANCELLED',
-      'NO_SHOW',
+    const { current } = periodAndBefore('month', new Date());
+    const [visits, missed] = await Promise.all([
+      this.visits.findDoctorVisits(userId, current),
+      this.visits.countMissedBookings(userId, current),
+    ]);
+
+    return [
+      { status: 'COMPLETED', count: visits.filter(isFinished).length },
+      {
+        status: 'LEFT_EARLY',
+        count: visits.filter(({ status }) => status === 'LEFT_EARLY').length,
+      },
+      { status: 'CANCELLED', count: missed.cancelled },
+      { status: 'NO_SHOW', count: missed.noShow },
     ];
-
-    const counts = await Promise.all(
-      statuses.map((status) =>
-        this.bookingAnalyticsRepository
-          .countDoctorBookings(userId, { status })
-          .then((count: number) => ({ status, count })),
-      ),
-    );
-
-    return counts;
   }
 
   async getDoctorPatientsPerMonth(userId: string) {
     const now = new Date();
-    const sixMonthsAgo = new Date(now.getFullYear(), now.getMonth() - 5, 1);
-
-    const bookings =
-      await this.bookingAnalyticsRepository.findBookingsForDoctorAnalytics({
-        doctorId: userId,
-        gte: sixMonthsAgo,
-        statuses: ['COMPLETED', 'CHECKED_IN', 'IN_PROGRESS'],
-        selectFields: 'bookingDate',
-      });
-
+    const visits = await this.visits.findDoctorVisits(userId, {
+      from: toDateColumn(startOfClinicMonth(now, -5)),
+    });
     return countByMonth(
-      bookings.flatMap((b) => b.bookingDate ?? []),
+      visits.map(({ visitDate }) => visitDate),
       6,
-      now,
+      getClinicTodayUtc(now),
     );
   }
 
   /** Summary stats with optional period filter (7d | month | 6m | year) */
   async getDoctorSummary(userId: string, period = 'month') {
-    const now = new Date();
-    let from: Date;
-    let prevFrom: Date;
-    let prevTo: Date;
+    const { current, previous } = periodAndBefore(period, new Date());
+    const [visits, before, missed, missedBefore, revenue, prevRevenue] =
+      await Promise.all([
+        this.visits.findDoctorVisits(userId, current),
+        this.visits.findDoctorVisits(userId, previous),
+        this.visits.countMissedBookings(userId, current),
+        this.visits.countMissedBookings(userId, previous),
+        this.visits.getDoctorRevenue(userId, ...instantsOf(current)),
+        this.visits.getDoctorRevenue(userId, ...instantsOf(previous)),
+      ]);
 
-    switch (period) {
-      case '7d':
-        from = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6);
-        prevFrom = new Date(from.getTime() - 7 * 86400000);
-        prevTo = new Date(from.getTime() - 1);
-        break;
-      case '6m':
-        from = new Date(now.getFullYear(), now.getMonth() - 5, 1);
-        prevFrom = new Date(now.getFullYear(), now.getMonth() - 11, 1);
-        prevTo = new Date(now.getFullYear(), now.getMonth() - 5, 0);
-        break;
-      case 'year':
-        from = new Date(now.getFullYear(), 0, 1);
-        prevFrom = new Date(now.getFullYear() - 1, 0, 1);
-        prevTo = new Date(now.getFullYear() - 1, 11, 31);
-        break;
-      default: // month
-        from = new Date(now.getFullYear(), now.getMonth(), 1);
-        prevFrom = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-        prevTo = new Date(now.getFullYear(), now.getMonth(), 0);
+    const total = visits.length;
+    const prevTotal = before.length;
+    const completed = visits.filter(isFinished).length;
+    const prevCompleted = before.filter(isFinished).length;
+    const absentCancel = missed.cancelled + missed.noShow;
+    const prevAbsentCancel = missedBefore.cancelled + missedBefore.noShow;
+
+    // Without an appointment the patient walked in
+    const sourceBreakdown = { online: 0, walkIn: 0, phone: 0 };
+    for (const { booking } of visits) {
+      if (!booking || booking.source === 'WALK_IN') sourceBreakdown.walkIn++;
+      else if (booking.source === 'ONLINE') sourceBreakdown.online++;
+      else sourceBreakdown.phone++;
     }
-
-    const [current, previous, revenue, prevRevenue] = await Promise.all([
-      this.bookingAnalyticsRepository.findBookingsForDoctorAnalytics({
-        doctorId: userId,
-        gte: from,
-        selectFields: 'status_source',
-      }),
-      this.bookingAnalyticsRepository.findBookingsForDoctorAnalytics({
-        doctorId: userId,
-        gte: prevFrom,
-        lte: prevTo,
-        selectFields: 'status',
-      }),
-      this.financeAnalyticsRepository.getDoctorConsultationRevenue(
-        userId,
-        from,
-      ),
-      this.financeAnalyticsRepository.getDoctorConsultationRevenue(
-        userId,
-        prevFrom,
-        prevTo,
-      ),
-    ]);
-
-    const total = current.length;
-    const prevTotal = previous.length;
-    const completed = current.filter((b) => b.status === 'COMPLETED').length;
-    const prevCompleted = previous.filter(
-      (b) => b.status === 'COMPLETED',
-    ).length;
-    const absentCancel = current.filter(
-      (b) => b.status === 'CANCELLED' || b.status === 'NO_SHOW',
-    ).length;
-    const prevAbsentCancel = previous.filter(
-      (b) => b.status === 'CANCELLED' || b.status === 'NO_SHOW',
-    ).length;
-
-    // Source breakdown
-    const online = current.filter(
-      (b) => (b as { source?: string }).source === 'ONLINE',
-    ).length;
-    const walkIn = current.filter(
-      (b) => (b as { source?: string }).source === 'WALK_IN',
-    ).length;
-    const phone = current.filter(
-      (b) => (b as { source?: string }).source === 'PHONE',
-    ).length;
-
-    const deltaTotal =
-      prevTotal > 0 ? Math.round(((total - prevTotal) / prevTotal) * 100) : 0;
-    const deltaCompleted =
-      prevCompleted > 0
-        ? Math.round(((completed - prevCompleted) / prevCompleted) * 100)
-        : 0;
-    const deltaAbsentCancel =
-      prevAbsentCancel > 0
-        ? Math.round(
-            ((absentCancel - prevAbsentCancel) / prevAbsentCancel) * 100,
-          )
-        : 0;
-    const deltaRevenue =
-      prevRevenue > 0
-        ? Math.round(((revenue - prevRevenue) / prevRevenue) * 100)
-        : 0;
 
     return {
       total,
       prevTotal,
-      deltaTotal,
+      deltaTotal: growth(total, prevTotal),
       completed,
       prevCompleted,
-      deltaCompleted,
+      deltaCompleted: growth(completed, prevCompleted),
       absentCancel,
       prevAbsentCancel,
-      deltaAbsentCancel,
+      deltaAbsentCancel: growth(absentCancel, prevAbsentCancel),
       revenue,
       prevRevenue,
-      deltaRevenue,
-      sourceBreakdown: { online, walkIn, phone },
-      // Static KPI placeholders – would require more data in production
-      avgMinutes: 18,
-      rating: 4.8,
+      deltaRevenue: growth(revenue, prevRevenue),
+      sourceBreakdown,
+      /** From the first look at the patient to the signature, tests included. */
+      avgMinutes: averageMinutes(
+        visits.map(({ seenAt, signedAt }) => [seenAt, signedAt]),
+      ),
     };
   }
 
-  /** Ten most recent patients seen by this doctor */
+  /** The ten latest visits of this doctor */
   async getDoctorRecentPatients(userId: string) {
-    return this.bookingAnalyticsRepository.findRecentBookingsForDoctor(
-      userId,
-      10,
-    );
+    return this.visits.findDoctorVisitRows(userId, {}, 10);
   }
 
-  /** Today's appointments as a timeline for this doctor */
+  /** Today: everybody who arrived, and the appointments still expected or missed. */
   async getDoctorTodaySchedule(userId: string) {
-    return this.bookingRepository.findTodayBookingsForDoctor(userId);
+    const today = getClinicTodayUtc();
+    const [visits, bookings] = await Promise.all([
+      this.visits.findDoctorVisitRows(userId, { from: today, to: today }),
+      this.visits.findBookingsWithoutVisit(userId, today),
+    ]);
+
+    return [
+      ...visits.map((visit) => ({
+        id: visit.id,
+        time: visit.booking?.startTime ?? getClinicTimeString(visit.arrivedAt),
+        patientName: visit.patientProfile.fullName,
+        visit: { status: visit.status, station: visit.station },
+        booking: null,
+      })),
+      ...bookings.map((booking) => ({
+        id: booking.id,
+        time: booking.startTime,
+        patientName: booking.patientProfile.fullName,
+        visit: null,
+        booking: {
+          status: booking.status,
+          serviceName: booking.service?.name ?? null,
+        },
+      })),
+    ].sort((a, b) => (a.time ?? '').localeCompare(b.time ?? ''));
   }
 
   /**
-   * Booking count heatmap by hour × day-of-week.
-   * Returns a 24-length array (hours 0-23), each element is a 7-length array (Sun=0 … Sat=6).
-   * Only looks at the last 12 weeks so data stays relevant.
+   * Arrivals by hour and day of the week, over the last 12 weeks.
+   * 24 rows (hours 0-23) of 7 numbers (Sun=0 … Sat=6).
    */
   async getDoctorHeatmap(userId: string) {
-    const now = new Date();
-    const twelveWeeksAgo = new Date(now.getTime() - 84 * 24 * 60 * 60 * 1000);
-
-    const bookings =
-      await this.bookingAnalyticsRepository.findBookingsForHeatmap({
-        doctorId: userId,
-        gte: twelveWeeksAgo,
-        statuses: ['COMPLETED', 'CHECKED_IN', 'IN_PROGRESS', 'NO_SHOW'],
-      });
-
-    // Build a 24×7 matrix initialised to 0
-    const matrix: number[][] = Array.from(
-      { length: 24 },
-      () => Array(7).fill(0) as number[],
-    );
-
-    for (const b of bookings) {
-      // day-of-week derived from bookingDate
-      const dow = new Date(b.bookingDate).getDay(); // 0=Sun … 6=Sat
-      // hour derived from startTime (stored as "HH:MM" or "HH:MM:SS")
-      if (!b.startTime) continue;
-      const hour = parseInt(String(b.startTime).split(':')[0], 10);
-      if (hour >= 0 && hour < 24) {
-        matrix[hour][dow]++;
-      }
+    const visits = await this.visits.findDoctorVisits(userId, {
+      from: new Date(getClinicTodayUtc().getTime() - 84 * DAY_MS),
+    });
+    const matrix = Array.from({ length: 24 }, () => Array<number>(7).fill(0));
+    for (const { visitDate, arrivedAt } of visits) {
+      const hour = Number(getClinicTimeString(arrivedAt).slice(0, 2));
+      matrix[hour][visitDate.getUTCDay()]++;
     }
-
     return matrix;
   }
 
   /**
-   * 6 real clinical KPIs for the doctor.
-   * Computed from the last 6 months of data:
-   *  1. avgWaitMinutes  – average estimatedWaitMinutes from BookingQueue
-   *  2. returnRate      – % patients with > 1 booking with this doctor
-   *  3. labOrderRate    – % completed visits that had at least 1 lab order
-   *  4. icdUsageRate    – % medical records with an ICD-10 code set
-   *  5. newPatientRate  – % patients visiting this doctor for the first time
-   *  6. followUpRate    – % medical records with a followUpDate set
+   * Clinical figures of the last 6 months:
+   *  1. avgWaitMinutes  – from arrival until the doctor takes the patient
+   *  2. returnRate      – % patients with more than one visit to this doctor
+   *  3. labOrderRate    – % medical records with a test
+   *  4. icdUsageRate    – % medical records with an ICD-10 code
+   *  5. newPatientRate  – % patients on their first visit to this doctor
+   *  6. followUpRate    – % medical records with a follow-up date
    */
   async getDoctorClinicalKPIs(userId: string) {
-    const now = new Date();
-    const sixMonthsAgo = new Date(now.getFullYear(), now.getMonth() - 5, 1);
-
-    // Fetch bookings in parallel with medical records
-    const [bookings, records] = await Promise.all([
-      this.bookingAnalyticsRepository.findBookingsForClinicalKPIs({
-        doctorId: userId,
-        gte: sixMonthsAgo,
-        statuses: ['COMPLETED', 'CHECKED_IN', 'IN_PROGRESS'],
-      }),
+    const since = startOfClinicMonth(new Date(), -5);
+    const firstDay = toDateColumn(since);
+    const [allVisits, records] = await Promise.all([
+      this.visits.findDoctorVisits(userId),
       this.clinicalRepository.findMedicalRecordsForKPIs({
         doctorId: userId,
-        gte: sixMonthsAgo,
+        gte: since,
       }),
     ]);
 
-    const totalBookings = bookings.length;
+    const visits = allVisits.filter(({ visitDate }) => visitDate >= firstDay);
+    const visitsOf = new Map<string, number>();
+    for (const { patientProfileId } of allVisits) {
+      visitsOf.set(patientProfileId, (visitsOf.get(patientProfileId) ?? 0) + 1);
+    }
+    const patients = [...new Set(visits.map((v) => v.patientProfileId))];
+    const returned = patients.filter((id) => visitsOf.get(id)! > 1).length;
+
     const totalRecords = records.length;
-
-    // 1. Avg wait minutes
-    const waits = bookings
-      .map((b) => b.queueRecord?.estimatedWaitMinutes ?? null)
-      .filter((v): v is number => v !== null);
-    const avgWaitMinutes = waits.length
-      ? Math.round(waits.reduce((s, v) => s + v, 0) / waits.length)
-      : 0;
-
-    // 2 & 5. Return rate / new patient rate
-    const allTimeBookings =
-      await this.bookingAnalyticsRepository.findAllPatientIdsForDoctor(userId);
-    const visitCountByPatient: Record<string, number> = {};
-    for (const b of allTimeBookings) {
-      visitCountByPatient[b.patientProfileId] =
-        (visitCountByPatient[b.patientProfileId] ?? 0) + 1;
-    }
-    const periodPatientIds = new Set(bookings.map((b) => b.patientProfileId));
-    let returnPatients = 0;
-    let newPatients = 0;
-    for (const pid of periodPatientIds) {
-      const count = visitCountByPatient[pid] ?? 0;
-      if (count > 1) returnPatients++;
-      else newPatients++;
-    }
-    const totalDistinct = periodPatientIds.size || 1;
-    const returnRate = Math.round((returnPatients / totalDistinct) * 100);
-    const newPatientRate = Math.round((newPatients / totalDistinct) * 100);
-
-    // 3. Lab order rate
-    const withLab = records.filter((r) => r.labOrders.length > 0).length;
-    const labOrderRate = totalRecords
-      ? Math.round((withLab / totalRecords) * 100)
-      : 0;
-
-    // 4. ICD-10 usage rate
-    const withIcd = records.filter((r) => !!r.diagnosisCode).length;
-    const icdUsageRate = totalRecords
-      ? Math.round((withIcd / totalRecords) * 100)
-      : 0;
-
-    // 6. Follow-up rate
-    const withFollowUp = records.filter((r) => !!r.followUpDate).length;
-    const followUpRate = totalRecords
-      ? Math.round((withFollowUp / totalRecords) * 100)
-      : 0;
+    const share = (test: (record: (typeof records)[number]) => boolean) =>
+      percent(records.filter(test).length, totalRecords);
 
     return {
-      avgWaitMinutes,
-      returnRate,
-      labOrderRate,
-      icdUsageRate,
-      newPatientRate,
-      followUpRate,
-      meta: {
-        totalBookings,
-        totalRecords,
-        periodMonths: 6,
-      },
+      avgWaitMinutes: averageMinutes(
+        visits.map(({ arrivedAt, seenAt }) => [arrivedAt, seenAt]),
+      ),
+      returnRate: percent(returned, patients.length),
+      labOrderRate: share(({ labOrders }) => labOrders.length > 0),
+      icdUsageRate: share(({ diagnosisCode }) => !!diagnosisCode),
+      newPatientRate: percent(patients.length - returned, patients.length),
+      followUpRate: share(({ followUpDate }) => !!followUpDate),
+      meta: { totalVisits: visits.length, totalRecords, periodMonths: 6 },
     };
   }
 
-  /** Expose top 5 services for a specific doctor */
+  /** The five services this doctor ordered or did most, with a result */
   async getDoctorTopServices(userId: string) {
-    const bookings =
-      await this.bookingAnalyticsRepository.findDoctorCompletedServices(userId);
-
-    const freq: Record<string, number> = {};
-    for (const b of bookings) {
-      if (b.service?.name) {
-        freq[b.service.name] = (freq[b.service.name] ?? 0) + 1;
-      }
-    }
-
-    const top = Object.entries(freq)
-      .map(([name, count]) => ({ name, count }))
-      .sort((a, b) => b.count - a.count)
-      .slice(0, 5);
-
-    return top;
+    return this.visits.findDoctorTopServices(userId, 5);
   }
 
-  /** Expose actual daily booking counts of the current week for a doctor */
+  /** Visits on each day of this week */
   async getDoctorWeeklyBookings(userId: string) {
-    const now = new Date();
-    const day = now.getDay();
-    // Monday is index 1, Sunday is index 0. Let's adjust diff to get Monday.
-    const diff = now.getDate() - day + (day === 0 ? -6 : 1);
-    const startOfWeek = new Date(now.setDate(diff));
-    startOfWeek.setHours(0, 0, 0, 0);
-
-    const endOfWeek = new Date(startOfWeek);
-    endOfWeek.setDate(startOfWeek.getDate() + 6);
-    endOfWeek.setHours(23, 59, 59, 999);
-
-    const bookings =
-      await this.bookingAnalyticsRepository.findBookingsForDoctorAnalytics({
-        doctorId: userId,
-        gte: startOfWeek,
-        lte: endOfWeek,
-        selectFields: 'bookingDate',
-      });
-
-    const days = [
-      { day: 'T2', dow: 1, count: 0 },
-      { day: 'T3', dow: 2, count: 0 },
-      { day: 'T4', dow: 3, count: 0 },
-      { day: 'T5', dow: 4, count: 0 },
-      { day: 'T6', dow: 5, count: 0 },
-      { day: 'T7', dow: 6, count: 0 },
-      { day: 'CN', dow: 0, count: 0 },
-    ];
-
-    for (const b of bookings) {
-      if (!b.bookingDate) continue;
-      const date = new Date(b.bookingDate);
-      const dow = date.getDay();
-      const match = days.find((d) => d.dow === dow);
-      if (match) {
-        match.count++;
-      }
-    }
-
-    return days.map(({ day, count }) => ({ day, count }));
+    const today = getClinicTodayUtc();
+    const sinceMonday = (today.getUTCDay() + 6) % 7;
+    const monday = new Date(today.getTime() - sinceMonday * DAY_MS);
+    const visits = await this.visits.findDoctorVisits(userId, {
+      from: monday,
+      to: new Date(monday.getTime() + 6 * DAY_MS),
+    });
+    return WEEK.map(({ day, dow }) => ({
+      day,
+      count: visits.filter(({ visitDate }) => visitDate.getUTCDay() === dow)
+        .length,
+    }));
   }
 
   private async getPatientProfile(userId: string) {

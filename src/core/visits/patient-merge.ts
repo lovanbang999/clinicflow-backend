@@ -21,6 +21,7 @@ export const PATIENT_TABLES = [
   'service_requests',
   'incidents',
   'recall_calls',
+  'data_requests',
   'ai_chat_sessions',
 ] as const;
 

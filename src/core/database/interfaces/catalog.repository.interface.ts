@@ -1,4 +1,4 @@
-import { Category, Service, Room, Prisma, PerformerType } from '@prisma/client';
+import { Category, Room, Prisma, PerformerType } from '@prisma/client';
 import {
   ServiceDetailResult,
   ServiceWithFiltersResult,
@@ -60,15 +60,9 @@ export interface ICatalogRepository {
   findServiceById(
     id: string,
   ): Promise<Prisma.ServiceGetPayload<{ include: { category: true } }> | null>;
-  findServiceByName(name: string, excludeId?: string): Promise<Service | null>;
-  createService(data: Prisma.ServiceUncheckedCreateInput): Promise<Service>;
   findServices(
     where: Prisma.ServiceWhereInput,
   ): Promise<Prisma.ServiceGetPayload<{ include: { category: true } }>[]>;
-  updateService(
-    id: string,
-    data: Prisma.ServiceUncheckedUpdateInput,
-  ): Promise<Service>;
   findUnique<T extends Prisma.ServiceFindUniqueArgs>(
     args: Prisma.SelectSubset<T, Prisma.ServiceFindUniqueArgs>,
   ): Promise<Prisma.ServiceGetPayload<T> | null>;
@@ -123,20 +117,7 @@ export interface ICatalogRepository {
       _count: { select: { scheduleSlots: true; doctorProfiles: true } };
     };
   }> | null>;
-  getServiceDashboardStats(startOfMonth: Date): Promise<{
-    totalServices: number;
-    activeServices: number;
-    newThisMonth: number;
-  }>;
-  findAdminServicesPage(
-    filters: { isActive?: boolean; search?: string; category?: string },
-    page?: number,
-    limit?: number,
-  ): Promise<
-    [Prisma.ServiceGetPayload<{ include: { category: true } }>[], number]
-  >;
   findServiceDetailById(id: string): Promise<ServiceDetailResult | null>;
-  findServiceByName(name: string, excludeId?: string): Promise<Service | null>;
   findActiveRooms(): Promise<
     Prisma.RoomGetPayload<{
       select: { id: true; name: true; type: true };

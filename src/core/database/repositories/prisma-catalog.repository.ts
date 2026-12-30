@@ -7,7 +7,7 @@ import {
   ActiveServiceWithDoctorsResult,
 } from '../interfaces/catalog.repository.interface';
 import { PrismaService } from '../prisma/prisma.service';
-import { Category, Prisma, Service, Room } from '@prisma/client';
+import { Category, Prisma, Room } from '@prisma/client';
 import { getSkip } from 'src/common/utils/pagination.util';
 import { containsText, matchesSearch } from 'src/common/utils/search-text.util';
 
@@ -96,25 +96,6 @@ export class PrismaCatalogRepository implements ICatalogRepository {
     });
   }
 
-  async findServiceByName(
-    name: string,
-    excludeId?: string,
-  ): Promise<Service | null> {
-    const where: Prisma.ServiceWhereInput = {
-      name: { equals: name },
-    };
-    if (excludeId) {
-      where.id = { not: excludeId };
-    }
-    return this.prisma.service.findFirst({ where });
-  }
-
-  async createService(
-    data: Prisma.ServiceUncheckedCreateInput,
-  ): Promise<Service> {
-    return this.prisma.service.create({ data });
-  }
-
   async findServices(
     where: Prisma.ServiceWhereInput,
   ): Promise<Prisma.ServiceGetPayload<{ include: { category: true } }>[]> {
@@ -123,13 +104,6 @@ export class PrismaCatalogRepository implements ICatalogRepository {
       include: { category: true },
       orderBy: { name: 'asc' },
     });
-  }
-
-  async updateService(
-    id: string,
-    data: Prisma.ServiceUncheckedUpdateInput,
-  ): Promise<Service> {
-    return this.prisma.service.update({ where: { id }, data });
   }
   async findUnique<T extends Prisma.ServiceFindUniqueArgs>(
     args: Prisma.SelectSubset<T, Prisma.ServiceFindUniqueArgs>,
@@ -328,66 +302,6 @@ export class PrismaCatalogRepository implements ICatalogRepository {
         _count: { select: { scheduleSlots: true; doctorProfiles: true } };
       };
     }> | null>;
-  }
-
-  async getServiceDashboardStats(startOfMonth: Date): Promise<{
-    totalServices: number;
-    activeServices: number;
-    newThisMonth: number;
-  }> {
-    const [totalServices, activeServices, newThisMonth] = await Promise.all([
-      this.prisma.service.count(),
-      this.prisma.service.count({ where: { isActive: true } }),
-      this.prisma.service.count({
-        where: { createdAt: { gte: startOfMonth } },
-      }),
-    ]);
-
-    return {
-      totalServices,
-      activeServices,
-      newThisMonth,
-    };
-  }
-
-  async findAdminServicesPage(
-    filters: { isActive?: boolean; search?: string; category?: string },
-    page = 1,
-    limit = 10,
-  ): Promise<
-    [Prisma.ServiceGetPayload<{ include: { category: true } }>[], number]
-  > {
-    const { isActive, search, category } = filters;
-    const skip = getSkip(page, limit);
-    const where: Prisma.ServiceWhereInput = {};
-
-    if (typeof isActive === 'boolean') {
-      where.isActive = isActive;
-    }
-
-    if (category && category !== 'all') {
-      where.categoryId = category;
-    }
-
-    if (search) {
-      where.OR = [matchesSearch(search), { description: containsText(search) }];
-    }
-
-    const [services, total] = await Promise.all([
-      this.prisma.service.findMany({
-        where,
-        include: { category: true },
-        skip,
-        take: limit,
-        orderBy: { createdAt: 'desc' },
-      }),
-      this.prisma.service.count({ where }),
-    ]);
-
-    return [services, total] as [
-      Prisma.ServiceGetPayload<{ include: { category: true } }>[],
-      number,
-    ];
   }
 
   async findServiceDetailById(id: string): Promise<ServiceDetailResult | null> {

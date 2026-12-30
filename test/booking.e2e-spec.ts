@@ -161,6 +161,8 @@ describe('Booking Clinical Flow Integration (e2e)', () => {
 
     const body = res.body as DoctorsResponse;
     expect(body.success).toBe(true);
+    // Anybody can read this list
+    expect(res.text).not.toMatch(/"(email|phone|dateOfBirth|address|offDays)"/);
     if (body.data?.users && body.data.users.length > 0) {
       const doc = body.data.users[0];
       doctorId = doc.id;

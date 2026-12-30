@@ -62,7 +62,13 @@ export const Text = ({
 export const Id = (options: Options = {}) => field(options, {}, IsUUID());
 
 export const Ids = (options: Options = {}) =>
-  field(options, {}, IsArray(), ArrayMaxSize(200), IsUUID('4', { each: true }));
+  field(
+    options,
+    {},
+    IsArray(),
+    ArrayMaxSize(200),
+    IsUUID(undefined, { each: true }),
+  );
 
 export const Yes = (options: Options = {}) => field(options, {}, IsBoolean());
 

@@ -1,6 +1,7 @@
 import { ISystemRepository } from 'src/core/database/interfaces/system.repository.interface';
 import { VisitDesk } from 'src/core/visits/visit-desk';
 import { VisitStore } from 'src/core/visits/visit-store';
+import { AuditService } from 'src/modules/access/audit.service';
 import { AdminSettingsService } from './admin-settings.service';
 import { ClinicProfileController } from './clinic-profile.controller';
 
@@ -11,6 +12,7 @@ describe('ClinicProfileController', () => {
       { findConfigByCategory } as unknown as ISystemRepository,
       {} as VisitStore,
       {} as VisitDesk,
+      {} as AuditService,
     ),
   );
 

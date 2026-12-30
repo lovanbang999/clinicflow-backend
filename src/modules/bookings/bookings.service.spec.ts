@@ -7,6 +7,7 @@ import { I_BOOKING_ANALYTICS_REPOSITORY } from 'src/core/database/interfaces/boo
 import { I_BOOKING_REPOSITORY } from 'src/core/database/interfaces/booking.repository.interface';
 import { I_CATALOG_REPOSITORY } from 'src/core/database/interfaces/catalog.repository.interface';
 import { I_PROFILE_REPOSITORY } from 'src/core/database/interfaces/profile.repository.interface';
+import { I_VISIT_ANALYTICS_REPOSITORY } from 'src/core/database/interfaces/visit-analytics.repository.interface';
 import { I_SCHEDULE_REPOSITORY } from 'src/core/database/interfaces/schedule.repository.interface';
 import { I_USER_REPOSITORY } from 'src/core/database/interfaces/user.repository.interface';
 import { I_VISIT_SERVICE_ORDER_REPOSITORY } from 'src/core/database/interfaces/visit-service-order.repository.interface';
@@ -134,6 +135,7 @@ describe('BookingsService Unit Tests', () => {
           provide: I_BOOKING_ANALYTICS_REPOSITORY,
           useValue: mockBookingRepository,
         },
+        { provide: I_VISIT_ANALYTICS_REPOSITORY, useValue: {} },
         { provide: I_USER_REPOSITORY, useValue: mockUserRepository },
         { provide: I_CATALOG_REPOSITORY, useValue: mockCatalogRepository },
         { provide: I_PROFILE_REPOSITORY, useValue: mockProfileRepository },
