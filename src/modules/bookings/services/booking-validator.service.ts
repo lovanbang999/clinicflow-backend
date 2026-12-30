@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { BookingStatus, StaffRole } from '@prisma/client';
+import { BookingStatus, OffDayStatus, StaffRole } from '@prisma/client';
 import { MessageCodes } from 'src/common/constants/message-codes.const';
 import { ApiException } from 'src/common/exceptions/api.exception';
 import {
@@ -155,6 +155,8 @@ export class BookingValidatorService {
       );
     }
 
+    await this.requireDoctorHere(doctorId, bookingDate, startTime);
+
     // 6. startTime validation (only for pre-bookings)
     if (isPreBooked && startTime) {
       if (
@@ -187,6 +189,30 @@ export class BookingValidatorService {
         'Booking validation failed',
       );
     }
+  }
+
+  /** Approved leave: whole days, or half a day kept as a break. */
+  private async requireDoctorHere(
+    doctorId: string,
+    bookingDate: string,
+    startTime?: string,
+  ): Promise<void> {
+    const day = new Date(bookingDate);
+    const [offDay, breaks] = await Promise.all([
+      this.scheduleRepository.findDoctorOffDay(doctorId, day),
+      this.scheduleRepository.findDoctorBreakTimes(doctorId, day, day),
+    ]);
+    const isAway =
+      offDay?.status === OffDayStatus.APPROVED ||
+      (!!startTime &&
+        breaks.some((b) => b.startTime <= startTime && startTime < b.endTime));
+    if (!isAway) return;
+    throw new ApiException(
+      MessageCodes.BOOKING_DOCTOR_OFF,
+      'Doctor is away at this time',
+      400,
+      'Booking validation failed',
+    );
   }
 
   /**

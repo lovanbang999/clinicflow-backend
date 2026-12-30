@@ -1,7 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { TransformInterceptor } from './transform.interceptor';
 import { Reflector } from '@nestjs/core';
-import { ExecutionContext, CallHandler } from '@nestjs/common';
+import { CallHandler, ExecutionContext, StreamableFile } from '@nestjs/common';
 import { firstValueFrom, of } from 'rxjs';
 
 interface MockResponse {
@@ -61,6 +61,14 @@ describe('TransformInterceptor', () => {
 
   it('should be defined', () => {
     expect(interceptor).toBeDefined();
+  });
+
+  it('sends a file as it is', async () => {
+    const file = new StreamableFile(Buffer.from('<p>Phiếu thu</p>'));
+    const sent: unknown = await intercept(createMockContext(), {
+      handle: () => of(file),
+    });
+    expect(sent).toBe(file);
   });
 
   it('should wrap a successful raw response in standard ApiResponse structure', async () => {

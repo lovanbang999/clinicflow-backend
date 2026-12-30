@@ -29,6 +29,11 @@ import { LabFilesModule } from './modules/lab-files/lab-files.module';
 import { LabOrdersModule } from './modules/lab-orders/lab-orders.module';
 import { BillingModule } from './modules/billing/billing.module';
 import { ReceptionistAnalyticsModule } from './modules/receptionist/analytics/receptionist-analytics.module';
+import { AppointmentsModule } from './modules/appointments/appointments.module';
+import { CashModule } from './modules/cash/cash.module';
+import { PharmacyModule } from './modules/pharmacy/pharmacy.module';
+import { SafetyModule } from './modules/safety/safety.module';
+import { PatientsModule } from './modules/patients/patients.module';
 import { VisitsModule } from './modules/visits/visits.module';
 import { VisitServiceOrdersModule } from './modules/visit-service-orders/visit-service-orders.module';
 import { CategoriesModule } from './modules/categories/categories.module';
@@ -73,6 +78,11 @@ import { throttlerConfig } from './config/throttler.config';
     BillingModule,
     ReceptionistAnalyticsModule,
     VisitsModule,
+    PatientsModule,
+    AppointmentsModule,
+    CashModule,
+    PharmacyModule,
+    SafetyModule,
     VisitServiceOrdersModule,
     CategoriesModule,
     AnalyticsModule,

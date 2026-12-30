@@ -68,6 +68,8 @@ const PARAM_FORMATS: Record<
   (locale: Locale, value: string | number) => string
 > = {
   date: (locale, value) => formatDate(locale, String(value)),
+  from: (locale, value) => formatDate(locale, String(value)),
+  to: (locale, value) => formatDate(locale, String(value)),
   amount: (locale, value) => formatMoney(locale, Number(value)),
   status: (locale, value) => term(locale, 'bookingStatus', value),
   invoiceType: (locale, value) => term(locale, 'invoiceType', value),

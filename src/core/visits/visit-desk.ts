@@ -1,5 +1,10 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
-import { PaymentMethod, Prisma, StaffRole } from '@prisma/client';
+import {
+  DiscountRequest,
+  PaymentMethod,
+  Prisma,
+  StaffRole,
+} from '@prisma/client';
 import { randomUUID } from 'crypto';
 import { ApiException } from 'src/common/exceptions/api.exception';
 import { getClinicTodayUtc } from 'src/common/utils/date.util';
@@ -15,6 +20,7 @@ export interface WalkInInput {
   doctorId: string;
   urgent?: boolean;
   pregnant?: boolean;
+  patientNotes?: string;
   services: OrderInput[];
 }
 
@@ -32,6 +38,9 @@ export interface PaymentInput {
   method: PaymentMethod;
   transactionRef?: string;
   note?: string;
+  cashGiven?: number;
+  /** Chosen by the screen. The same key again is the same payment. */
+  idempotencyKey?: string;
 }
 
 const DEFAULT_WALK_INS = 10;
@@ -62,6 +71,7 @@ export class VisitDesk {
           visitDate: today,
           urgent,
           pregnant: input.pregnant,
+          patientNotes: input.patientNotes,
           directServices: input.services,
         },
         actorId,
@@ -278,11 +288,22 @@ export class VisitDesk {
   receipt(
     visitId: string,
     type: 'PAY' | 'REFUND',
-    { chargeIds, amount, method, transactionRef, note }: PaymentInput,
+    { chargeIds, amount, ...payment }: PaymentInput,
     actorId: string,
   ): Promise<string> {
     return this.store.transaction(async (tx) => {
       const { state } = await this.store.read(tx, visitId);
+      const again = await this.receiptOf(tx, visitId, payment.idempotencyKey);
+      if (again) return again;
+      if (type === 'PAY') await this.requireDecided(tx, visitId);
+      const { cashGiven } = payment;
+      if (cashGiven !== undefined && cashGiven < amount) {
+        throw new ApiException(
+          'BILLING.CASH_SHORT',
+          'The patient gave less than the total',
+          HttpStatus.UNPROCESSABLE_ENTITY,
+        );
+      }
       const due = state.charges
         .filter((c) => chargeIds.includes(c.id))
         .reduce((sum, c) => sum + c.amount, 0);
@@ -301,9 +322,139 @@ export class VisitDesk {
         visitId,
         { type, chargeIds: [...new Set(chargeIds)] },
         actorId,
-        { payment: { method, transactionRef, note } },
+        { payment },
       );
       return receipt!.id;
+    });
+  }
+
+  /** The answer got lost and the screen asks again: one payment, one receipt. */
+  private async receiptOf(
+    tx: Tx,
+    visitId: string,
+    idempotencyKey?: string,
+  ): Promise<string | null> {
+    if (!idempotencyKey) return null;
+    const receipt = await tx.receipt.findUnique({
+      where: { idempotencyKey },
+      select: { id: true, visitId: true },
+    });
+    if (!receipt) return null;
+    if (receipt.visitId === visitId) return receipt.id;
+    throw new ApiException(
+      'BILLING.KEY_REUSED',
+      'This payment belongs to another visit',
+      HttpStatus.CONFLICT,
+    );
+  }
+
+  // ── Discounts ──────────────────────────────────────────────────────────
+
+  private async requireDecided(tx: Tx, visitId: string): Promise<void> {
+    const pending = await tx.discountRequest.findFirst({
+      where: { visitId, status: 'PENDING' },
+      select: { id: true },
+    });
+    if (!pending) return;
+    throw new ApiException(
+      'BILLING.DISCOUNT_PENDING',
+      'The owner has not answered about the discount yet',
+      HttpStatus.CONFLICT,
+      'Wait, or drop the request',
+    );
+  }
+
+  /** The same percentage on every unpaid line, medicine excepted. */
+  discountAll(
+    visitId: string,
+    input: { percent: number; reason: string; limit: number },
+    actorId: string,
+  ): Promise<void> {
+    return this.store.transaction((tx) =>
+      this.applyDiscount(tx, visitId, input, actorId),
+    );
+  }
+
+  private async applyDiscount(
+    tx: Tx,
+    visitId: string,
+    input: { percent: number; reason: string; limit: number },
+    actorId: string,
+  ): Promise<void> {
+    const { state } = await this.store.read(tx, visitId);
+    const lines = state.charges.filter(
+      (c) =>
+        c.kind !== 'MEDICINE' && (c.status === 'UNPAID' || c.status === 'OWED'),
+    );
+    if (lines.length === 0) {
+      throw new ApiException(
+        'BILLING.NOTHING_TO_PAY',
+        'No line can be discounted',
+        HttpStatus.CONFLICT,
+      );
+    }
+    for (const { id: chargeId } of lines) {
+      await this.store.move(
+        tx,
+        visitId,
+        { type: 'DISCOUNT', chargeId, ...input },
+        actorId,
+      );
+    }
+  }
+
+  /** More than the cashier may give: the owner decides. */
+  askDiscount(
+    visitId: string,
+    input: { percent: number; reason: string; note?: string },
+    actorId: string,
+  ): Promise<DiscountRequest> {
+    return this.store.transaction(async (tx) => {
+      const { state } = await this.store.read(tx, visitId);
+      if (!state.charges.some((c) => c.status === 'UNPAID')) {
+        throw new ApiException(
+          'BILLING.NOTHING_TO_PAY',
+          'No line can be discounted',
+          HttpStatus.CONFLICT,
+        );
+      }
+      await this.requireDecided(tx, visitId);
+      return tx.discountRequest.create({
+        data: { visitId, requestedById: actorId, ...input },
+      });
+    });
+  }
+
+  decideDiscount(
+    requestId: string,
+    status: 'APPROVED' | 'REFUSED' | 'DROPPED',
+    actorId: string,
+  ): Promise<DiscountRequest> {
+    return this.store.transaction(async (tx) => {
+      const { count } = await tx.discountRequest.updateMany({
+        where: { id: requestId, status: 'PENDING' },
+        data: { status, decidedById: actorId, decidedAt: new Date() },
+      });
+      if (count === 0) {
+        throw new ApiException(
+          'BILLING.REQUEST_DECIDED',
+          'Somebody has already decided this',
+          HttpStatus.CONFLICT,
+        );
+      }
+      const request = await tx.discountRequest.findUniqueOrThrow({
+        where: { id: requestId },
+      });
+      if (status === 'APPROVED') {
+        const { visitId, percent, reason } = request;
+        await this.applyDiscount(
+          tx,
+          visitId,
+          { percent, reason, limit: 100 },
+          actorId,
+        );
+      }
+      return request;
     });
   }
 

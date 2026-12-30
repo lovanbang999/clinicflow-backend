@@ -39,7 +39,7 @@ import {
   legacyOrderStatus,
   legacyVisitStep,
 } from './visit-legacy';
-import { priorityOf } from './visit-queue';
+import { mayBePregnant, priorityOf } from './visit-queue';
 import { PrismaService } from '../database/prisma/prisma.service';
 import { lockDoctor, lockVisit } from '../database/row-lock';
 import { SequenceService } from '../database/sequence.service';
@@ -59,6 +59,11 @@ export interface OrderInput {
   note?: string | null;
   sentOutTo?: string | null;
   expectedAt?: Date | null;
+  /** The same test again in this visit: why. */
+  repeatReason?: string | null;
+  /** Uses X-rays: somebody has asked whether the patient is pregnant. */
+  radiation?: boolean;
+  radiationReason?: string | null;
 }
 
 export interface ArrivalInput {
@@ -70,6 +75,7 @@ export interface ArrivalInput {
   urgent: boolean;
   pregnant?: boolean | null;
   /** Services the patient came for: no consultation fee. */
+  patientNotes?: string;
   directServices?: OrderInput[];
 }
 
@@ -83,6 +89,9 @@ export interface MoveDetails {
     method: PaymentMethod;
     transactionRef?: string;
     note?: string;
+    /** What the patient handed over, for the change on the receipt. */
+    cashGiven?: number;
+    idempotencyKey?: string;
   };
 }
 
@@ -230,6 +239,7 @@ export class VisitStore {
         bookingId,
         patientProfileId: input.patientProfileId,
         visitDate: input.visitDate,
+        patientNotes: input.patientNotes,
         pregnant,
         priorityReason: priorityOf(
           { dateOfBirth: patient.dateOfBirth, pregnant },
@@ -463,7 +473,7 @@ export class VisitStore {
           currentDoctorId: doctorId,
           visitDate,
           status: 'OPEN',
-          station: 'WAITING_DOCTOR',
+          station: { in: ['WAITING_VITALS', 'WAITING_DOCTOR'] },
         },
       }),
     ]);
@@ -481,13 +491,18 @@ export class VisitStore {
   }
 
   /** TAKE: one patient at a time in each doctor's room. */
-  async take(tx: Tx, visitId: string, doctorId: string): Promise<Moved> {
+  async take(
+    tx: Tx,
+    visitId: string,
+    doctorId: string,
+    early = false,
+  ): Promise<Moved> {
     await lockDoctor(tx, doctorId);
     const doctorBusy = await this.isDoctorBusy(tx, doctorId, visitId);
     return this.move(
       tx,
       visitId,
-      { type: 'TAKE', doctorId, doctorBusy },
+      { type: 'TAKE', doctorId, doctorBusy, early },
       doctorId,
     );
   }
@@ -603,6 +618,7 @@ export class VisitStore {
     inputs: OrderInput[],
   ): Promise<Moved & { orderIds: string[] }> {
     const { row, state: before } = await this.read(tx, visitId);
+    await this.checkOrders(tx, row, inputs);
     const orders = inputs.map((input) => this.newOrder(input));
     const event: VisitEvent = {
       type: 'ORDER',
@@ -624,6 +640,52 @@ export class VisitStore {
     });
     const orderIds = orders.map((o) => o.flow.id);
     return { visitId, before, state, receipt: null, orderIds };
+  }
+
+  /** What has to be asked or explained before something is ordered. */
+  private async checkOrders(
+    tx: Tx,
+    row: VisitRow,
+    inputs: OrderInput[],
+  ): Promise<void> {
+    const again = inputs.find(
+      (input) =>
+        input.serviceId &&
+        !input.repeatReason?.trim() &&
+        row.orders.some(
+          (o) => o.serviceId === input.serviceId && o.progress !== 'NOT_DONE',
+        ),
+    );
+    if (again) {
+      throw new ApiException(
+        'VISIT.REPEAT_REASON',
+        `${again.name} is already ordered in this visit`,
+        HttpStatus.CONFLICT,
+        'Say why it is done again',
+        { service: again.name },
+      );
+    }
+    const xray = inputs.find((input) => input.radiation);
+    if (!xray) return;
+    const patient = await tx.patientProfile.findUniqueOrThrow({
+      where: { id: row.patientProfileId },
+      select: { dateOfBirth: true, gender: true },
+    });
+    if (!mayBePregnant(patient, row.visitDate)) return;
+    if (row.pregnant === null) {
+      throw new ApiException(
+        'VISIT.PREGNANCY_NEEDED',
+        'Ask whether the patient is pregnant before an X-ray',
+        HttpStatus.CONFLICT,
+      );
+    }
+    if (row.pregnant && !xray.radiationReason?.trim()) {
+      throw new ApiException(
+        'VISIT.XRAY_REASON',
+        'Say why the X-ray is needed in spite of the pregnancy',
+        HttpStatus.CONFLICT,
+      );
+    }
   }
 
   private decide(
@@ -860,6 +922,7 @@ export class VisitStore {
       throw new Error('Money moves only with a method and a cashier');
     }
     const charges = state.charges.filter((c) => chargeIds.includes(c.id));
+    const shiftId = await this.openShift(tx, actorId, payment.method);
     const day = getClinicCompactDateString().slice(2);
     const prefix = `${kind === 'PAYMENT' ? 'PT' : 'PH'}${day}-`;
     const number = formatSequenceCode(
@@ -875,6 +938,9 @@ export class VisitStore {
         amount: charges.reduce((sum, c) => sum + c.amount, 0),
         transactionRef: payment.transactionRef,
         note: payment.note,
+        cashGiven: payment.cashGiven,
+        idempotencyKey: payment.idempotencyKey,
+        shiftId,
         createdById: actorId,
         lines: {
           create: charges.map((c) => ({
@@ -888,6 +954,26 @@ export class VisitStore {
         },
       },
     });
+  }
+
+  /** Cash belongs to somebody's drawer. Locked: a shift that is closing takes no more. */
+  private async openShift(
+    tx: Tx,
+    cashierId: string,
+    method: PaymentMethod,
+  ): Promise<string | null> {
+    const [shift] = await tx.$queryRaw<{ id: string }[]>`
+      SELECT id FROM cash_shifts
+      WHERE "cashierId" = ${cashierId} AND status = 'OPEN' FOR SHARE`;
+    if (!shift && method === PaymentMethod.CASH) {
+      throw new ApiException(
+        'CASHIER.NO_SHIFT',
+        'Open a shift before taking or giving back cash',
+        HttpStatus.CONFLICT,
+        'No money was booked',
+      );
+    }
+    return shift?.id ?? null;
   }
 
   private newOrder(input: OrderInput): { flow: NewOrder; input: OrderInput } {
@@ -941,6 +1027,8 @@ export class VisitStore {
         performerType: input.performerType,
         performedBy: input.performedBy ?? null,
         note: input.note,
+        repeatReason: input.repeatReason,
+        radiationReason: input.radiationReason,
         sentOutTo: input.sentOutTo,
         expectedAt: input.expectedAt,
         createdAt: new Date(start + i), // Keeps the order they were chosen in
@@ -1004,7 +1092,6 @@ export class VisitStore {
       data: {
         visitStep,
         isFinalized: state.signed,
-        version: { increment: 1 },
         // A signed record accepts no other change
         ...(visitStep === 'SERVICES_ORDERED' && { orderedAt: new Date() }),
       },

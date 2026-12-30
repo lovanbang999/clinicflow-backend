@@ -5,6 +5,9 @@ const receipt = {
   kind: 'PAYMENT',
   method: 'CASH',
   amount: 450000,
+  cashGiven: 500000,
+  originalNumbers: [],
+  _count: { prints: 0 },
   createdAt: new Date('2027-01-04T03:00:00Z'),
   createdBy: { id: 'u-1', fullName: 'Lê Thu' },
   visit: {
@@ -26,6 +29,15 @@ describe('receiptHtml', () => {
     expect(html).toMatch(/300[.]000/);
     expect(html).toMatch(/-50[.]000/);
     expect(html).toMatch(/450[.]000/);
+  });
+
+  it('shows the change, the amount in words and that it is a copy', () => {
+    const html = receiptHtml(receipt, {}, 'en');
+    expect(html).toMatch(/50,000/);
+    expect(html).toContain('Four hundred fifty thousand dong');
+    expect(html).not.toContain('REPRINT');
+    const again = { ...receipt, _count: { prints: 1 } };
+    expect(receiptHtml(again, {}, 'en')).toContain('REPRINT, copy 1');
   });
 
   it('speaks the language of the screen, and knows a refund', () => {

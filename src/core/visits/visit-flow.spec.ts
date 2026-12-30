@@ -483,6 +483,26 @@ describe('The flow of a visit: other rules', () => {
     }
   });
 
+  it('lets the doctor conclude early once one result is in', () => {
+    const take = {
+      type: 'TAKE',
+      doctorId: 'dr-an',
+      doctorBusy: false,
+    } as const;
+    const p = new Patient().inRoom().order('blood', 'urine');
+    p.pay('c-blood', 'c-urine');
+    expect(p.blocked({ ...take, early: true })).toBe('EMR.RESULTS_FIRST');
+    p.result('blood');
+    expect(p.blocked(take)).toBe('EMR.RESULTS_FIRST');
+    p.do({ ...take, early: true });
+    expect(p.state.station).toBe('WITH_DOCTOR');
+    p.do(sign());
+    expect(p.state.signed).toBe(true);
+    // The other result still comes in, late
+    p.result('urine');
+    expect(p.progress('urine')).toBe('APPROVED');
+  });
+
   it('gives no conclusion while a test is running', () => {
     const p = new Patient().inRoom().order('blood').pay('c-blood');
     expect(p.blocked(sign())).toBe('EMR.RESULTS_FIRST');

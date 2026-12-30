@@ -111,6 +111,15 @@ describe('Visit core (e2e)', () => {
     );
     return visitId;
   };
+  const measure = (visitId: string) =>
+    records.saveVitals(visitId, { heartRate: 80 }, doctorId);
+  /** Paid and measured: next is the doctor. */
+  const ready = async () => {
+    const id = await arrive();
+    await pay(id);
+    await measure(id);
+    return id;
+  };
   const writeRecord = (visitId: string) =>
     records.saveRecord(visitId, doctorId, {
       chiefComplaint: 'Ho 3 ngày',
@@ -159,6 +168,14 @@ describe('Visit core (e2e)', () => {
       });
     doctorId = (await newDoctor('one')).id;
     otherDoctorId = (await newDoctor('two')).id;
+    await prisma.cashShift.create({
+      data: {
+        number: RUN,
+        cashierId: doctorId,
+        openingCash: 0,
+        expectedOpening: 0,
+      },
+    });
     service = await prisma.service.create({
       data: {
         name: `Xét nghiệm ${RUN}`,
@@ -195,22 +212,27 @@ describe('Visit core (e2e)', () => {
     await removePatients(prisma, RUN);
     await prisma.medicine.deleteMany({ where: { code: { startsWith: RUN } } });
     await prisma.service.delete({ where: { id: service.id } });
+    await prisma.cashShift.deleteMany({ where: { number: RUN } });
     await prisma.user.deleteMany({ where: { username: { startsWith: RUN } } });
     await prisma.$disconnect();
   });
   it('goes from the front desk to the pharmacy without a booking', async () => {
     const id = await arrive();
-    expect(await refusal(take(id))).toBe('VISIT.FEE_UNPAID');
+    expect(await refusal(measure(id))).toBe('VISIT.FEE_UNPAID');
 
     const { receipt } = await pay(id);
     expect(receipt).toMatchObject({ kind: 'PAYMENT', amount: FEE });
     expect(receipt!.number).toMatch(/^PT\d{6}-\d{4}$/);
+    expect(await refusal(take(id))).toBe('VISIT.VITALS_FIRST');
+    await measure(id);
     await take(id);
     const { orderIds } = await order(id);
     await pay(id);
     expect(await read(id)).toMatchObject({ station: 'DIAGNOSTICS' });
     await move(id, { type: 'START_ORDER', orderId: orderIds[0] });
     await move(id, { type: 'RESULT', orderId: orderIds[0] });
+    expect(await read(id)).toMatchObject({ station: 'DIAGNOSTICS' });
+    await move(id, { type: 'APPROVE', orderId: orderIds[0] });
     expect(await read(id)).toMatchObject({ station: 'AWAITING_CONCLUSION' });
 
     await take(id);
@@ -280,6 +302,7 @@ describe('Visit core (e2e)', () => {
     ).toBe('BOOKING.ALREADY_IN_QUEUE');
 
     await pay(id);
+    await measure(id);
     await take(id);
     expect((await state())[0]).toBe('IN_PROGRESS');
     await order(id);
@@ -412,9 +435,7 @@ describe('Visit core (e2e)', () => {
   });
 
   it('lets a doctor take one patient at a time', async () => {
-    const [a, b] = [await arrive(), await arrive()];
-    await pay(a);
-    await pay(b);
+    const [a, b] = [await ready(), await ready()];
     const results = await Promise.all([refusal(take(a)), refusal(take(b))]);
     expect(results.sort()).toEqual(['BOOKING.DOCTOR_BUSY', 'nothing refused']);
   });
@@ -441,8 +462,7 @@ describe('Visit core (e2e)', () => {
   });
 
   it('lets an invited doctor add findings to the same record', async () => {
-    const id = await arrive();
-    await pay(id);
+    const id = await ready();
     await take(id);
     const fee = await store.consultationFee(prisma, otherDoctorId);
     await move(id, {

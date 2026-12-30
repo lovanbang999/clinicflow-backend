@@ -1,4 +1,4 @@
-import { PriorityReason, VisitStation } from '@prisma/client';
+import { Gender, PriorityReason, VisitStation } from '@prisma/client';
 
 /** Who goes in next. Pure, like visit-flow.ts. */
 export interface QueuePlace {
@@ -39,6 +39,17 @@ export function compareInQueue(
   const right = rank(b);
   const differs = left.findIndex((value, i) => value !== right[i]);
   return differs === -1 ? 0 : left[differs] - right[differs];
+}
+
+/** Women of 10 to 55: the question is asked before every X-ray. */
+export function mayBePregnant(
+  patient: { dateOfBirth: Date | null; gender: Gender | null },
+  on: Date,
+): boolean {
+  if (patient.gender !== 'FEMALE') return false;
+  if (!patient.dateOfBirth) return true;
+  const age = ageInMonths(patient.dateOfBirth, on);
+  return age >= 120 && age < 672;
 }
 
 export const MONTHS_UNDER_6 = 72;

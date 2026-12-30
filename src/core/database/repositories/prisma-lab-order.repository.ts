@@ -354,7 +354,13 @@ export class PrismaLabOrderRepository implements ILabOrderRepository {
     fileName: string,
   ): Promise<{ patientProfileId: string; doctorId: string } | null> {
     const order = await this.prisma.visitServiceOrder.findFirst({
-      where: { resultFileUrl: { contains: fileName } },
+      where: {
+        OR: [
+          { resultFileUrl: { contains: fileName } },
+          { files: { has: fileName } },
+          { files: { has: `/lab-files/${fileName}` } },
+        ],
+      },
       select: {
         patientProfileId: true,
         medicalRecord: { select: { doctorId: true } },

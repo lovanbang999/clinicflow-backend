@@ -25,6 +25,8 @@ import {
   AddendumDto,
   ChargeDto,
   DiscountDto,
+  DiscountRequestDto,
+  MedicineQuestionDto,
   MedicineStepDto,
   OpenVisitDto,
   OrderDto,
@@ -131,13 +133,16 @@ export class VisitsService {
   async saveVitals(id: string, dto: VitalsDto, user: AuthUser) {
     const visit = await this.takingPart(id, user, 'vitals.write');
     await this.logEdit(visit, user);
-    await this.records.saveVitals(id, dto, user.id);
+    const { confirmed = false, ...vitals } = dto;
+    await this.records.saveVitals(id, vitals, user.id, confirmed);
     return this.done(id, user);
   }
 
-  async take(id: string, user: AuthUser) {
+  async take(id: string, early: boolean, user: AuthUser) {
     await this.takingPart(id, user);
-    await this.store.transaction((tx) => this.store.take(tx, id, user.id));
+    await this.store.transaction((tx) =>
+      this.store.take(tx, id, user.id, early),
+    );
     return this.done(id, user);
   }
 
@@ -147,7 +152,10 @@ export class VisitsService {
 
   async saveRecord(id: string, dto: SaveRecordDto, user: AuthUser) {
     await this.inCharge(id, user);
-    await this.records.saveRecord(id, user.id, dto);
+    await this.records.saveRecord(id, user.id, {
+      ...dto,
+      transferLetter: dto.transferLetter && { ...dto.transferLetter },
+    });
     return this.done(id, user);
   }
 
@@ -162,21 +170,9 @@ export class VisitsService {
 
   async declineOrder(orderId: string, reason: string, user: AuthUser) {
     const id = await this.visitOfOrder(orderId);
-    await this.takingPart(id, user, 'visit.checkin');
+    await this.takingPart(id, user, 'visit.checkin', 'payment.collect');
     await this.orders.decline(orderId, reason, user.id);
     return this.done(id, user);
-  }
-
-  async approveResult(orderId: string, user: AuthUser) {
-    const id = await this.visitOfOrder(orderId);
-    await this.takingPart(id, user, 'result.write');
-    return this.move(id, { type: 'APPROVE', orderId }, user);
-  }
-
-  async redoOrder(orderId: string, newSample: boolean, user: AuthUser) {
-    const id = await this.visitOfOrder(orderId);
-    await this.takingPart(id, user, 'result.write');
-    return this.move(id, { type: 'REDO', orderId, newSample }, user);
   }
 
   /** A result that came after the visit: the doctor has read it. */
@@ -204,16 +200,25 @@ export class VisitsService {
     return this.move(id, { type: 'UNREFER', doctorId }, user);
   }
 
+  /** Kept while the invited doctor writes, or sends the patient for a test. */
+  async savePart(id: string, notes: string, user: AuthUser) {
+    await this.logEdit(await this.takingPart(id, user), user);
+    await this.store.transaction((tx) =>
+      this.records.savePartNotes(tx, id, user.id, notes),
+    );
+    return this.done(id, user);
+  }
+
   async finishPart(id: string, notes: string, user: AuthUser) {
     await this.logEdit(await this.takingPart(id, user), user);
     await this.store.transaction(async (tx) => {
+      await this.records.savePartNotes(tx, id, user.id, notes);
       await this.store.move(
         tx,
         id,
         { type: 'FINISH_PART', doctorId: user.id },
         user.id,
       );
-      await this.records.savePartNotes(tx, id, user.id, notes);
     });
     return this.done(id, user);
   }
@@ -261,8 +266,19 @@ export class VisitsService {
 
   // ── Medicine and money ─────────────────────────────────────────────────
 
-  async medicine(id: string, { status }: MedicineStepDto, user: AuthUser) {
+  async medicine(
+    id: string,
+    { status, identityChecked }: MedicineStepDto,
+    user: AuthUser,
+  ) {
     if (status === 'DISPENSED') {
+      if (!identityChecked) {
+        throw new ApiException(
+          'PRESCRIPTION.IDENTITY_FIRST',
+          'Compare the name and date of birth first',
+          HttpStatus.UNPROCESSABLE_ENTITY,
+        );
+      }
       await this.records.dispense(id, user.id);
       return this.done(id, user);
     }
@@ -304,6 +320,71 @@ export class VisitsService {
     return { id, chargeId, percent };
   }
 
+  async discountAll(id: string, dto: DiscountDto, user: AuthUser) {
+    const { cashierMaxDiscount } = await this.store.config();
+    await this.desk.discountAll(
+      id,
+      { ...dto, limit: cashierMaxDiscount },
+      user.id,
+    );
+    return this.done(id, user);
+  }
+
+  async askDiscount(id: string, dto: DiscountRequestDto, user: AuthUser) {
+    const request = await this.desk.askDiscount(id, dto, user.id);
+    await this.notices.discountAsked(request);
+    return this.done(id, user);
+  }
+
+  /** The owner sees who asks and how much, not the medical side. */
+  discountRequests() {
+    return this.reader.discountRequests();
+  }
+
+  async decideDiscount(
+    requestId: string,
+    status: 'APPROVED' | 'REFUSED',
+    user: AuthUser,
+  ) {
+    const request = await this.desk.decideDiscount(requestId, status, user.id);
+    await this.notices.discountDecided(request);
+    return { id: request.id, status };
+  }
+
+  async dropDiscount(requestId: string, user: AuthUser) {
+    const { visitId } = await this.desk.decideDiscount(
+      requestId,
+      'DROPPED',
+      user.id,
+    );
+    return this.done(visitId, user);
+  }
+
+  // ── Pharmacy and doctor ────────────────────────────────────────────────
+
+  async askDoctor(id: string, dto: MedicineQuestionDto, user: AuthUser) {
+    const question = await this.records.askDoctor(id, dto, user.id);
+    await this.notices.medicineQuestion(question);
+    return this.done(id, user);
+  }
+
+  async answerPharmacy(
+    id: string,
+    questionId: string,
+    answer: string,
+    user: AuthUser,
+  ) {
+    await this.inCharge(id, user);
+    const question = await this.records.answerPharmacy(
+      id,
+      questionId,
+      answer,
+      user.id,
+    );
+    await this.notices.medicineAnswered(question);
+    return this.done(id, user);
+  }
+
   async pay(id: string, dto: ReceiptDto, user: AuthUser) {
     const receiptId = await this.desk.receipt(id, 'PAY', dto, user.id);
     return { receiptId, visit: await this.done(id, user) };
@@ -318,7 +399,7 @@ export class VisitsService {
     return this.move(id, { type: 'CLOSE_WITH_DEBT' }, user);
   }
 
-  async printReceipt(receiptId: string): Promise<string> {
+  async printReceipt(receiptId: string, user: AuthUser): Promise<string> {
     const receipt = await this.reader.receipt(receiptId);
     if (!receipt) {
       throw new ApiException(
@@ -328,6 +409,8 @@ export class VisitsService {
       );
     }
     const clinic = await this.settings.getPrintedClinicProfile();
+    // Counted: the second one says that it is a copy
+    await this.reader.logPrint(receiptId, user.id);
     return receiptHtml(receipt, clinic, currentLocale());
   }
 
@@ -478,6 +561,8 @@ export class VisitsService {
         ...toOrderInput(service, performer),
         note: item.note,
         sentOutTo: item.sentOutTo,
+        repeatReason: item.repeatReason,
+        radiationReason: item.radiationReason,
         expectedAt: item.expectedAt ? new Date(item.expectedAt) : null,
       };
     });
