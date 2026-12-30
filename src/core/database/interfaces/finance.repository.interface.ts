@@ -82,7 +82,6 @@ export interface InvoicePaid {
 export interface IFinanceRepository {
   createInvoice(args: Prisma.InvoiceCreateArgs): Promise<Invoice>;
   deleteInvoice(args: Prisma.InvoiceDeleteArgs): Promise<Invoice>;
-  groupByInvoice(args: Prisma.InvoiceGroupByArgs): Promise<unknown[]>;
   // Business-oriented query and transaction methods
   findInvoiceDetailById(id: string): Promise<InvoiceDetailResult | null>;
   findInvoicesByBookingId(bookingId: string): Promise<InvoiceWithBooking[]>;
@@ -127,19 +126,4 @@ export interface IFinanceRepository {
   findInvoiceDetailPostPayment(
     id: string,
   ): Promise<InvoiceDetailPostPaymentResult | null>;
-  // Analytics-oriented methods
-  findPaidInvoicesForReport(filter: { gte?: Date; lte?: Date }): Promise<
-    Array<{
-      id: string;
-      invoiceNumber: string;
-      invoiceType: string;
-      totalAmount: Prisma.Decimal | number;
-      paidAt: Date | null;
-      booking: {
-        patientProfile: { fullName: string; patientCode: string } | null;
-        doctor: { fullName: string } | null;
-      } | null;
-      payments: Array<{ paymentMethod: string }>;
-    }>
-  >;
 }

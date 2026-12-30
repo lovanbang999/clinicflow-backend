@@ -3,7 +3,7 @@ import { Prisma, PrismaClient } from '@prisma/client';
 import { createPgAdapter } from '../src/core/database/prisma/pg-adapter';
 
 /**
- * What the staff screens of Phase 6 need to know: ranges of the tests, which
+ * What the staff screens need to know: ranges of the tests, which
  * services are procedures or use radiation, medicines that do not go together
  * and notifiable diseases. The seed calls addReference(); `yarn db:reference`
  * adds it to a database that already holds the demo data. It only adds: what
@@ -161,6 +161,13 @@ export async function addReference(prisma: PrismaClient): Promise<void> {
       },
       data: flags,
     });
+    // An X-ray needs the order of a doctor
+    if (flags.radiation) {
+      await prisma.service.update({
+        where: { id: service.id },
+        data: { bookableOnline: false },
+      });
+    }
     if (service._count.parameters > 0) continue;
     await prisma.serviceParameter.createMany({
       data: ranges.map(
@@ -210,6 +217,8 @@ export async function addReference(prisma: PrismaClient): Promise<void> {
     });
   }
 
+  await signSampleLimits(prisma);
+
   await prisma.drugInteraction.createMany({
     data: INTERACTIONS,
     skipDuplicates: true,
@@ -218,6 +227,57 @@ export async function addReference(prisma: PrismaClient): Promise<void> {
     data: NOTIFIABLE.map(([code, name]) => ({ code, name })),
     skipDuplicates: true,
   });
+}
+
+/**
+ * Limits raise an alarm only after the clinical lead signed them. The sample
+ * ones are signed by the lead of the demo clinic, except where somebody changed
+ * a number: those wait for a real decision.
+ */
+async function signSampleLimits(prisma: PrismaClient): Promise<void> {
+  const lead = await prisma.user.findFirst({
+    where: { roles: { has: 'CLINICAL_LEAD' }, isActive: true },
+    select: { id: true },
+  });
+  if (!lead) return;
+  const samples = new Map(
+    Object.values(TESTS)
+      .flatMap((test) => test.ranges ?? [])
+      .map(([code, , , , , , low, high]) => [code, [low, high]] as const),
+  );
+  const waiting = await prisma.serviceParameter.findMany({
+    where: { criticalSignedAt: null },
+  });
+  const same = (a: Prisma.Decimal | null, b?: number | null) =>
+    (a === null ? null : Number(a)) === (b ?? null);
+  const unchanged = waiting.filter((p) => {
+    const sample = samples.get(p.code);
+    return (
+      sample &&
+      same(p.criticalLow, sample[0]) &&
+      same(p.criticalHigh, sample[1])
+    );
+  });
+  if (unchanged.length === 0) return;
+  const signedAt = new Date();
+  await prisma.$transaction([
+    prisma.serviceParameter.updateMany({
+      where: { id: { in: unchanged.map((p) => p.id) } },
+      data: { criticalSignedAt: signedAt, criticalSignedById: lead.id },
+    }),
+    prisma.signOff.create({
+      data: {
+        subject: 'CRITICAL_LIMITS',
+        signedById: lead.id,
+        signedAt,
+        content: unchanged.map((p) => ({
+          code: p.code,
+          low: p.criticalLow && Number(p.criticalLow),
+          high: p.criticalHigh && Number(p.criticalHigh),
+        })),
+      },
+    }),
+  ]);
 }
 
 /**

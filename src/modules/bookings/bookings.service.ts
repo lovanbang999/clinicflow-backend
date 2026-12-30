@@ -43,6 +43,10 @@ import { PatientAccessService } from 'src/modules/access/patient-access.service'
 import { AuditService } from 'src/modules/access/audit.service';
 import { NotificationsService } from 'src/modules/notifications/notifications.service';
 import { invalidateDoctorSlotsCache } from 'src/modules/schedules/utils/slots-cache.util';
+import {
+  I_VISIT_ANALYTICS_REPOSITORY,
+  IVisitAnalyticsRepository,
+} from 'src/core/database/interfaces/visit-analytics.repository.interface';
 import { startOfClinicDay } from 'src/common/utils/date.util';
 
 const EXAMINATION_STATUSES: BookingStatus[] = [
@@ -68,6 +72,8 @@ export class BookingsService {
     private readonly bookingRepository: IBookingRepository,
     @Inject(I_BOOKING_ANALYTICS_REPOSITORY)
     private readonly bookingAnalyticsRepository: IBookingAnalyticsRepository,
+    @Inject(I_VISIT_ANALYTICS_REPOSITORY)
+    private readonly visitAnalyticsRepository: IVisitAnalyticsRepository,
     @Inject(I_CATALOG_REPOSITORY)
     private readonly catalogRepository: ICatalogRepository,
     @Inject(I_PROFILE_REPOSITORY)
@@ -475,7 +481,7 @@ export class BookingsService {
   }
 
   /**
-   * Get unique patients who have had completed visits with this doctor.
+   * Everybody this doctor has seen, also as an invited doctor.
    * Supports pagination and search by name / patient code / phone.
    */
   async findMyPatients(
@@ -489,7 +495,7 @@ export class BookingsService {
     const { search, page = 1, limit = 10 } = options;
 
     const { patients, total } =
-      await this.bookingRepository.findDoctorPatientsPaginated(
+      await this.visitAnalyticsRepository.findDoctorPatients(
         doctorId,
         search,
         page,

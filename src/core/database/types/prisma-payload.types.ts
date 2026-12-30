@@ -305,6 +305,14 @@ export type PatientHistoryItem = Prisma.MedicalRecordGetPayload<{
         service: { select: { id: true; name: true } };
       };
     };
+    visit: {
+      select: {
+        visitDate: true;
+        arrivedAt: true;
+        status: true;
+        doctor: { select: { id: true; fullName: true } };
+      };
+    };
     visitServiceOrders: { include: { service: true } };
     labOrders: { include: { service: true } };
     prescription: {

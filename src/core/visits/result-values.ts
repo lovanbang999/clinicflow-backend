@@ -11,6 +11,8 @@ export interface Range {
   high: Prisma.Decimal | null;
   criticalLow: Prisma.Decimal | null;
   criticalHigh: Prisma.Decimal | null;
+  /** Limits count only after the clinical lead signed them. */
+  criticalSignedAt: Date | null;
   sortOrder: number;
 }
 
@@ -22,8 +24,10 @@ export interface MeasuredValue {
 export function flagOf(value: number, range: Range): ValueFlag {
   const beyond = (limit: Prisma.Decimal | null, sign: 1 | -1) =>
     limit !== null && (value - Number(limit)) * sign > 0;
-  if (beyond(range.criticalLow, -1)) return 'CRITICAL_LOW';
-  if (beyond(range.criticalHigh, 1)) return 'CRITICAL_HIGH';
+  if (range.criticalSignedAt) {
+    if (beyond(range.criticalLow, -1)) return 'CRITICAL_LOW';
+    if (beyond(range.criticalHigh, 1)) return 'CRITICAL_HIGH';
+  }
   if (beyond(range.low, -1)) return 'LOW';
   if (beyond(range.high, 1)) return 'HIGH';
   return 'NORMAL';

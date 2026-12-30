@@ -1,117 +1,17 @@
 import { Injectable } from '@nestjs/common';
-import { Medicine, Prisma } from '@prisma/client';
+import { Medicine } from '@prisma/client';
 import { IMedicineRepository } from '../interfaces/medicine.repository.interface';
 import { PrismaService } from '../prisma/prisma.service';
-import { getSkip } from 'src/common/utils/pagination.util';
-import { containsText, matchesSearch } from 'src/common/utils/search-text.util';
+import { matchesSearch } from 'src/common/utils/search-text.util';
 
 @Injectable()
 export class PrismaMedicineRepository implements IMedicineRepository {
   constructor(private readonly prisma: PrismaService) {}
 
-  // Prescription
-  // ICD10 Code
-  // Medicine
-
-  createMedicine(args: Prisma.MedicineCreateArgs): Promise<Medicine> {
-    return this.prisma.medicine.create(args);
-  }
-
-  updateMedicine(args: Prisma.MedicineUpdateArgs): Promise<Medicine> {
-    return this.prisma.medicine.update(args);
-  }
-
-  async findMedicinesWithPagination(
-    filters: { isActive?: boolean; search?: string },
-    page = 1,
-    limit = 10,
-  ): Promise<[Medicine[], number]> {
-    const { isActive, search } = filters;
-    const where: Prisma.MedicineWhereInput = {};
-
-    if (isActive !== undefined) {
-      where.isActive = isActive;
-    }
-
-    if (search) {
-      where.OR = [
-        matchesSearch(search),
-        { notes: containsText(search) },
-        { ingredients: containsText(search) },
-      ];
-    }
-
-    const [medicines, total] = await Promise.all([
-      this.prisma.medicine.findMany({
-        where,
-        skip: getSkip(page, limit),
-        take: limit,
-        orderBy: { createdAt: 'desc' },
-      }),
-      this.prisma.medicine.count({ where }),
-    ]);
-
-    return [medicines, total];
-  }
-
-  async findMedicineDetail(id: string): Promise<Medicine | null> {
-    return this.prisma.medicine.findUnique({
-      where: { id },
-    });
-  }
-
-  async findMedicineByCode(
-    code: string,
-    excludeId?: string,
-  ): Promise<Medicine | null> {
-    const where: Prisma.MedicineWhereInput = { code };
-    if (excludeId) {
-      where.id = { not: excludeId };
-    }
-    return this.prisma.medicine.findFirst({ where });
-  }
-
-  async getMedicineStatistics(): Promise<{
-    totalMedicines: number;
-    activeMedicines: number;
-    outOfStockMedicines: number;
-  }> {
-    const [totalMedicines, activeMedicines, outOfStockMedicines] =
-      await Promise.all([
-        this.prisma.medicine.count({}),
-        this.prisma.medicine.count({ where: { isActive: true } }),
-        this.prisma.medicine.count({ where: { stockQuantity: 0 } }),
-      ]);
-
-    return {
-      totalMedicines,
-      activeMedicines,
-      outOfStockMedicines,
-    };
-  }
-
-  async createMedicinePlain(
-    data: Prisma.MedicineCreateInput,
-  ): Promise<Medicine> {
-    return this.prisma.medicine.create({
-      data,
-    });
-  }
-
-  async updateMedicineById(
-    id: string,
-    data: Prisma.MedicineUpdateInput,
-  ): Promise<Medicine> {
-    return this.prisma.medicine.update({
-      where: { id },
-      data,
-    });
-  }
-
   async searchMedicines(query: string): Promise<Medicine[]> {
     if (!query) {
       return this.prisma.medicine.findMany({
-        where: { isActive: true },
+        where: { isActive: true, kind: 'DRUG' },
         take: 10,
         orderBy: { brandName: 'asc' },
       });
@@ -119,6 +19,7 @@ export class PrismaMedicineRepository implements IMedicineRepository {
     return this.prisma.medicine.findMany({
       where: {
         isActive: true,
+        kind: 'DRUG',
         ...matchesSearch(query),
       },
       take: 20,

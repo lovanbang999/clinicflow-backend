@@ -31,11 +31,6 @@ export interface IFinanceAnalyticsRepository {
     }>
   >;
   getPatientRevenueStats(patientProfileId: string, gte?: Date): Promise<number>;
-  getDoctorConsultationRevenue(
-    doctorId: string,
-    gteDate: Date,
-    lteDate?: Date,
-  ): Promise<number>;
   getTotalPaidRevenue(gteDate: Date, lteDate?: Date): Promise<number>;
   countInvoicesByStatusAndDateRange(
     statuses: InvoiceStatus[],

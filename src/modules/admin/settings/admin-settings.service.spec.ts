@@ -1,4 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
+import { staffUser } from 'src/common/testing/auth-user';
+import { AuditService } from 'src/modules/access/audit.service';
 import { VisitDesk } from 'src/core/visits/visit-desk';
 import { VisitStore } from 'src/core/visits/visit-store';
 import { AdminSettingsService } from './admin-settings.service';
@@ -11,6 +13,8 @@ describe('AdminSettingsService', () => {
   const visitStore = {
     config: jest.fn().mockResolvedValue({ vitals: true }),
   };
+  const owner = staffUser('OWNER');
+  const audit = { record: jest.fn() };
   const visitDesk = { settingsChanged: jest.fn() };
 
   beforeEach(async () => {
@@ -25,6 +29,7 @@ describe('AdminSettingsService', () => {
         { provide: I_SYSTEM_REPOSITORY, useValue: systemRepositoryMock },
         { provide: VisitStore, useValue: visitStore },
         { provide: VisitDesk, useValue: visitDesk },
+        { provide: AuditService, useValue: audit },
       ],
     }).compile();
 
@@ -70,7 +75,7 @@ describe('AdminSettingsService', () => {
         ignoredField: undefined,
       };
 
-      const result = await service.updateSettings('CLINIC', data, 'admin-1');
+      const result = await service.updateSettings('CLINIC', data, owner);
 
       expect(systemRepositoryMock.upsertConfigValue).toHaveBeenCalledTimes(4);
       expect(systemRepositoryMock.upsertConfigValue).toHaveBeenCalledWith(
@@ -78,44 +83,48 @@ describe('AdminSettingsService', () => {
         'Seedwell Clinic New',
         'CLINIC',
         'string',
-        'admin-1',
+        owner.id,
       );
       expect(systemRepositoryMock.upsertConfigValue).toHaveBeenCalledWith(
         'clinic.capacity',
         '100',
         'CLINIC',
         'number',
-        'admin-1',
+        owner.id,
       );
       expect(systemRepositoryMock.upsertConfigValue).toHaveBeenCalledWith(
         'clinic.allowGuest',
         'false',
         'CLINIC',
         'boolean',
-        'admin-1',
+        owner.id,
       );
       expect(systemRepositoryMock.upsertConfigValue).toHaveBeenCalledWith(
         'clinic.schedule',
         JSON.stringify({ open: 9, close: 18 }),
         'CLINIC',
         'json',
-        'admin-1',
+        owner.id,
       );
       expect(result).toEqual(data);
+      expect(audit.record).toHaveBeenCalledWith(
+        owner,
+        expect.objectContaining({ action: 'SETTINGS_CHANGE' }),
+      );
     });
   });
 
   it('lets the patients who are here follow a changed flow', async () => {
-    await service.updateFlowSettings({ vitals: true }, 'owner-1');
+    await service.updateFlowSettings({ vitals: true }, owner);
 
     expect(systemRepositoryMock.upsertConfigValue).toHaveBeenCalledWith(
       'flow.vitals',
       'true',
       'FLOW',
       'boolean',
-      'owner-1',
+      owner.id,
     );
-    expect(visitDesk.settingsChanged).toHaveBeenCalledWith('owner-1');
+    expect(visitDesk.settingsChanged).toHaveBeenCalledWith(owner.id);
   });
 
   describe('getAllSettings', () => {

@@ -10,6 +10,6 @@ import { PatientAccessService } from './patient-access.service';
   imports: [forwardRef(() => NotificationsModule)],
   controllers: [AccessController],
   providers: [AuditService, PatientAccessService, EmergencyAccessService],
-  exports: [AuditService, PatientAccessService],
+  exports: [AuditService, PatientAccessService, EmergencyAccessService],
 })
 export class AccessModule {}

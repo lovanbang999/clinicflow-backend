@@ -1,21 +1,36 @@
 import { HttpStatus } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { ApiException } from 'src/common/exceptions/api.exception';
-import { I_BOOKING_ANALYTICS_REPOSITORY } from 'src/core/database/interfaces/booking-analytics.repository.interface';
-import { I_BOOKING_REPOSITORY } from 'src/core/database/interfaces/booking.repository.interface';
 import { I_CLINICAL_REPOSITORY } from 'src/core/database/interfaces/clinical.repository.interface';
 import { I_FINANCE_ANALYTICS_REPOSITORY } from 'src/core/database/interfaces/finance-analytics.repository.interface';
 import { I_PROFILE_REPOSITORY } from 'src/core/database/interfaces/profile.repository.interface';
+import { I_VISIT_ANALYTICS_REPOSITORY } from 'src/core/database/interfaces/visit-analytics.repository.interface';
 import { AnalyticsService } from './analytics.service';
+import { instantsOf, periodAndBefore } from './utils/period.util';
+
+/** A Wednesday, 09:30 in the clinic. */
+const NOW = new Date('2026-12-30T02:30:00Z');
+const at = (day: string, time: string) => new Date(`${day}T${time}:00+07:00`);
+const visitOn = (day: string, more: object = {}) => ({
+  patientProfileId: 'p-1',
+  visitDate: new Date(day),
+  status: 'CLOSED',
+  arrivedAt: at(day, '08:00'),
+  seenAt: at(day, '08:10'),
+  signedAt: at(day, '08:30'),
+  booking: null,
+  ...more,
+});
 
 describe('AnalyticsService', () => {
   let service: AnalyticsService;
   let profileRepositoryMock: Record<string, jest.Mock>;
   let clinicalRepositoryMock: Record<string, jest.Mock>;
   let financeRepositoryMock: Record<string, jest.Mock>;
-  let bookingRepositoryMock: Record<string, jest.Mock>;
+  let visits: Record<string, jest.Mock>;
 
   beforeEach(async () => {
+    jest.useFakeTimers({ now: NOW, doNotFake: ['nextTick', 'setImmediate'] });
     profileRepositoryMock = {
       findPatientProfileByUserId: jest.fn(),
     };
@@ -26,17 +41,16 @@ describe('AnalyticsService', () => {
     };
     financeRepositoryMock = {
       getPatientRevenueStats: jest.fn(),
-      getDoctorConsultationRevenue: jest.fn(),
     };
-    bookingRepositoryMock = {
-      countDoctorBookings: jest.fn(),
-      findBookingsForDoctorAnalytics: jest.fn(),
-      findRecentBookingsForDoctor: jest.fn(),
-      findTodayBookingsForDoctor: jest.fn(),
-      findBookingsForHeatmap: jest.fn(),
-      findBookingsForClinicalKPIs: jest.fn(),
-      findAllPatientIdsForDoctor: jest.fn(),
-      findDoctorCompletedServices: jest.fn(),
+    visits = {
+      findDoctorVisits: jest.fn().mockResolvedValue([]),
+      findDoctorVisitRows: jest.fn().mockResolvedValue([]),
+      findBookingsWithoutVisit: jest.fn().mockResolvedValue([]),
+      countMissedBookings: jest
+        .fn()
+        .mockResolvedValue({ cancelled: 0, noShow: 0 }),
+      findDoctorTopServices: jest.fn(),
+      getDoctorRevenue: jest.fn().mockResolvedValue(0),
     };
 
     const module: TestingModule = await Test.createTestingModule({
@@ -48,16 +62,14 @@ describe('AnalyticsService', () => {
           provide: I_FINANCE_ANALYTICS_REPOSITORY,
           useValue: financeRepositoryMock,
         },
-        { provide: I_BOOKING_REPOSITORY, useValue: bookingRepositoryMock },
-        {
-          provide: I_BOOKING_ANALYTICS_REPOSITORY,
-          useValue: bookingRepositoryMock,
-        },
+        { provide: I_VISIT_ANALYTICS_REPOSITORY, useValue: visits },
       ],
     }).compile();
 
     service = module.get<AnalyticsService>(AnalyticsService);
   });
+
+  afterEach(() => jest.useRealTimers());
 
   describe('patient visit trend', () => {
     it('should throw exception if patient profile is not found', async () => {
@@ -177,217 +189,203 @@ describe('AnalyticsService', () => {
     });
   });
 
-  describe('doctor booking status breakdown', () => {
-    it('should count bookings by status successfully', async () => {
-      bookingRepositoryMock.countDoctorBookings.mockImplementation(
-        (doctorId: string, filter: { status: string }) => {
-          if (filter.status === 'COMPLETED') return Promise.resolve(10);
-          if (filter.status === 'CANCELLED') return Promise.resolve(2);
-          if (filter.status === 'NO_SHOW') return Promise.resolve(1);
-          return Promise.resolve(0);
-        },
-      );
+  it('says how the visits and appointments of this month ended', async () => {
+    visits.findDoctorVisits.mockResolvedValue([
+      visitOn('2026-12-02'),
+      visitOn('2026-12-30', { status: 'CLINICALLY_FINISHED' }),
+      visitOn('2026-12-30', { status: 'LEFT_EARLY' }),
+      visitOn('2026-12-30', { status: 'OPEN' }),
+    ]);
+    visits.countMissedBookings.mockResolvedValue({ cancelled: 2, noShow: 1 });
 
-      const breakdown = await service.getDoctorBookingStatusBreakdown('doc-1');
-
-      expect(breakdown).toEqual([
-        { status: 'COMPLETED', count: 10 },
-        { status: 'CANCELLED', count: 2 },
-        { status: 'NO_SHOW', count: 1 },
-      ]);
+    expect(await service.getDoctorBookingStatusBreakdown('doc-1')).toEqual([
+      { status: 'COMPLETED', count: 2 },
+      { status: 'LEFT_EARLY', count: 1 },
+      { status: 'CANCELLED', count: 2 },
+      { status: 'NO_SHOW', count: 1 },
+    ]);
+    expect(visits.findDoctorVisits).toHaveBeenCalledWith('doc-1', {
+      from: new Date('2026-12-01'),
+      to: new Date('2026-12-30'),
     });
   });
 
-  describe('doctor patients per month', () => {
-    it('should bucket patients seen in last 6 months', async () => {
-      const now = new Date();
-      const threeMonthsAgo = new Date(
-        now.getFullYear(),
-        now.getMonth() - 3,
-        15,
-      );
-      bookingRepositoryMock.findBookingsForDoctorAnalytics.mockResolvedValue([
-        { bookingDate: now },
-        { bookingDate: threeMonthsAgo },
-      ]);
+  it('counts visits per month, empty months too', async () => {
+    visits.findDoctorVisits.mockResolvedValue([
+      visitOn('2026-12-01'),
+      visitOn('2026-09-30'),
+    ]);
+    const months = await service.getDoctorPatientsPerMonth('doc-1');
+    expect(months.map(({ month, count }) => [month, count])).toEqual([
+      ['2026-07', 0],
+      ['2026-08', 0],
+      ['2026-09', 1],
+      ['2026-10', 0],
+      ['2026-11', 0],
+      ['2026-12', 1],
+    ]);
+  });
 
-      const trend = await service.getDoctorPatientsPerMonth('doc-1');
+  it('sums up a period and compares it with the one before', async () => {
+    visits.findDoctorVisits
+      .mockResolvedValueOnce([
+        visitOn('2026-12-02'),
+        visitOn('2026-12-03', { booking: { source: 'ONLINE' } }),
+        visitOn('2026-12-04', {
+          booking: { source: 'RECEPTIONIST' },
+          signedAt: at('2026-12-04', '08:50'),
+        }),
+        visitOn('2026-12-30', {
+          status: 'OPEN',
+          signedAt: null,
+          booking: { source: 'WALK_IN' },
+        }),
+      ])
+      .mockResolvedValueOnce([visitOn('2026-11-02'), visitOn('2026-11-03')]);
+    visits.countMissedBookings
+      .mockResolvedValueOnce({ cancelled: 1, noShow: 2 })
+      .mockResolvedValueOnce({ cancelled: 0, noShow: 0 });
+    visits.getDoctorRevenue
+      .mockResolvedValueOnce(1000)
+      .mockResolvedValueOnce(500);
 
-      expect(trend).toHaveLength(6);
-      const currentMonthKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-      const prev3MonthKey = `${threeMonthsAgo.getFullYear()}-${String(threeMonthsAgo.getMonth() + 1).padStart(2, '0')}`;
+    expect(await service.getDoctorSummary('doc-1')).toEqual({
+      total: 4,
+      prevTotal: 2,
+      deltaTotal: 100,
+      completed: 3,
+      prevCompleted: 2,
+      deltaCompleted: 50,
+      absentCancel: 3,
+      prevAbsentCancel: 0,
+      deltaAbsentCancel: 0,
+      revenue: 1000,
+      prevRevenue: 500,
+      deltaRevenue: 100,
+      sourceBreakdown: { online: 1, walkIn: 2, phone: 1 },
+      avgMinutes: 27, // (20 + 20 + 40) / 3
+    });
+    expect(visits.getDoctorRevenue).toHaveBeenNthCalledWith(
+      1,
+      'doc-1',
+      at('2026-12-01', '00:00'),
+      at('2026-12-31', '00:00'),
+    );
+  });
 
-      const currentBucket = trend.find((t) => t.month === currentMonthKey);
-      const prev3Bucket = trend.find((t) => t.month === prev3MonthKey);
+  it('has no average when nothing was measured', async () => {
+    const summary = await service.getDoctorSummary('doc-1');
+    expect(summary.avgMinutes).toBeNull();
+    expect((await noRecords()).avgWaitMinutes).toBeNull();
+  });
 
-      expect(currentBucket?.count).toBe(1);
-      expect(prev3Bucket?.count).toBe(1);
+  it.each([
+    ['7d', '2026-12-24', '2026-12-17', '2026-12-23'],
+    ['month', '2026-12-01', '2026-11-01', '2026-11-30'],
+    ['6m', '2026-07-01', '2026-01-01', '2026-06-30'],
+    ['year', '2026-01-01', '2025-01-01', '2025-12-31'],
+  ])('period %s starts on %s', (period, from, prevFrom, prevTo) => {
+    expect(periodAndBefore(period, NOW)).toEqual({
+      current: { from: new Date(from), to: new Date('2026-12-30') },
+      previous: { from: new Date(prevFrom), to: new Date(prevTo) },
     });
   });
 
-  describe('doctor summary', () => {
-    it('should calculate summary stats and growth correctly for a period', async () => {
-      bookingRepositoryMock.findBookingsForDoctorAnalytics.mockImplementation(
-        (filter: { gte: Date; lte?: Date }) => {
-          // Mock current period: 3 completed bookings, 1 cancelled, online source
-          if (!filter.lte) {
-            return Promise.resolve([
-              { status: 'COMPLETED', source: 'ONLINE' },
-              { status: 'COMPLETED', source: 'ONLINE' },
-              { status: 'COMPLETED', source: 'WALK_IN' },
-              { status: 'CANCELLED', source: 'PHONE' },
-            ]);
-          }
-          // Mock previous period: 2 completed bookings, 0 cancelled
-          return Promise.resolve([
-            { status: 'COMPLETED', source: 'ONLINE' },
-            { status: 'COMPLETED', source: 'ONLINE' },
-          ]);
-        },
-      );
+  it('starts a day at midnight in the clinic, not in UTC', () => {
+    // 01:00 on 1 January in Vietnam, still December in UTC
+    const { current } = periodAndBefore(
+      'month',
+      new Date('2026-12-31T18:00:00Z'),
+    );
+    expect(instantsOf(current)).toEqual([
+      at('2027-01-01', '00:00'),
+      at('2027-01-02', '00:00'),
+    ]);
+  });
 
-      financeRepositoryMock.getDoctorConsultationRevenue.mockImplementation(
-        (doctorId: string, fromDate: Date, toDate?: Date) => {
-          if (!toDate) return Promise.resolve(1000); // current revenue
-          return Promise.resolve(500); // prev revenue
-        },
-      );
+  it('shows today: who came and who is still expected, by time', async () => {
+    const row = { patientProfile: { fullName: 'A' }, station: 'WITH_DOCTOR' };
+    visits.findDoctorVisitRows.mockResolvedValue([
+      { ...visitOn('2026-12-30'), ...row, id: 'walk-in' },
+      {
+        ...visitOn('2026-12-30', { booking: { startTime: '07:30' } }),
+        ...row,
+        id: 'arrived',
+      },
+    ]);
+    visits.findBookingsWithoutVisit.mockResolvedValue([
+      {
+        id: 'expected',
+        startTime: '07:45',
+        status: 'CONFIRMED',
+        patientProfile: { fullName: 'B' },
+        service: null,
+      },
+    ]);
+    const rows = await service.getDoctorTodaySchedule('doc-1');
+    expect(rows.map(({ id, time }) => [id, time])).toEqual([
+      ['arrived', '07:30'],
+      ['expected', '07:45'],
+      ['walk-in', '08:00'],
+    ]);
+  });
 
-      const summary = await service.getDoctorSummary('doc-1', 'month');
+  it('puts arrivals in the hour and weekday of the clinic', async () => {
+    visits.findDoctorVisits.mockResolvedValue([
+      // A Sunday: 06:15 in the clinic is still Saturday in UTC
+      visitOn('2026-12-27', { arrivedAt: at('2026-12-27', '06:15') }),
+      visitOn('2026-12-28', { arrivedAt: at('2026-12-28', '14:59') }),
+    ]);
+    const matrix = await service.getDoctorHeatmap('doc-1');
+    expect(matrix).toHaveLength(24);
+    expect(matrix[6][0]).toBe(1);
+    expect(matrix[14][1]).toBe(1);
+    expect(matrix.flat().reduce((sum, n) => sum + n, 0)).toBe(2);
+  });
 
-      expect(summary.total).toBe(4);
-      expect(summary.prevTotal).toBe(2);
-      expect(summary.deltaTotal).toBe(100); // (4-2)/2 * 100
-      expect(summary.completed).toBe(3);
-      expect(summary.prevCompleted).toBe(2);
-      expect(summary.deltaCompleted).toBe(50); // (3-2)/2 * 100
-      expect(summary.absentCancel).toBe(1); // 1 CANCELLED
-      expect(summary.prevAbsentCancel).toBe(0);
-      expect(summary.deltaAbsentCancel).toBe(0);
-      expect(summary.revenue).toBe(1000);
-      expect(summary.prevRevenue).toBe(500);
-      expect(summary.deltaRevenue).toBe(100); // (1000-500)/500 * 100
-      expect(summary.sourceBreakdown).toEqual({
-        online: 2,
-        walkIn: 1,
-        phone: 1,
-      });
+  const noRecords = () => {
+    clinicalRepositoryMock.findMedicalRecordsForKPIs.mockResolvedValue([]);
+    return service.getDoctorClinicalKPIs('doc-1');
+  };
+
+  it('measures waiting, returning patients and complete records', async () => {
+    visits.findDoctorVisits.mockResolvedValue([
+      // Before the 6 months, but it makes p-1 a returning patient
+      visitOn('2026-01-05'),
+      visitOn('2026-12-01'),
+      visitOn('2026-12-02', {
+        patientProfileId: 'p-2',
+        seenAt: at('2026-12-02', '08:30'),
+      }),
+      visitOn('2026-12-03', { patientProfileId: 'p-2', seenAt: null }),
+      visitOn('2026-12-03', { patientProfileId: 'p-3', seenAt: null }),
+    ]);
+    clinicalRepositoryMock.findMedicalRecordsForKPIs.mockResolvedValue([
+      { diagnosisCode: 'A09', followUpDate: new Date(), labOrders: [1] },
+      { diagnosisCode: null, followUpDate: null, labOrders: [] },
+    ]);
+    expect(await service.getDoctorClinicalKPIs('doc-1')).toEqual({
+      avgWaitMinutes: 20, // (10 + 30) / 2
+      returnRate: 67,
+      newPatientRate: 33,
+      labOrderRate: 50,
+      icdUsageRate: 50,
+      followUpRate: 50,
+      meta: { totalVisits: 4, totalRecords: 2, periodMonths: 6 },
     });
   });
 
-  describe('doctor recent patients & today schedule', () => {
-    it('should fetch recent patients successfully', async () => {
-      const mockList = [
-        { id: 'bk-1', patientProfile: { fullName: 'Patient A' } },
-      ];
-      bookingRepositoryMock.findRecentBookingsForDoctor.mockResolvedValue(
-        mockList,
-      );
-
-      const result = await service.getDoctorRecentPatients('doc-1');
-      expect(result).toEqual(mockList);
-      expect(
-        bookingRepositoryMock.findRecentBookingsForDoctor,
-      ).toHaveBeenCalledWith('doc-1', 10);
-    });
-
-    it('should fetch today schedule successfully', async () => {
-      const mockTimeline = [{ id: 'bk-2', startTime: '09:00' }];
-      bookingRepositoryMock.findTodayBookingsForDoctor.mockResolvedValue(
-        mockTimeline,
-      );
-
-      const result = await service.getDoctorTodaySchedule('doc-1');
-      expect(result).toEqual(mockTimeline);
-      expect(
-        bookingRepositoryMock.findTodayBookingsForDoctor,
-      ).toHaveBeenCalledWith('doc-1');
-    });
-  });
-
-  describe('doctor heatmap', () => {
-    it('should build a 24x7 heatmap matrix of booking counts', async () => {
-      bookingRepositoryMock.findBookingsForHeatmap.mockResolvedValue([
-        // Sunday (dow = 0) at 09:00
-        { bookingDate: new Date('2028-12-03'), startTime: '09:00' },
-        // Monday (dow = 1) at 14:30
-        { bookingDate: new Date('2028-12-04'), startTime: '14:30' },
-      ]);
-
-      const matrix = await service.getDoctorHeatmap('doc-1');
-
-      expect(matrix).toHaveLength(24);
-      expect(matrix[0]).toHaveLength(7);
-      expect(matrix[9][0]).toBe(1); // 09:00, Sun
-      expect(matrix[14][1]).toBe(1); // 14:00, Mon
-    });
-  });
-
-  describe('doctor clinical KPIs', () => {
-    it('should compute waiting times, return rates and other KPIs correctly', async () => {
-      bookingRepositoryMock.findBookingsForClinicalKPIs.mockResolvedValue([
-        { patientProfileId: 'p-1', queueRecord: { estimatedWaitMinutes: 10 } },
-        { patientProfileId: 'p-2', queueRecord: { estimatedWaitMinutes: 20 } },
-        { patientProfileId: 'p-1', queueRecord: null },
-      ]);
-
-      clinicalRepositoryMock.findMedicalRecordsForKPIs.mockResolvedValue([
-        {
-          id: 'mr-1',
-          diagnosisCode: 'A09',
-          followUpDate: new Date(),
-          labOrders: [1],
-        },
-        { id: 'mr-2', diagnosisCode: null, followUpDate: null, labOrders: [] },
-      ]);
-
-      bookingRepositoryMock.findAllPatientIdsForDoctor.mockResolvedValue([
-        { patientProfileId: 'p-1' },
-        { patientProfileId: 'p-1' }, // p-1 has multiple bookings -> return rate
-        { patientProfileId: 'p-2' }, // p-2 has only one -> new patient
-      ]);
-
-      const kpi = await service.getDoctorClinicalKPIs('doc-1');
-
-      expect(kpi.avgWaitMinutes).toBe(15); // (10 + 20) / 2
-      expect(kpi.returnRate).toBe(50); // 1 out of 2 distinct patients is a return patient (p-1)
-      expect(kpi.newPatientRate).toBe(50); // 1 out of 2 is a new patient (p-2)
-      expect(kpi.labOrderRate).toBe(50); // 1 out of 2 medical records had lab orders
-      expect(kpi.icdUsageRate).toBe(50); // 1 out of 2 had diagnosis code
-      expect(kpi.followUpRate).toBe(50); // 1 out of 2 had follow up date
-    });
-  });
-
-  describe('doctor top services & weekly bookings', () => {
-    it('should group and sort doctor top services successfully', async () => {
-      bookingRepositoryMock.findDoctorCompletedServices.mockResolvedValue([
-        { service: { name: 'General Consultation' } },
-        { service: { name: 'General Consultation' } },
-        { service: { name: 'Blood Test' } },
-      ]);
-
-      const result = await service.getDoctorTopServices('doc-1');
-
-      expect(result).toHaveLength(2);
-      expect(result[0]).toEqual({ name: 'General Consultation', count: 2 });
-      expect(result[1]).toEqual({ name: 'Blood Test', count: 1 });
-    });
-
-    it('should aggregate weekly booking counts by day of week correctly', async () => {
-      // Mon (Dec 4, 2028 is Monday)
-      bookingRepositoryMock.findBookingsForDoctorAnalytics.mockResolvedValue([
-        { bookingDate: new Date('2028-12-04T10:00:00') }, // Monday
-        { bookingDate: new Date('2028-12-04T11:00:00') }, // Monday
-        { bookingDate: new Date('2028-12-05T10:00:00') }, // Tuesday
-      ]);
-
-      const result = await service.getDoctorWeeklyBookings('doc-1');
-
-      const mondayStats = result.find((r) => r.day === 'T2');
-      const tuesdayStats = result.find((r) => r.day === 'T3');
-
-      expect(mondayStats?.count).toBe(2);
-      expect(tuesdayStats?.count).toBe(1);
+  it('counts this week from Monday', async () => {
+    visits.findDoctorVisits.mockResolvedValue([
+      visitOn('2026-12-28'),
+      visitOn('2026-12-28'),
+      visitOn('2026-12-30'),
+    ]);
+    const week = await service.getDoctorWeeklyBookings('doc-1');
+    expect(week.map(({ count }) => count)).toEqual([2, 0, 1, 0, 0, 0, 0]);
+    expect(visits.findDoctorVisits).toHaveBeenCalledWith('doc-1', {
+      from: new Date('2026-12-28'),
+      to: new Date('2027-01-03'),
     });
   });
 });

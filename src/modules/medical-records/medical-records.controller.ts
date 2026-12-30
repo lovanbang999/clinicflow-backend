@@ -206,7 +206,8 @@ export class MedicalRecordsController {
 
   // ICD-10 Search
   @Get('icd10')
-  @RequirePermission('emr.write')
+  // The clinical lead looks up the diseases that have to be reported
+  @RequirePermission('emr.write', 'emergency.review')
   @ResponseMessage(
     MessageCodes.ICD10_SEARCH_SUCCESS,
     'ICD-10 search completed successfully',

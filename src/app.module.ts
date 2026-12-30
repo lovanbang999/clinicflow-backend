@@ -39,6 +39,9 @@ import { VisitServiceOrdersModule } from './modules/visit-service-orders/visit-s
 import { CategoriesModule } from './modules/categories/categories.module';
 import { AnalyticsModule } from './modules/analytics/analytics.module';
 import { AiModule } from './modules/ai/ai.module';
+import { ManagementModule } from './modules/management/management.module';
+import { OversightModule } from './modules/oversight/oversight.module';
+import { PriceListModule } from './modules/price-list/price-list.module';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { validateEnv } from './config/env.validation';
@@ -87,6 +90,9 @@ import { throttlerConfig } from './config/throttler.config';
     CategoriesModule,
     AnalyticsModule,
     AiModule,
+    ManagementModule,
+    PriceListModule,
+    OversightModule,
   ],
   providers: [
     AppService,

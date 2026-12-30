@@ -80,6 +80,9 @@ async function main() {
         defaultPrice: defaultPrice,
         notes: med.notes || null,
         registrationNumber: med.registrationNumber || null,
+        kind: /ĐKSP|XNCB|ĐKCB/iu.test(med.registrationNumber ?? '')
+          ? ('SUPPLEMENT' as const)
+          : ('DRUG' as const),
         ingredients: med.ingredients || null,
         sideEffects: med.sideEffects || null,
         warnings: med.warnings || null,

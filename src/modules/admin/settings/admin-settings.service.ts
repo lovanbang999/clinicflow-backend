@@ -1,4 +1,7 @@
 import { Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import type { AuthUser } from 'src/common/types/express';
+import { AuditService } from 'src/modules/access/audit.service';
 import {
   ISystemRepository,
   I_SYSTEM_REPOSITORY,
@@ -15,6 +18,7 @@ export class AdminSettingsService {
     private readonly systemRepository: ISystemRepository,
     private readonly visitStore: VisitStore,
     private readonly visitDesk: VisitDesk,
+    private readonly audit: AuditService,
   ) {}
 
   /**
@@ -53,7 +57,7 @@ export class AdminSettingsService {
   async updateSettings(
     category: string,
     data: Record<string, unknown>,
-    userId: string,
+    user: AuthUser,
   ) {
     const operations: Promise<unknown>[] = [];
 
@@ -73,13 +77,19 @@ export class AdminSettingsService {
           stringValue,
           category,
           dataType === 'object' ? 'json' : dataType,
-          userId,
+          user.id,
         ),
       );
     }
 
     if (operations.length > 0) {
       await Promise.all(operations);
+      await this.audit.record(user, {
+        action: 'SETTINGS_CHANGE',
+        entityType: 'SystemConfig',
+        entityId: category,
+        detail: JSON.parse(JSON.stringify(data)) as Prisma.InputJsonObject,
+      });
     }
 
     return data;
@@ -90,9 +100,9 @@ export class AdminSettingsService {
     return this.visitStore.config();
   }
 
-  async updateFlowSettings(data: Partial<FlowConfig>, userId: string) {
-    await this.updateSettings(FLOW_CATEGORY, data, userId);
-    await this.visitDesk.settingsChanged(userId);
+  async updateFlowSettings(data: Partial<FlowConfig>, user: AuthUser) {
+    await this.updateSettings(FLOW_CATEGORY, data, user);
+    await this.visitDesk.settingsChanged(user.id);
     return this.getFlowSettings();
   }
 

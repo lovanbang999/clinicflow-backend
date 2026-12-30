@@ -500,19 +500,6 @@ export class PrismaUserRepository implements IUserRepository {
     return this.prisma.user.count(args);
   }
 
-  async countNewPatients(gte: Date, lte?: Date): Promise<number> {
-    return this.prisma.user.count({
-      where: {
-        accountType: AccountType.PATIENT,
-        createdAt: {
-          gte,
-          ...(lte ? { lte } : {}),
-        },
-        deletedAt: null,
-      },
-    });
-  }
-
   async findByEmailOrPhone(
     email: string,
     phone?: string | null,

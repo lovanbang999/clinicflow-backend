@@ -11,6 +11,7 @@ import {
   PerformerType,
   ExamFormType,
   LabFormType,
+  MedicineKind,
   ScheduleSlotStatus,
   Service,
   Category,
@@ -1064,6 +1065,8 @@ async function main() {
         performerType: s.pType,
         examFormType: s.eType || ExamFormType.GENERAL,
         labFormType: s.lType || LabFormType.GENERAL,
+        // Except X-rays, see addReference
+        bookableOnline: true,
         tags: [],
       },
       include: { category: true },
@@ -1459,6 +1462,9 @@ async function main() {
           defaultPrice: med.defaultPrice ? Number(med.defaultPrice) : 0.0,
           notes: med.notes || null,
           registrationNumber: med.registrationNumber || null,
+          kind: /ĐKSP|XNCB|ĐKCB/iu.test(med.registrationNumber ?? '')
+            ? MedicineKind.SUPPLEMENT
+            : MedicineKind.DRUG,
           ingredients: med.ingredients || null,
           sideEffects: med.sideEffects || null,
           warnings: med.warnings || null,

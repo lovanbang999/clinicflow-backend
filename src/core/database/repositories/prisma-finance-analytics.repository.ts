@@ -130,28 +130,6 @@ export class PrismaFinanceAnalyticsRepository implements IFinanceAnalyticsReposi
     return Number(agg._sum?.totalAmount ?? 0);
   }
 
-  async getDoctorConsultationRevenue(
-    doctorId: string,
-    gteDate: Date,
-    lteDate?: Date,
-  ): Promise<number> {
-    const agg = await this.prisma.invoice.aggregate({
-      where: {
-        booking: { doctorId },
-        status: 'PAID',
-        invoiceType: 'CONSULTATION',
-        paidAt: {
-          gte: gteDate,
-          ...(lteDate ? { lte: lteDate } : {}),
-        },
-      },
-      _sum: {
-        totalAmount: true,
-      },
-    });
-    return Number(agg._sum?.totalAmount ?? 0);
-  }
-
   async getTotalPaidRevenue(gteDate: Date, lteDate?: Date): Promise<number> {
     const agg = await this.prisma.invoice.aggregate({
       where: {

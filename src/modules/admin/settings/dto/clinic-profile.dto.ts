@@ -1,5 +1,6 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { IsOptional, IsString, IsEmail, MaxLength } from 'class-validator';
+import { Text } from 'src/common/dto/fields';
 import { TEXT_LIMIT } from 'src/common/constants/text-limit.const';
 
 export class UpdateClinicProfileDto {
@@ -37,4 +38,28 @@ export class UpdateClinicProfileDto {
   @IsString()
   @MaxLength(TEXT_LIMIT.URL)
   logoUrl?: string;
+
+  @Text({
+    max: TEXT_LIMIT.SHORT,
+    optional: true,
+    description: 'Operating licence of the clinic',
+  })
+  licenseNumber?: string;
+
+  @Text({
+    max: TEXT_LIMIT.SHORT,
+    optional: true,
+    description: 'Code of the clinic in the national systems',
+  })
+  facilityCode?: string;
+
+  @Text({
+    max: TEXT_LIMIT.SHORT,
+    optional: true,
+    description: 'Where notifiable diseases are reported',
+  })
+  healthStationName?: string;
+
+  @Text({ max: TEXT_LIMIT.SHORT, optional: true })
+  healthStationPhone?: string;
 }

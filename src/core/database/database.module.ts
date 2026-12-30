@@ -40,6 +40,7 @@ import { I_MEDICINE_REPOSITORY } from './interfaces/medicine.repository.interfac
 import { I_QUEUE_REPOSITORY } from './interfaces/queue.repository.interface';
 import { I_SCHEDULE_REPOSITORY } from './interfaces/schedule.repository.interface';
 import { I_STAFF_REPOSITORY } from './interfaces/staff.repository.interface';
+import { I_VISIT_ANALYTICS_REPOSITORY } from './interfaces/visit-analytics.repository.interface';
 import { I_VISIT_SERVICE_ORDER_REPOSITORY } from './interfaces/visit-service-order.repository.interface';
 import { PrismaBookingAnalyticsRepository } from './repositories/prisma-booking-analytics.repository';
 import { PrismaFinanceAnalyticsRepository } from './repositories/prisma-finance-analytics.repository';
@@ -48,6 +49,7 @@ import { PrismaMedicineRepository } from './repositories/prisma-medicine.reposit
 import { PrismaQueueRepository } from './repositories/prisma-queue.repository';
 import { PrismaScheduleRepository } from './repositories/prisma-schedule.repository';
 import { PrismaStaffRepository } from './repositories/prisma-staff.repository';
+import { PrismaVisitAnalyticsRepository } from './repositories/prisma-visit-analytics.repository';
 import { PrismaVisitServiceOrderRepository } from './repositories/prisma-visit-service-order.repository';
 @Global()
 @Module({
@@ -106,6 +108,10 @@ import { PrismaVisitServiceOrderRepository } from './repositories/prisma-visit-s
       useClass: PrismaMedicineRepository,
     },
     {
+      provide: I_VISIT_ANALYTICS_REPOSITORY,
+      useClass: PrismaVisitAnalyticsRepository,
+    },
+    {
       provide: I_VISIT_SERVICE_ORDER_REPOSITORY,
       useClass: PrismaVisitServiceOrderRepository,
     },
@@ -153,6 +159,7 @@ import { PrismaVisitServiceOrderRepository } from './repositories/prisma-visit-s
     I_PROFILE_REPOSITORY,
     I_CLINICAL_REPOSITORY,
     I_MEDICINE_REPOSITORY,
+    I_VISIT_ANALYTICS_REPOSITORY,
     I_VISIT_SERVICE_ORDER_REPOSITORY,
     I_LAB_ORDER_REPOSITORY,
     I_FINANCE_REPOSITORY,

@@ -13,7 +13,7 @@ import {
   I_FINANCE_ANALYTICS_REPOSITORY,
   IFinanceAnalyticsRepository,
 } from 'src/core/database/interfaces/finance-analytics.repository.interface';
-import { DateRangeQueryDto } from 'src/modules/admin/analytics/dto/date-range.query.dto';
+import { DateRangeQueryDto } from './dto/date-range.query.dto';
 import { rankServicesByRevenue } from 'src/modules/analytics/utils/ranking.util';
 import {
   getClinicDateString,

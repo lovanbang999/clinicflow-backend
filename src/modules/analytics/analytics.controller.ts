@@ -68,7 +68,7 @@ export class AnalyticsController {
     'Doctor booking status breakdown retrieved successfully',
   )
   @ApiOperation({
-    summary: 'Breakdown of booking statuses (Completed / Cancelled / No-show)',
+    summary: 'How the visits and appointments of this month ended',
   })
   getDoctorBookingStatusBreakdown(@Req() req: { user: { id: string } }) {
     return this.analyticsService.getDoctorBookingStatusBreakdown(req.user.id);
@@ -81,7 +81,7 @@ export class AnalyticsController {
     'Doctor patients seen per month retrieved successfully',
   )
   @ApiOperation({
-    summary: 'Number of patients seen per month in the last 6 months',
+    summary: 'Visits per month in the last 6 months',
   })
   getDoctorPatientsPerMonth(@Req() req: { user: { id: string } }) {
     return this.analyticsService.getDoctorPatientsPerMonth(req.user.id);
@@ -107,7 +107,7 @@ export class AnalyticsController {
     MessageCodes.ANALYTICS_DOCTOR_RECENT_PATIENTS_RETRIEVED,
     'Doctor recent patients list retrieved successfully',
   )
-  @ApiOperation({ summary: 'Ten most recent patients seen by this doctor' })
+  @ApiOperation({ summary: 'The ten latest visits of this doctor' })
   getDoctorRecentPatients(@Req() req: { user: { id: string } }) {
     return this.analyticsService.getDoctorRecentPatients(req.user.id);
   }
@@ -118,7 +118,7 @@ export class AnalyticsController {
     MessageCodes.ANALYTICS_DOCTOR_TODAY_SCHEDULE_RETRIEVED,
     "Doctor today's schedule timeline retrieved successfully",
   )
-  @ApiOperation({ summary: "Today's appointment timeline for this doctor" })
+  @ApiOperation({ summary: "Today's visits and appointments of this doctor" })
   getDoctorTodaySchedule(@Req() req: { user: { id: string } }) {
     return this.analyticsService.getDoctorTodaySchedule(req.user.id);
   }
@@ -130,7 +130,7 @@ export class AnalyticsController {
     'Doctor booking heatmap retrieved successfully',
   )
   @ApiOperation({
-    summary: 'Booking count heatmap (hour × day-of-week) for last 12 weeks',
+    summary: 'Arrivals by hour and day of the week, last 12 weeks',
   })
   getDoctorHeatmap(@Req() req: { user: { id: string } }) {
     return this.analyticsService.getDoctorHeatmap(req.user.id);
@@ -155,7 +155,7 @@ export class AnalyticsController {
     MessageCodes.ANALYTICS_DOCTOR_TOP_SERVICES_RETRIEVED,
     'Doctor top services retrieved successfully',
   )
-  @ApiOperation({ summary: 'Top 5 services performed by this doctor' })
+  @ApiOperation({ summary: 'The 5 services this doctor ordered or did most' })
   getDoctorTopServices(@Req() req: { user: { id: string } }) {
     return this.analyticsService.getDoctorTopServices(req.user.id);
   }
@@ -167,7 +167,7 @@ export class AnalyticsController {
     'Doctor weekly bookings trend retrieved successfully',
   )
   @ApiOperation({
-    summary: 'Daily booking count in the current week for this doctor',
+    summary: 'Visits on each day of this week',
   })
   getDoctorWeeklyBookings(@Req() req: { user: { id: string } }) {
     return this.analyticsService.getDoctorWeeklyBookings(req.user.id);

@@ -1,7 +1,7 @@
 import { Controller, Get, Query } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { ReceptionistAnalyticsService } from './receptionist-analytics.service';
-import { DateRangeQueryDto } from 'src/modules/admin/analytics/dto/date-range.query.dto';
+import { DateRangeQueryDto } from './dto/date-range.query.dto';
 import { ResponseMessage } from 'src/common/decorators/response-message.decorator';
 import { MessageCodes } from 'src/common/constants/message-codes.const';
 import { RequirePermission } from 'src/common/permissions/require-permission.decorator';

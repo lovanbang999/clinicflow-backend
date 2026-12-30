@@ -194,6 +194,14 @@ export class PrismaClinicalRepository implements IClinicalRepository {
           service: { select: { id: true, name: true } },
         },
       },
+      visit: {
+        select: {
+          visitDate: true,
+          arrivedAt: true,
+          status: true,
+          doctor: { select: { id: true, fullName: true } },
+        },
+      },
       visitServiceOrders: { include: { service: true } },
       prescription: {
         include: { items: { orderBy: { sortOrder: 'asc' } } },

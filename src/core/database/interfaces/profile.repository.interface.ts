@@ -115,9 +115,6 @@ export interface IProfileRepository {
     newThisMonth: number;
     newLastMonth: number;
   }>;
-
-  // Generic CRUD — fully generic to preserve include/select return types
-  countPatientProfile(args: Prisma.PatientProfileCountArgs): Promise<number>;
   findFirstPatientProfile<T extends Prisma.PatientProfileFindFirstArgs>(
     args: Prisma.SelectSubset<T, Prisma.PatientProfileFindFirstArgs>,
   ): Promise<Prisma.PatientProfileGetPayload<T> | null>;

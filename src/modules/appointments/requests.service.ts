@@ -81,6 +81,7 @@ export class RequestsService {
         { service: xray.name },
       );
     }
+    if (services.some((s) => !s.bookableOnline)) this.refuseService();
     const profile = await this.prisma.patientProfile.findUnique({
       where: { userId: user.id },
       select: { id: true, fullName: true },

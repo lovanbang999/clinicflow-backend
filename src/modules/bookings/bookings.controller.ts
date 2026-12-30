@@ -161,7 +161,7 @@ export class BookingsController {
   @ApiOperation({
     summary: 'Get unique patients of this doctor',
     description:
-      'Returns a paginated list of unique patients who have had at least one completed visit with the authenticated doctor.',
+      'Returns a paginated list of unique patients who the authenticated doctor has seen, with or without an appointment.',
   })
   @ApiQuery({ name: 'search', required: false })
   @ApiQuery({ name: 'page', required: false })

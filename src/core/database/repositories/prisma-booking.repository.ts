@@ -56,27 +56,12 @@ export class PrismaBookingRepository implements IBookingRepository {
     private readonly records: VisitRecords,
   ) {}
 
-  countBooking(args: Prisma.BookingCountArgs): Promise<number> {
-    return this.prisma.booking.count(args);
-  }
-
   findManyBooking<T extends Prisma.BookingFindManyArgs>(
     args: Prisma.SelectSubset<T, Prisma.BookingFindManyArgs>,
   ): Promise<Prisma.BookingGetPayload<T>[]> {
     return this.prisma.booking.findMany(args) as Promise<
       Prisma.BookingGetPayload<T>[]
     >;
-  }
-
-  async countBookingsByService(
-    serviceId: string,
-    statuses?: string[],
-  ): Promise<number> {
-    const where: Prisma.BookingWhereInput = { serviceId };
-    if (statuses && statuses.length > 0) {
-      where.status = { in: statuses as BookingStatus[] };
-    }
-    return this.prisma.booking.count({ where });
   }
 
   // === Schedules (Working Hours, Breaks, Off Days, Slots) ===
@@ -678,92 +663,6 @@ export class PrismaBookingRepository implements IBookingRepository {
     return [bookings as unknown as BookingWithRelations[], total];
   }
 
-  async findDoctorPatientsPaginated(
-    doctorId: string,
-    search: string | undefined,
-    page: number,
-    limit: number,
-  ): Promise<{ patients: any[]; total: number }> {
-    const patientWhere: Prisma.PatientProfileWhereInput = search
-      ? matchesSearch(search)
-      : {};
-
-    // Get distinct patientProfileIds that have at least one COMPLETED booking with this doctor
-    const completedPatientIds = await this.prisma.booking.findMany({
-      where: {
-        doctorId,
-        status: BookingStatus.COMPLETED,
-        patientProfile: search ? patientWhere : undefined,
-      },
-      select: { patientProfileId: true },
-      distinct: ['patientProfileId'],
-      skip: getSkip(page, limit),
-      take: limit,
-      orderBy: { bookingDate: 'desc' },
-    });
-
-    const totalDistinct = await this.prisma.booking.findMany({
-      where: {
-        doctorId,
-        status: BookingStatus.COMPLETED,
-        patientProfile: search ? patientWhere : undefined,
-      },
-      select: { patientProfileId: true },
-      distinct: ['patientProfileId'],
-    });
-
-    const ids = completedPatientIds.map((b) => b.patientProfileId);
-
-    const patients = await Promise.all(
-      ids.map(async (patientProfileId) => {
-        const profile = await this.prisma.patientProfile.findUnique({
-          where: { id: patientProfileId },
-          select: {
-            id: true,
-            patientCode: true,
-            fullName: true,
-            phone: true,
-            gender: true,
-            dateOfBirth: true,
-            bloodType: true,
-            allergies: true,
-          },
-        });
-
-        const [totalVisits, lastVisitRecord] = await Promise.all([
-          this.prisma.booking.count({
-            where: {
-              doctorId,
-              patientProfileId,
-              status: BookingStatus.COMPLETED,
-            },
-          }),
-          this.prisma.booking.findFirst({
-            where: {
-              doctorId,
-              patientProfileId,
-              status: BookingStatus.COMPLETED,
-            },
-            orderBy: { bookingDate: 'desc' },
-            select: { bookingDate: true, service: { select: { name: true } } },
-          }),
-        ]);
-
-        return {
-          ...profile,
-          totalVisits,
-          lastVisitDate: lastVisitRecord?.bookingDate ?? null,
-          lastServiceName: lastVisitRecord?.service?.name ?? null,
-        };
-      }),
-    );
-
-    return {
-      patients,
-      total: totalDistinct.length,
-    };
-  }
-
   async findBookingById(id: string): Promise<BookingDetail | null> {
     const booking = await this.prisma.booking.findUnique({
       where: { id },
@@ -1160,52 +1059,5 @@ export class PrismaBookingRepository implements IBookingRepository {
     ]);
 
     return [lastVisitRecords, nextApptRecords];
-  }
-
-  async findTodayBookingsForDoctor(userId: string): Promise<
-    Prisma.BookingGetPayload<{
-      select: {
-        id: true;
-        startTime: true;
-        endTime: true;
-        status: true;
-        source: true;
-        patientProfile: { select: { fullName: true } };
-        service: { select: { name: true } };
-      };
-    }>[]
-  > {
-    return this.prisma.booking.findMany({
-      where: {
-        doctorId: userId,
-        bookingDate: getClinicTodayUtc(),
-      },
-      select: {
-        id: true,
-        startTime: true,
-        endTime: true,
-        status: true,
-        source: true,
-        patientProfile: { select: { fullName: true } },
-        service: { select: { name: true } },
-      },
-      orderBy: { startTime: { sort: 'asc', nulls: 'first' } },
-    });
-  }
-
-  async countActiveBookingsForService(serviceId: string): Promise<number> {
-    return this.prisma.booking.count({
-      where: {
-        serviceId,
-        status: {
-          in: [
-            BookingStatus.PENDING,
-            BookingStatus.CONFIRMED,
-            BookingStatus.CHECKED_IN,
-            BookingStatus.IN_PROGRESS,
-          ],
-        },
-      },
-    });
   }
 }

@@ -35,12 +35,12 @@ export class AdminSettingsController {
   @ApiOperation({ summary: 'Update clinic profile settings' })
   updateClinicProfile(
     @Body() dto: UpdateClinicProfileDto,
-    @CurrentUser('id') userId: string,
+    @CurrentUser() user: Express.User,
   ) {
     return this.settingsService.updateSettings(
       'CLINIC',
       dto as unknown as Record<string, unknown>,
-      userId,
+      user,
     );
   }
 
@@ -52,12 +52,12 @@ export class AdminSettingsController {
   @ApiOperation({ summary: 'Update booking/scheduling rules' })
   updateBookingRules(
     @Body() dto: UpdateBookingRulesDto,
-    @CurrentUser('id') userId: string,
+    @CurrentUser() user: Express.User,
   ) {
     return this.settingsService.updateSettings(
       'BOOKING',
       dto as unknown as Record<string, unknown>,
-      userId,
+      user,
     );
   }
 
@@ -71,12 +71,12 @@ export class AdminSettingsController {
   })
   updateNotifications(
     @Body() dto: UpdateNotificationConfigDto,
-    @CurrentUser('id') userId: string,
+    @CurrentUser() user: Express.User,
   ) {
     return this.settingsService.updateSettings(
       'NOTIFICATION',
       dto as unknown as Record<string, unknown>,
-      userId,
+      user,
     );
   }
 
@@ -88,8 +88,8 @@ export class AdminSettingsController {
   @ApiOperation({ summary: 'Switches for how visits run in this clinic' })
   updateFlow(
     @Body() dto: UpdateFlowSettingsDto,
-    @CurrentUser('id') userId: string,
+    @CurrentUser() user: Express.User,
   ) {
-    return this.settingsService.updateFlowSettings(dto, userId);
+    return this.settingsService.updateFlowSettings(dto, user);
   }
 }

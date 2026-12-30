@@ -13,10 +13,6 @@ const NOT_MERGED = { mergedIntoId: null };
 @Injectable()
 export class PrismaProfileRepository implements IProfileRepository {
   constructor(private readonly prisma: PrismaService) {}
-
-  countPatientProfile(args: Prisma.PatientProfileCountArgs): Promise<number> {
-    return this.prisma.patientProfile.count(args);
-  }
   findFirstPatientProfile<T extends Prisma.PatientProfileFindFirstArgs>(
     args: Prisma.SelectSubset<T, Prisma.PatientProfileFindFirstArgs>,
   ): Promise<Prisma.PatientProfileGetPayload<T> | null> {

@@ -11,6 +11,7 @@ const glucose: Range = {
   high: d(6.4),
   criticalLow: d(2.5),
   criticalHigh: d(25),
+  criticalSignedAt: new Date(),
   sortOrder: 1,
 };
 const cholesterol: Range = {
@@ -35,6 +36,10 @@ describe('Measured values', () => {
     [25.1, 'CRITICAL_HIGH'],
   ])('calls a glucose of %d %s', (value, flag) => {
     expect(flagOf(value, glucose)).toBe(flag);
+  });
+
+  it('raises no alarm with limits that nobody signed', () => {
+    expect(flagOf(1, { ...glucose, criticalSignedAt: null })).toBe('LOW');
   });
 
   it('does not judge against a limit that is not there', () => {
