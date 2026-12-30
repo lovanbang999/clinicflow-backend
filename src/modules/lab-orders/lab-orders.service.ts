@@ -1,10 +1,4 @@
-import {
-  forwardRef,
-  HttpStatus,
-  Inject,
-  Injectable,
-  Logger,
-} from '@nestjs/common';
+import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
 import {
   Gender,
   InvoiceStatus,
@@ -20,10 +14,6 @@ import {
   IBookingRepository,
 } from 'src/core/database/interfaces/booking.repository.interface';
 import {
-  I_CLINICAL_REPOSITORY,
-  IClinicalRepository,
-} from 'src/core/database/interfaces/clinical.repository.interface';
-import {
   I_LAB_ORDER_REPOSITORY,
   ILabOrderRepository,
 } from 'src/core/database/interfaces/lab-order.repository.interface';
@@ -35,7 +25,6 @@ import { redact } from 'src/common/permissions/data-classes';
 import { permissionsBesidesDoctor } from 'src/common/permissions/permissions';
 import type { AuthUser } from 'src/common/types/express';
 import { PatientAccessService } from 'src/modules/access/patient-access.service';
-import { BillingService } from 'src/modules/billing/billing.service';
 import { MedicalRecordsService } from 'src/modules/medical-records/medical-records.service';
 import { CreateLabOrderDto } from './dto/create-lab-order.dto';
 import { UploadLabResultDto } from './dto/upload-lab-result.dto';
@@ -145,8 +134,6 @@ export class LabOrdersService {
   private readonly logger = new Logger(LabOrdersService.name);
 
   constructor(
-    @Inject(I_CLINICAL_REPOSITORY)
-    private readonly clinicalRepository: IClinicalRepository,
     @Inject(I_LAB_ORDER_REPOSITORY)
     private readonly labOrderRepository: ILabOrderRepository,
     @Inject(I_BOOKING_REPOSITORY)
@@ -154,8 +141,6 @@ export class LabOrdersService {
     @Inject(I_STAFF_REPOSITORY)
     private readonly staffRepository: IStaffRepository,
     private readonly labOrdersGateway: LabOrdersGateway,
-    @Inject(forwardRef(() => BillingService))
-    private readonly billingService: BillingService,
     private readonly medicalRecordsService: MedicalRecordsService,
     private readonly patientAccess: PatientAccessService,
   ) {}
@@ -164,7 +149,7 @@ export class LabOrdersService {
    * Doctor create lab order
 
    * Lab order is created with status PENDING (isPaid = false).
-   * Receptionist will create a LAB invoice to collect payment, backend automatically seeds items from PENDING orders.
+   * Its charge and the line on the invoice are made with it.
    */
   async createOrder(user: AuthUser, dto: CreateLabOrderDto) {
     const booking = await this.bookingRepository.findBookingById(dto.bookingId);
@@ -182,28 +167,9 @@ export class LabOrdersService {
       entityId: dto.bookingId,
     });
 
-    // Ensure medical record exists
-    let medicalRecord =
-      await this.clinicalRepository.findMedicalRecordByBookingId(dto.bookingId);
-
-    if (!medicalRecord) {
-      this.logger.log(
-        `Medical record not found for booking: ${dto.bookingId}. Creating new one.`,
-      );
-      medicalRecord =
-        await this.clinicalRepository.createMedicalRecordForBooking(
-          dto.bookingId,
-          booking.patientProfileId,
-          booking.doctorId,
-        );
-    }
-
-    const labOrder = await this.labOrderRepository.createLabOrderTransaction(
+    const labOrder = await this.labOrderRepository.createLabOrder(
       dto.bookingId,
-      booking.patientProfileId,
-      booking.doctorId,
-      medicalRecord.id,
-      medicalRecord.visitStep ?? null,
+      user.id,
       dto,
     );
 
@@ -211,18 +177,7 @@ export class LabOrdersService {
       `Lab order created successfully: ${labOrder.id} for booking: ${dto.bookingId}`,
     );
 
-    // Automatically sync to draft invoice
-    try {
-      await this.billingService.syncLabInvoice(dto.bookingId);
-      this.logger.log(
-        `Successfully synced lab invoice for booking: ${dto.bookingId}`,
-      );
-    } catch (err) {
-      this.logger.error(
-        `Failed to sync lab invoice for booking ${dto.bookingId} after creating lab order`,
-        err instanceof Error ? err.stack : String(err),
-      );
-    }
+    this.labOrdersGateway.broadcastBillingRefresh(dto.bookingId);
 
     return labOrder;
   }
@@ -501,7 +456,7 @@ export class LabOrdersService {
 
     // CRITICAL: Check if all orders are now done and advance MedicalRecord step
     try {
-      await this.medicalRecordsService.checkAndAdvanceToResultsReady(
+      await this.medicalRecordsService.notifyWhenResultsReady(
         order.medicalRecordId,
       );
     } catch (err) {
@@ -547,6 +502,7 @@ export class LabOrdersService {
     const updatedOrder = await this.labOrderRepository.updateLabOrderStatus(
       labOrderId,
       status,
+      user.id,
     );
 
     this.logger.log(
@@ -555,7 +511,7 @@ export class LabOrdersService {
 
     if (status === LabOrderStatus.COMPLETED) {
       try {
-        await this.medicalRecordsService.checkAndAdvanceToResultsReady(
+        await this.medicalRecordsService.notifyWhenResultsReady(
           order.medicalRecordId,
         );
       } catch (err) {
@@ -622,41 +578,16 @@ export class LabOrdersService {
       }
     }
 
-    // Explicitly remove the invoice item BEFORE deleting the lab order
-    // This ensures we clean up the billing side while the link is still active.
-    if (order.invoiceItem) {
-      try {
-        await this.billingService.removeInvoiceItem(
-          order.invoiceItem.invoiceId,
-          order.invoiceItem.id,
-        );
-      } catch (err) {
-        this.logger.error(
-          `Failed to remove invoice item ${order.invoiceItem.id} for lab order ${labOrderId}`,
-          err instanceof Error ? err.stack : String(err),
-        );
-      }
-    }
-
-    await this.labOrderRepository.deleteLabOrderById(labOrderId);
+    await this.labOrderRepository.withdrawLabOrder(labOrderId, user.id);
+    this.labOrdersGateway.broadcastBillingRefresh(order.bookingId);
 
     this.logger.log(
       `Lab order deleted successfully: ${labOrderId} associated with booking: ${order.bookingId}`,
     );
 
-    // Auto-sync after deletion to remove from draft invoice
-    try {
-      await this.billingService.syncLabInvoice(order.bookingId);
-    } catch (err) {
-      this.logger.error(
-        `Failed to sync lab invoice for booking ${order.bookingId} after deleting lab order`,
-        err instanceof Error ? err.stack : String(err),
-      );
-    }
-
     // CRITICAL: If this was the last pending/active order, advance medical record step
     try {
-      await this.medicalRecordsService.checkAndAdvanceToResultsReady(
+      await this.medicalRecordsService.notifyWhenResultsReady(
         order.medicalRecordId,
       );
     } catch (err) {

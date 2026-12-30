@@ -67,7 +67,10 @@ export class VisitServiceOrdersService {
       throw new NotFoundException(
         coded('EMR.ORDER_NOT_FOUND', 'Service order not found'),
       );
-    if (order.status !== ServiceOrderStatus.PENDING)
+    if (
+      order.status !== ServiceOrderStatus.PENDING &&
+      order.status !== ServiceOrderStatus.PAID
+    )
       throw new ConflictException(
         coded('EMR.ORDER_FINISHED', `Order is already ${order.status}`),
       );
@@ -109,7 +112,7 @@ export class VisitServiceOrdersService {
     await this.openForResult(order, user);
 
     const result =
-      await this.visitServiceOrderRepository.completeVisitServiceOrderTransaction(
+      await this.visitServiceOrderRepository.completeVisitServiceOrder(
         orderId,
         user.id,
         {

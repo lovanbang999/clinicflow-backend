@@ -90,7 +90,7 @@ describe('MedicalRecordsService', () => {
     notifyRole: jest.Mock;
     sendPostVisitEmail: jest.Mock;
   };
-  let billingService: { syncLabInvoice: jest.Mock };
+  let billingService: { announceCharges: jest.Mock };
   let queueGateway: { broadcastQueueUpdate: jest.Mock };
 
   let access: ReturnType<typeof fakeAccess>;
@@ -99,23 +99,23 @@ describe('MedicalRecordsService', () => {
     access = fakeAccess();
     clinicalRepository = {
       findMedicalRecordDetailByBookingId: jest.fn(),
-      saveSymptomsTransaction: jest.fn(),
+      saveSymptoms: jest.fn(),
       findActiveServicesWithDoctors: jest.fn(),
       orderServicesTransaction: jest.fn(),
       findVisitServiceOrderById: jest.fn(),
-      deleteVisitServiceOrderById: jest.fn(),
+      withdrawOrder: jest.fn(),
       countVisitServiceOrdersByMedicalRecordId: jest.fn(),
       saveDiagnosis: jest.fn(),
-      savePrescriptionTransaction: jest.fn(),
+      savePrescription: jest.fn(),
       searchICD10: jest.fn(),
       searchMedicines: jest.fn(),
       findPatientHistory: jest.fn(),
       getPatientClinicalStats: jest.fn(),
       getDoctorClinicalStats: jest.fn(),
-      checkAndAdvanceToResultsReadyTransaction: jest.fn(),
-      fulfillPrescriptionTransaction: jest.fn(),
-      startSpecialistExaminationTransaction: jest.fn(),
-      completeSpecialistExaminationTransaction: jest.fn(),
+      findResultsReady: jest.fn(),
+      dispensePrescription: jest.fn(),
+      startSpecialistExamination: jest.fn(),
+      completeSpecialistExamination: jest.fn(),
     };
 
     bookingRepository = {
@@ -137,7 +137,7 @@ describe('MedicalRecordsService', () => {
     };
 
     billingService = {
-      syncLabInvoice: jest.fn().mockResolvedValue(undefined),
+      announceCharges: jest.fn(),
     };
 
     queueGateway = {
@@ -181,9 +181,9 @@ describe('MedicalRecordsService', () => {
       (bookingRepository.findBookingById as jest.Mock).mockResolvedValue(
         booking,
       );
-      (
-        clinicalRepository.saveSymptomsTransaction as jest.Mock
-      ).mockResolvedValue(savedRecord);
+      (clinicalRepository.saveSymptoms as jest.Mock).mockResolvedValue(
+        savedRecord,
+      );
 
       // Act
       const result = await service.saveSymptoms(
@@ -194,10 +194,9 @@ describe('MedicalRecordsService', () => {
 
       // Assert
       expect(result).toEqual(savedRecord);
-      expect(clinicalRepository.saveSymptomsTransaction).toHaveBeenCalledWith(
+      expect(clinicalRepository.saveSymptoms).toHaveBeenCalledWith(
         'booking-1',
         'doctor-1',
-        booking.patientProfileId,
         dto,
       );
     });
@@ -228,40 +227,6 @@ describe('MedicalRecordsService', () => {
       await expect(
         service.saveSymptoms('booking-1', {}, currentUser),
       ).rejects.toMatchObject({ status: 403 });
-    });
-
-    it('should call clinical repository with domain-level parameters only (no Prisma objects)', async () => {
-      // Arrange
-      const booking = buildBooking();
-      (bookingRepository.findBookingById as jest.Mock).mockResolvedValue(
-        booking,
-      );
-      (
-        clinicalRepository.saveSymptomsTransaction as jest.Mock
-      ).mockResolvedValue(buildMedicalRecord());
-
-      // Act
-      await service.saveSymptoms(
-        'booking-1',
-        { chiefComplaint: 'Fever' },
-        staffUser('DOCTOR', { id: 'doctor-1' }),
-      );
-
-      // Assert
-      const [bId, dId, ppId, dto]: [
-        string,
-        string,
-        string,
-        Record<string, unknown>,
-      ] = (clinicalRepository.saveSymptomsTransaction as jest.Mock).mock
-        .calls[0] as [string, string, string, Record<string, unknown>];
-      expect(typeof bId).toBe('string');
-      expect(typeof dId).toBe('string');
-      expect(typeof ppId).toBe('string');
-      expect(typeof dto).toBe('object');
-      // Crucially: no Prisma where/include/data shape
-      expect(dto).not.toHaveProperty('where');
-      expect(dto).not.toHaveProperty('include');
     });
   });
 
@@ -300,7 +265,8 @@ describe('MedicalRecordsService', () => {
       // Assert
       expect(result).toEqual(updatedRecord);
       expect(clinicalRepository.saveDiagnosis).toHaveBeenCalledWith(
-        record.id,
+        'booking-1',
+        'doctor-1',
         dto,
       );
     });
@@ -393,9 +359,9 @@ describe('MedicalRecordsService', () => {
       (
         clinicalRepository.findMedicalRecordDetailByBookingId as jest.Mock
       ).mockResolvedValue(record);
-      (
-        clinicalRepository.savePrescriptionTransaction as jest.Mock
-      ).mockResolvedValue(updatedRecord);
+      (clinicalRepository.savePrescription as jest.Mock).mockResolvedValue(
+        updatedRecord,
+      );
       (
         bookingRepository.findBookingForPostVisitEmail as jest.Mock
       ).mockResolvedValue(null); // skip email
@@ -427,14 +393,9 @@ describe('MedicalRecordsService', () => {
 
       // Assert
       expect(result).toEqual(updatedRecord);
-      expect(
-        clinicalRepository.savePrescriptionTransaction,
-      ).toHaveBeenCalledWith(
+      expect(clinicalRepository.savePrescription).toHaveBeenCalledWith(
         'booking-1',
         'doctor-1',
-        'record-1',
-        'profile-1',
-        'CHECKED_IN',
         dto,
       );
     });
@@ -479,34 +440,6 @@ describe('MedicalRecordsService', () => {
           staffUser('DOCTOR', { id: 'doctor-1' }),
         ),
       ).rejects.toThrow(NotFoundException);
-    });
-
-    it('should notify the cashier after successful prescription', async () => {
-      // Arrange
-      makeValidPrescriptionSetup();
-      const dto = {
-        items: [
-          {
-            medicineName: 'Amox',
-            dosage: '250mg',
-            frequency: '2x/day',
-            quantity: 10,
-            unitPrice: 3000,
-          },
-        ],
-      };
-
-      // Act
-      await service.savePrescription(
-        'booking-1',
-        dto,
-        staffUser('DOCTOR', { id: 'doctor-1' }),
-      );
-
-      // Assert
-      expect(notificationsService.notifyRole).toHaveBeenCalledWith(
-        expect.objectContaining({ role: StaffRole.CASHIER }),
-      );
     });
   });
 
@@ -554,7 +487,7 @@ describe('MedicalRecordsService', () => {
 
       // Assert
       expect(result).toEqual(orderResult);
-      expect(billingService.syncLabInvoice).toHaveBeenCalledWith('booking-1');
+      expect(billingService.announceCharges).toHaveBeenCalledWith('booking-1');
       expect(notificationsService.notifyRole).toHaveBeenCalledWith(
         expect.objectContaining({ role: StaffRole.CASHIER }),
       );
@@ -608,7 +541,7 @@ describe('MedicalRecordsService', () => {
         clinicalRepository.findVisitServiceOrderById as jest.Mock
       ).mockResolvedValue(vso);
       (
-        clinicalRepository.completeSpecialistExaminationTransaction as jest.Mock
+        clinicalRepository.completeSpecialistExamination as jest.Mock
       ).mockResolvedValue({
         updatedVso,
         advanced: true,
@@ -701,21 +634,19 @@ describe('MedicalRecordsService', () => {
     });
   });
 
-  describe('checkAndAdvanceToResultsReady', () => {
+  describe('notifyWhenResultsReady', () => {
     it('should call transaction and fire notifications when advanced', async () => {
       // Arrange
       const record = buildMedicalRecord({ visitStep: VisitStep.RESULTS_READY });
       record.booking.doctorId = 'doctor-1';
 
-      (
-        clinicalRepository.checkAndAdvanceToResultsReadyTransaction as jest.Mock
-      ).mockResolvedValue({
+      (clinicalRepository.findResultsReady as jest.Mock).mockResolvedValue({
         advanced: true,
         record,
       });
 
       // Act
-      await service.checkAndAdvanceToResultsReady('record-1');
+      await service.notifyWhenResultsReady('record-1');
 
       // Assert
       await new Promise((r) => setTimeout(r, 0));
@@ -726,15 +657,13 @@ describe('MedicalRecordsService', () => {
 
     it('should not fire notifications when not advanced', async () => {
       // Arrange
-      (
-        clinicalRepository.checkAndAdvanceToResultsReadyTransaction as jest.Mock
-      ).mockResolvedValue({
+      (clinicalRepository.findResultsReady as jest.Mock).mockResolvedValue({
         advanced: false,
         record: null,
       });
 
       // Act
-      await service.checkAndAdvanceToResultsReady('record-1');
+      await service.notifyWhenResultsReady('record-1');
 
       // Assert
       await new Promise((r) => setTimeout(r, 0));
@@ -753,9 +682,7 @@ describe('MedicalRecordsService', () => {
       (
         clinicalRepository.findMedicalRecordDetailByBookingId as jest.Mock
       ).mockResolvedValue(record);
-      (
-        clinicalRepository.fulfillPrescriptionTransaction as jest.Mock
-      ).mockResolvedValue({
+      (clinicalRepository.dispensePrescription as jest.Mock).mockResolvedValue({
         id: 'rx-1',
         isFulfilledInternally: true,
       });
@@ -768,9 +695,11 @@ describe('MedicalRecordsService', () => {
 
       // Assert
       expect(result).toMatchObject({ isFulfilledInternally: true });
-      expect(
-        clinicalRepository.fulfillPrescriptionTransaction,
-      ).toHaveBeenCalledWith('rx-1', undefined);
+      expect(clinicalRepository.dispensePrescription).toHaveBeenCalledWith(
+        'rx-1',
+        expect.any(String),
+        undefined,
+      );
     });
 
     it('should throw NotFoundException when medical record is missing', async () => {

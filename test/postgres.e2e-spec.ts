@@ -7,8 +7,10 @@ import {
   StaffRole,
 } from '@prisma/client';
 import { Test } from '@nestjs/testing';
+import { removePatients } from './remove-patients';
 import { MessageCodes } from '../src/common/constants/message-codes.const';
 import { ApiException } from '../src/common/exceptions/api.exception';
+import { getClinicTodayUtc } from '../src/common/utils/date.util';
 import { toSearchTerm } from '../src/common/utils/search-text.util';
 import { PrismaService } from '../src/core/database/prisma/prisma.service';
 import { PrismaBookingRepository } from '../src/core/database/repositories/prisma-booking.repository';
@@ -16,6 +18,9 @@ import { PrismaFinanceRepository } from '../src/core/database/repositories/prism
 import { PrismaProfileRepository } from '../src/core/database/repositories/prisma-profile.repository';
 import { PrismaQueueRepository } from '../src/core/database/repositories/prisma-queue.repository';
 import { PrismaVisitServiceOrderRepository } from '../src/core/database/repositories/prisma-visit-service-order.repository';
+import { VisitOrders } from '../src/core/visits/visit-orders';
+import { VisitRecords } from '../src/core/visits/visit-records';
+import { VisitStore } from '../src/core/visits/visit-store';
 import { SequenceService } from '../src/core/database/sequence.service';
 
 /**
@@ -34,6 +39,7 @@ describe('PostgreSQL (e2e)', () => {
   let profiles: PrismaProfileRepository;
   let orders: PrismaVisitServiceOrderRepository;
   let sequence: SequenceService;
+  let store: VisitStore;
   let doctorId: string;
   let service: { id: string; name: string };
   let patientIds: string[];
@@ -80,6 +86,9 @@ describe('PostgreSQL (e2e)', () => {
         PrismaFinanceRepository,
         PrismaProfileRepository,
         PrismaVisitServiceOrderRepository,
+        VisitStore,
+        VisitOrders,
+        VisitRecords,
       ],
     }).compile();
     prisma = module.get(PrismaService);
@@ -89,6 +98,7 @@ describe('PostgreSQL (e2e)', () => {
     finance = module.get(PrismaFinanceRepository);
     profiles = module.get(PrismaProfileRepository);
     orders = module.get(PrismaVisitServiceOrderRepository);
+    store = module.get(VisitStore);
 
     const doctor = await prisma.user.create({
       data: {
@@ -110,6 +120,9 @@ describe('PostgreSQL (e2e)', () => {
         tags: ['Tổng quát'],
       },
     });
+  });
+
+  beforeEach(async () => {
     patientIds = await Promise.all(
       Array.from({ length: PATIENTS }, async (_, i) => {
         const { id } = await prisma.patientProfile.create({
@@ -120,20 +133,11 @@ describe('PostgreSQL (e2e)', () => {
     );
   });
 
-  afterEach(async () => {
-    const mine = { bookingCode: { startsWith: RUN } };
-    await prisma.payment.deleteMany({ where: { invoice: { booking: mine } } });
-    await prisma.invoice.deleteMany({ where: { booking: mine } });
-    await prisma.medicalRecord.deleteMany({ where: { booking: mine } });
-    await prisma.booking.deleteMany({ where: mine });
-  });
+  afterEach(() => removePatients(prisma, RUN));
 
   afterAll(async () => {
     await prisma.sequenceCounter.deleteMany({
       where: { key: { startsWith: RUN } },
-    });
-    await prisma.patientProfile.deleteMany({
-      where: { patientCode: { startsWith: RUN } },
     });
     await prisma.service.delete({ where: { id: service.id } });
     await prisma.user.delete({ where: { id: doctorId } });
@@ -185,7 +189,14 @@ describe('PostgreSQL (e2e)', () => {
             bookingCode: nextCode(),
             isPreBooked: true,
             createdById: doctorId,
-            services: [{ ...service, price: 1, performerType: 'DOCTOR' }],
+            services: [
+              {
+                ...service,
+                price: 1,
+                performerType: 'DOCTOR',
+                isProcedure: false,
+              },
+            ],
           }),
       ],
     ])('fill exactly 3 places when booking %s', async (_, book) => {
@@ -231,15 +242,7 @@ describe('PostgreSQL (e2e)', () => {
         list.map(
           ({ id }) =>
             () =>
-              queue.checkInTransaction(
-                id,
-                doctorId,
-                DAY,
-                false,
-                null,
-                doctorId,
-                0,
-              ),
+              queue.checkIn(id, doctorId),
         ),
       );
 
@@ -250,17 +253,18 @@ describe('PostgreSQL (e2e)', () => {
     });
 
     it('pay one invoice only once', async () => {
-      const booking = await newBooking();
+      const booking = await newBooking({ bookingDate: getClinicTodayUtc() });
       const invoice = await finance.createInvoiceTransaction({
         bookingId: booking.id,
         patientProfileId: booking.patientProfileId,
         invoiceType: 'CONSULTATION',
         invoiceNumber: nextCode(),
         servicePrice: 100000,
+        bookingService: service,
       } as Parameters<typeof finance.createInvoiceTransaction>[0]);
 
       const { done, errors } = await race(
-        patientIds.map(() => () => pay(invoice.id, booking.id)),
+        patientIds.map(() => () => pay(invoice.id)),
       );
 
       expect(done).toHaveLength(1);
@@ -273,23 +277,15 @@ describe('PostgreSQL (e2e)', () => {
     });
 
     it('pay 20 invoices, each with its own test number', async () => {
-      const list = await Promise.all(
-        patientIds.map(async () => {
-          const { record, invoiceId, bookingId } = await newVisit(1);
-          return {
-            orderId: record.visitServiceOrders[0].id,
-            invoiceId,
-            bookingId,
-          };
-        }),
-      );
-      const { errors } = await race(
-        list.map((v) => () => pay(v.invoiceId, v.bookingId)),
-      );
+      const list: Awaited<ReturnType<typeof newVisit>>[] = [];
+      for (const patientId of patientIds) {
+        list.push(await newVisit(1, patientId)); // The doctor sees one at a time
+      }
+      const { errors } = await race(list.map((v) => () => pay(v.invoiceId)));
 
       expect(errors).toEqual([]);
       const paid = await prisma.visitServiceOrder.findMany({
-        where: { id: { in: list.map((v) => v.orderId) } },
+        where: { id: { in: list.flatMap((v) => v.orderIds) } },
       });
       expect(paid.every((o) => o.status === ServiceOrderStatus.PAID)).toBe(
         true,
@@ -330,11 +326,14 @@ describe('PostgreSQL (e2e)', () => {
     });
 
     it('move the visit on when all technicians finish together', async () => {
-      const { record } = await newVisit(20);
+      const { orderIds, invoiceId } = await newVisit(20);
+      await pay(invoiceId);
       const { done, errors } = await race(
-        record.visitServiceOrders.map(
-          (order) => () =>
-            orders.completeSpecialistExaminationTransaction(order.id, {}, {}),
+        orderIds.map(
+          (id) => () =>
+            orders.completeSpecialistExamination(id, doctorId, {
+              resultText: 'Bình thường',
+            }),
         ),
       );
       expect(errors).toEqual([]);
@@ -347,15 +346,7 @@ describe('PostgreSQL (e2e)', () => {
     const list: string[] = [];
     for (const startTime of ['08:00', '09:00', '08:00']) {
       const { id } = await newBooking({ startTime });
-      await queue.checkInTransaction(
-        id,
-        doctorId,
-        DAY,
-        true,
-        startTime,
-        doctorId,
-        60,
-      );
+      await queue.checkIn(id, doctorId);
       list.push(id);
     }
 
@@ -368,7 +359,7 @@ describe('PostgreSQL (e2e)', () => {
     expect(
       left.map((q) => [q.bookingId, q.queuePosition, q.estimatedWaitMinutes]),
     ).toEqual([
-      [list[1], 1, 60],
+      [list[1], 1, 30],
       [list[2], 2, 30],
     ]);
   });
@@ -466,70 +457,47 @@ describe('PostgreSQL (e2e)', () => {
     ).rejects.toMatchObject({ code: 'P2002' });
   });
 
-  /** A visit with `count` unpaid services and one invoice of 100,000 for them. */
-  async function newVisit(count: number) {
-    const booking = await newBooking({ status: BookingStatus.IN_PROGRESS });
-    const record = await prisma.medicalRecord.create({
-      data: {
-        bookingId: booking.id,
-        patientProfileId: booking.patientProfileId,
+  /** A visit with `count` unpaid services and the invoice for them. */
+  async function newVisit(count: number, patientProfileId = patientIds[0]) {
+    const booking = await newBooking({ patientProfileId });
+    const visitId = await store.transaction((tx) =>
+      store.visitOfBooking(tx, booking.id, doctorId),
+    );
+    const { id: feeInvoiceId } = await prisma.invoice.findFirstOrThrow({
+      where: { visitId },
+    });
+    await pay(feeInvoiceId);
+    const placed = await store.transaction(async (tx) => {
+      await store.take(tx, visitId, doctorId);
+      return store.order(
+        tx,
+        visitId,
         doctorId,
-        visitStep: 'AWAITING_RESULTS',
-        visitServiceOrders: {
-          create: Array.from({ length: count }, () => ({
-            serviceId: service.id,
-            patientProfileId: booking.patientProfileId,
-            bookingId: booking.id,
-            orderedBy: doctorId,
-          })),
-        },
-      },
-      include: { visitServiceOrders: true },
+        Array.from({ length: count }, () => ({
+          serviceId: service.id,
+          name: service.name,
+          performerType: 'DOCTOR' as const,
+          performedBy: doctorId,
+          isProcedure: false,
+          price: 100000,
+        })),
+      );
     });
-    const invoice = await prisma.invoice.create({
-      data: {
-        bookingId: booking.id,
-        patientProfileId: booking.patientProfileId,
-        invoiceType: 'SERVICE',
-        invoiceNumber: nextCode(),
-        subtotal: 100000,
-        totalAmount: 100000,
-        items: {
-          create: {
-            itemName: service.name,
-            unitPrice: 100000,
-            totalPrice: 100000,
-            visitServiceOrderId: record.visitServiceOrders[0].id,
-          },
-        },
-      },
+    const invoice = await prisma.invoice.findFirstOrThrow({
+      where: { visitId, invoiceType: 'SERVICE' },
     });
-    return { record, bookingId: booking.id, invoiceId: invoice.id };
+    return { orderIds: placed.orderIds, invoiceId: invoice.id };
   }
 
-  function pay(invoiceId: string, bookingId: string) {
-    return prisma.invoice
-      .findUniqueOrThrow({ where: { id: invoiceId } })
-      .then(({ invoiceType }) =>
-        finance.addPaymentTransaction({
-          invoiceId,
-          input: {
-            amountPaid: 100000,
-            paymentMethod: 'CASH',
-          } as Parameters<typeof finance.addPaymentTransaction>[0]['input'],
-          confirmedByUserId: doctorId,
-          previouslyPaid: 0,
-          invoiceTotal: 100000,
-          shouldAutoFinalize: true,
-          patientPaid: 100000,
-          insuranceCovered: 0,
-          invoiceType,
-          invoiceBookingId: bookingId,
-          currentBookingStatus: BookingStatus.IN_PROGRESS,
-          technicians: [],
-          generateQueueNumber: (prefix, tx) =>
-            sequence.generateNextSequence(`${RUN}-${prefix}`, tx),
-        }),
-      );
+  async function pay(invoiceId: string) {
+    const { totalAmount } = await prisma.invoice.findUniqueOrThrow({
+      where: { id: invoiceId },
+    });
+    return finance.payInvoiceTransaction({
+      invoiceId,
+      input: { amountPaid: Number(totalAmount), paymentMethod: 'CASH' },
+      confirmedByUserId: doctorId,
+      technicians: [],
+    });
   }
 });

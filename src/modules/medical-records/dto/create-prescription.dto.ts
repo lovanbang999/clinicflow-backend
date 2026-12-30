@@ -104,11 +104,22 @@ export class PrescriptionItemDto {
   @MaxLength(TEXT_LIMIT.SHORT)
   medicineId?: string;
 
-  @ApiPropertyOptional({ example: 15000 })
+  @ApiPropertyOptional({
+    example: 15000,
+    description: 'Ignored: the price comes from the catalogue',
+  })
   @IsOptional()
   @IsNumber()
   @Min(0)
   unitPrice?: number;
+
+  @ApiPropertyOptional({
+    description: 'Why it is given although the patient is allergic to it',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(TEXT_LIMIT.NOTE)
+  allergyReason?: string;
 }
 
 export class CreatePrescriptionDto {
@@ -117,6 +128,14 @@ export class CreatePrescriptionDto {
   @IsString()
   @MaxLength(TEXT_LIMIT.NOTE)
   notes?: string;
+
+  @ApiPropertyOptional({
+    description: 'Who came with a child under 72 months',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(TEXT_LIMIT.SHORT)
+  accompaniedBy?: string;
 
   @ApiProperty({ type: [PrescriptionItemDto] })
   @IsArray()

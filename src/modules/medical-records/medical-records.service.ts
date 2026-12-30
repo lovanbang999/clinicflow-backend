@@ -155,14 +155,8 @@ export class MedicalRecordsService {
 
   // Save Symptoms
   async saveSymptoms(bookingId: string, dto: SaveSymptomsDto, user: AuthUser) {
-    const booking = await this.openForEdit(bookingId, user);
-
-    return this.clinicalRepository.saveSymptomsTransaction(
-      bookingId,
-      user.id,
-      booking.patientProfileId,
-      dto,
-    );
+    await this.openForEdit(bookingId, user);
+    return this.clinicalRepository.saveSymptoms(bookingId, user.id, dto);
   }
 
   // Order Services
@@ -190,13 +184,11 @@ export class MedicalRecordsService {
     const result = await this.clinicalRepository.orderServicesTransaction(
       bookingId,
       user.id,
-      booking,
       servicesWithDoctors,
       dto.items,
     );
 
-    // Auto-sync to draft invoice
-    await this.billingService.syncLabInvoice(bookingId);
+    this.billingService.announceCharges(bookingId);
 
     // Notify the cashiers and the patient
     await this.notificationsService.notifyRole({
@@ -237,10 +229,8 @@ export class MedicalRecordsService {
         ),
       );
 
-    await this.visitServiceOrderRepository.deleteVisitServiceOrderById(orderId);
-
-    // Auto-sync after removal
-    await this.billingService.syncLabInvoice(bookingId);
+    await this.visitServiceOrderRepository.withdrawOrder(orderId, user.id);
+    this.billingService.announceCharges(bookingId);
 
     return null;
   }
@@ -297,7 +287,7 @@ export class MedicalRecordsService {
         ),
       );
 
-    // Guard: can only diagnose when results are ready OR there are no service orders
+    // Guard: results first, unless nothing was ordered
     const orderCount =
       await this.visitServiceOrderRepository.countVisitServiceOrdersByMedicalRecordId(
         record.id,
@@ -305,6 +295,7 @@ export class MedicalRecordsService {
     const allowedSteps: VisitStep[] = [
       VisitStep.RESULTS_READY,
       VisitStep.DIAGNOSED,
+      VisitStep.PRESCRIBED,
     ];
     if (orderCount > 0 && !allowedSteps.includes(record.visitStep)) {
       throw new BadRequestException(
@@ -315,9 +306,7 @@ export class MedicalRecordsService {
       );
     }
 
-    const updated = await this.clinicalRepository.saveDiagnosis(record.id, dto);
-
-    return updated;
+    return this.clinicalRepository.saveDiagnosis(bookingId, user.id, dto);
   }
 
   // Save Prescription
@@ -326,7 +315,7 @@ export class MedicalRecordsService {
     dto: CreatePrescriptionDto,
     user: AuthUser,
   ) {
-    const booking = await this.openForEdit(bookingId, user);
+    await this.openForEdit(bookingId, user);
 
     const record =
       await this.clinicalRepository.findMedicalRecordDetailByBookingId(
@@ -353,64 +342,7 @@ export class MedicalRecordsService {
       );
     }
 
-    const updatedRecord =
-      await this.clinicalRepository.savePrescriptionTransaction(
-        bookingId,
-        user.id,
-        record.id,
-        booking.patientProfileId,
-        booking.status,
-        dto,
-      );
-
-    // Send post-visit email (non-blocking)
-    if (updatedRecord) {
-      this.sendPostVisitEmailSafe(updatedRecord, dto).catch((err) =>
-        this.logger.error('Post-visit email failed', err),
-      );
-
-      // Tell the pharmacy, and the cash desk that bills the medicine
-      for (const role of [StaffRole.PHARMACIST, StaffRole.CASHIER]) {
-        await this.notificationsService.notifyRole({
-          role,
-          code: 'PRESCRIPTION_NEW',
-          params: {
-            patientName: updatedRecord.booking?.patientProfile?.fullName,
-          },
-          type: NotificationType.SYSTEM,
-          metadata: { bookingId: updatedRecord.bookingId },
-        });
-      }
-    }
-
-    return updatedRecord;
-  }
-
-  private async sendPostVisitEmailSafe(
-    record: { bookingId: string; diagnosisName?: string | null },
-    dto: CreatePrescriptionDto,
-  ) {
-    const booking = await this.bookingRepository.findBookingForPostVisitEmail(
-      record.bookingId,
-    );
-    if (!booking?.patientProfile?.user?.email) return;
-
-    await this.notificationsService.sendPostVisitEmail({
-      bookingId: booking.bookingCode ?? booking.id,
-      patientId: booking.patientProfile.userId ?? undefined,
-      patientName: booking.patientProfile.fullName,
-      patientEmail: booking.patientProfile.user.email,
-      doctorName: booking.doctor.fullName,
-      serviceName: booking.service?.name,
-      serviceId: booking.serviceId,
-      bookingDate: booking.bookingDate,
-      startTime: booking.startTime,
-      endTime: booking.endTime,
-      duration: booking.service?.durationMinutes ?? 0,
-      status: booking.status as string,
-      diagnosisName: record.diagnosisName ?? undefined,
-      hasPrescription: dto.items.length > 0,
-    });
+    return this.clinicalRepository.savePrescription(bookingId, user.id, dto);
   }
 
   // LEGACY: Kept for compatibility — delegates to step engine
@@ -539,11 +471,9 @@ export class MedicalRecordsService {
   }
 
   // Auto-advance MedicalRecord step (called by VisitServiceOrdersService)
-  async checkAndAdvanceToResultsReady(medicalRecordId: string) {
+  async notifyWhenResultsReady(medicalRecordId: string) {
     const result =
-      await this.visitServiceOrderRepository.checkAndAdvanceToResultsReadyTransaction(
-        medicalRecordId,
-      );
+      await this.visitServiceOrderRepository.findResultsReady(medicalRecordId);
     if (result.advanced && result.record) {
       this.handlePostAdvanceNotifications(result.record);
     }
@@ -652,8 +582,9 @@ export class MedicalRecordsService {
       entityId: prescription.id,
       patientProfileId: record.patientProfileId,
     });
-    return this.clinicalRepository.fulfillPrescriptionTransaction(
+    return this.clinicalRepository.dispensePrescription(
       prescription.id,
+      user.id,
       pharmacyInvoiceId,
     );
   }
@@ -742,19 +673,9 @@ export class MedicalRecordsService {
       );
     }
 
-    let prevBookingStatus: string | undefined;
-    if (vso.bookingId) {
-      const currentBooking = await this.bookingRepository.findBookingById(
-        vso.bookingId,
-      );
-      prevBookingStatus = currentBooking?.status;
-    }
-
-    return this.visitServiceOrderRepository.startSpecialistExaminationTransaction(
+    return this.visitServiceOrderRepository.startSpecialistExamination(
       vsoId,
-      vso.bookingId,
       user.id,
-      prevBookingStatus,
     );
   }
 
@@ -793,8 +714,9 @@ export class MedicalRecordsService {
     }
 
     const result =
-      await this.visitServiceOrderRepository.completeSpecialistExaminationTransaction(
+      await this.visitServiceOrderRepository.completeSpecialistExamination(
         vsoId,
+        user.id,
         {
           ...dto,
           findings: dto.findings as Prisma.InputJsonValue,

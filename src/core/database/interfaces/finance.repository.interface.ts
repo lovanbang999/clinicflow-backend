@@ -1,5 +1,4 @@
 import {
-  BookingStatus,
   Invoice,
   InvoiceItem,
   InvoiceStatus,
@@ -8,7 +7,6 @@ import {
   Prisma,
 } from '@prisma/client';
 import {
-  InvoiceDetailForFinalizeResult,
   InvoiceDetailForPaymentResult,
   InvoiceDetailPostPaymentResult,
   InvoiceDetailResult,
@@ -16,7 +14,6 @@ import {
 } from '../types/prisma-payload.types';
 
 export {
-  InvoiceDetailForFinalizeResult,
   InvoiceDetailForPaymentResult,
   InvoiceDetailPostPaymentResult,
   InvoiceDetailResult,
@@ -33,8 +30,7 @@ export interface CreateInvoiceInput {
   notes?: string;
   servicePrice: number;
   bookingService?: { id: string; name: string } | null;
-  labOrderIds?: string[];
-  visitServiceOrderIds?: string[];
+  confirmedById?: string;
   items?: Array<{
     serviceId?: string;
     itemName: string;
@@ -42,17 +38,6 @@ export interface CreateInvoiceInput {
     quantity?: number;
     sortOrder?: number;
   }>;
-}
-
-export interface SyncLabInvoiceOrderInput {
-  id: string;
-  testName?: string | null;
-  service?: { price: number | Prisma.Decimal | null } | null;
-}
-
-export interface SyncLabInvoiceVsoInput {
-  id: string;
-  service?: { price: number | Prisma.Decimal | null; name: string } | null;
 }
 
 export interface AddInvoiceItemInput {
@@ -73,6 +58,25 @@ export interface RecordPaymentInput {
   insuranceNumber?: string;
   labOrderId?: string;
   notes?: string;
+}
+
+export interface PayInvoiceInput {
+  invoiceId: string;
+  input: RecordPaymentInput;
+  confirmedByUserId: string;
+  technicians: { id: string }[];
+}
+
+export interface InvoicePaid {
+  /** The payment checked the patient in. */
+  arrived: boolean;
+  /** Orders a doctor can start now. */
+  paidVsoIds: string[];
+  broadcastPayload: {
+    labOrderIds: string[];
+    patientName: string;
+    invoiceId: string;
+  } | null;
 }
 
 export interface IFinanceRepository {
@@ -102,12 +106,6 @@ export interface IFinanceRepository {
   }): Promise<InvoiceWithBooking[]>;
   createInvoiceTransaction(params: CreateInvoiceInput): Promise<Invoice>;
 
-  syncLabInvoiceTransaction(params: {
-    invoiceId: string;
-    pendingLabs: SyncLabInvoiceOrderInput[];
-    pendingVsos: SyncLabInvoiceVsoInput[];
-  }): Promise<{ deleted: boolean }>;
-
   addInvoiceItemTransaction(params: {
     invoiceId: string;
     item: AddInvoiceItemInput;
@@ -120,41 +118,7 @@ export interface IFinanceRepository {
     itemId: string,
   ): Promise<void>;
 
-  addPaymentTransaction(params: {
-    invoiceId: string;
-    input: RecordPaymentInput;
-    confirmedByUserId: string;
-    previouslyPaid: number;
-    invoiceTotal: number;
-    shouldAutoFinalize: boolean;
-    patientPaid: number;
-    insuranceCovered: number;
-    invoiceType: InvoiceType;
-    invoiceBookingId: string;
-    currentBookingStatus?: BookingStatus | null;
-    invoicePatientProfileUserId?: string | null;
-    invoicePatientProfileFullName?: string | null;
-    technicians: Array<{ id: string }>;
-    onQueueAdd?: () => Promise<any>;
-    generateQueueNumber: (
-      prefix: string,
-      tx: Prisma.TransactionClient,
-    ) => Promise<number>;
-  }): Promise<{
-    paidVsoIds: string[];
-    broadcastPayload: {
-      labOrderIds: string[];
-      patientName: string;
-      invoiceId: string;
-    } | null;
-    needsQueueAdd?: boolean;
-    finalized?: boolean;
-  }>;
-
-  findDraftInvoiceByType(
-    bookingId: string,
-    invoiceType: InvoiceType,
-  ): Promise<Invoice | null>;
+  payInvoiceTransaction(params: PayInvoiceInput): Promise<InvoicePaid>;
   deleteInvoiceById(id: string): Promise<Invoice>;
   findInvoiceById(id: string): Promise<Invoice | null>;
   findInvoiceDetailForPayment(
@@ -163,15 +127,6 @@ export interface IFinanceRepository {
   findInvoiceDetailPostPayment(
     id: string,
   ): Promise<InvoiceDetailPostPaymentResult | null>;
-  findInvoiceDetailForFinalize(
-    id: string,
-  ): Promise<InvoiceDetailForFinalizeResult | null>;
-  finalizeInvoiceStatus(
-    id: string,
-    totalInsurance: number,
-    totalPatient: number,
-  ): Promise<InvoiceDetailPostPaymentResult>;
-
   // Analytics-oriented methods
   findPaidInvoicesForReport(filter: { gte?: Date; lte?: Date }): Promise<
     Array<{

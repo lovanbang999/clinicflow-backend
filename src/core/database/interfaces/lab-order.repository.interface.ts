@@ -11,14 +11,10 @@ export interface ILabOrderRepository {
   findPendingLabOrdersForBilling(bookingId: string): Promise<LabOrder[]>;
 
   // Lab Orders business methods
-  createLabOrderTransaction(
+  createLabOrder(
     bookingId: string,
-    patientProfileId: string,
     doctorId: string,
-    medicalRecordId: string,
-    currentVisitStep: string | null,
     dto: {
-      testName: string;
       testDescription?: string;
       serviceId?: string;
       assignedTechnicianId?: string;
@@ -225,7 +221,11 @@ export interface ILabOrderRepository {
       abnormalNote?: string;
     },
   ): Promise<LabOrder>;
-  updateLabOrderStatus(labOrderId: string, status: string): Promise<LabOrder>;
+  updateLabOrderStatus(
+    labOrderId: string,
+    status: string,
+    actorId: string,
+  ): Promise<LabOrder>;
   /** Patient and doctor of the result a stored file is attached to, if any. */
   findLabFileOwner(
     fileName: string,
@@ -241,5 +241,5 @@ export interface ILabOrderRepository {
       };
     };
   }> | null>;
-  deleteLabOrderById(id: string): Promise<LabOrder>;
+  withdrawLabOrder(id: string, actorId: string): Promise<void>;
 }

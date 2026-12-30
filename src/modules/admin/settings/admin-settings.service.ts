@@ -4,12 +4,17 @@ import {
   I_SYSTEM_REPOSITORY,
 } from 'src/core/database/interfaces/system.repository.interface';
 import { Inject } from '@nestjs/common';
+import { FLOW_CATEGORY, FlowConfig } from 'src/core/visits/flow-config';
+import { VisitDesk } from 'src/core/visits/visit-desk';
+import { VisitStore } from 'src/core/visits/visit-store';
 
 @Injectable()
 export class AdminSettingsService {
   constructor(
     @Inject(I_SYSTEM_REPOSITORY)
     private readonly systemRepository: ISystemRepository,
+    private readonly visitStore: VisitStore,
+    private readonly visitDesk: VisitDesk,
   ) {}
 
   /**
@@ -80,6 +85,17 @@ export class AdminSettingsService {
     return data;
   }
 
+  /** How the clinic works. Values nobody has set are the defaults. */
+  getFlowSettings(): Promise<FlowConfig> {
+    return this.visitStore.config();
+  }
+
+  async updateFlowSettings(data: Partial<FlowConfig>, userId: string) {
+    await this.updateSettings(FLOW_CATEGORY, data, userId);
+    await this.visitDesk.settingsChanged(userId);
+    return this.getFlowSettings();
+  }
+
   /** Only the details that appear on printed documents. */
   async getPrintedClinicProfile() {
     const { name, address, phone, taxId } =
@@ -97,6 +113,8 @@ export class AdminSettingsService {
     for (const cat of categories) {
       results[cat.toLowerCase()] = await this.getSettingsByCategory(cat);
     }
+
+    results.flow = await this.getFlowSettings();
 
     return results;
   }

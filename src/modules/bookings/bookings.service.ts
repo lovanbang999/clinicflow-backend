@@ -33,7 +33,7 @@ import {
 import { BookingDetail } from 'src/core/database/types/prisma-payload.types';
 import { redact } from 'src/common/permissions/data-classes';
 import { RedisService } from 'src/core/redis/redis.service';
-import { BillingService } from 'src/modules/billing/billing.service';
+import { VisitNoticesService } from 'src/modules/visits/visit-notices.service';
 import {
   hasPermission,
   permissionsBesidesDoctor,
@@ -76,7 +76,7 @@ export class BookingsService {
     private readonly bookingNotification: BookingNotificationService,
     private readonly queueGateway: QueueGateway,
     private readonly queueService: QueueService,
-    private readonly billingService: BillingService,
+    private readonly visitNotices: VisitNoticesService,
     @Inject(I_VISIT_SERVICE_ORDER_REPOSITORY)
     private readonly visitServiceOrderRepository: IVisitServiceOrderRepository,
     private readonly notificationsService: NotificationsService,
@@ -84,91 +84,6 @@ export class BookingsService {
     private readonly patientAccess: PatientAccessService,
     private readonly auditService: AuditService,
   ) {}
-
-  /**
-   * B2 — Mô hình A: BS tư vấn xác định dịch vụ chuyên khoa sau khi hỏi thăm bệnh nhân.
-   * Triggers auto-create of CONSULTATION invoice.
-   */
-  async assignSpecialistService(
-    bookingId: string,
-    serviceId: string,
-    doctorId: string,
-    newDoctorId?: string,
-  ) {
-    const booking =
-      await this.bookingRepository.findBookingWithRelations(bookingId);
-    if (!booking) {
-      throw new ApiException(
-        MessageCodes.BOOKING_NOT_FOUND,
-        'Booking not found',
-        404,
-        'Update service failed',
-      );
-    }
-
-    // Only the assigned doctor or admin can set the service
-    if (booking.doctorId !== doctorId) {
-      throw new ApiException(
-        MessageCodes.BOOKING_ACCESS_FORBIDDEN,
-        'Only the assigned doctor can update the service',
-        403,
-        'Update service failed',
-      );
-    }
-
-    if (booking.serviceId) {
-      throw new ApiException(
-        'BOOKING.SERVICE_ALREADY_SET',
-        'Service has already been set for this booking',
-        409,
-        'Update service failed',
-      );
-    }
-
-    const service = await this.catalogRepository.findServiceById(serviceId);
-    if (!service || !service.isActive) {
-      throw new ApiException(
-        MessageCodes.SERVICE_NOT_FOUND,
-        'Service not found or inactive',
-        404,
-        'Update service failed',
-      );
-    }
-
-    // 1. Remove from current consultation queue (since consultation is over)
-    await this.queueService.removeFromQueue(bookingId);
-
-    // 2. Update booking: assign service, maybe new doctor, and move back to CONFIRMED
-    const updated =
-      await this.bookingRepository.assignServiceAndMoveToConfirmedTransaction({
-        bookingId,
-        serviceId,
-        doctorId: newDoctorId ?? booking.doctorId,
-        oldStatus: booking.status,
-        changedById: doctorId,
-      });
-
-    // 4. Auto-create specialization invoice
-    try {
-      await this.billingService.createInvoice({
-        bookingId,
-        notes: `Specialized service: ${service.name} — assigned by doctor`,
-      });
-    } catch (e) {
-      this.logger.error(
-        'Failed to auto-create specialized invoice',
-        e instanceof Error ? e.stack : String(e),
-      );
-    }
-
-    // 5. Notify the cashiers
-    await this.bookingNotification.notifyCashiersOfPayment(
-      booking,
-      service.name,
-    );
-
-    return updated;
-  }
 
   async findAll(filterDto: FilterBookingDto, user: AuthUser) {
     // A doctor without another role that handles appointments sees only their own
@@ -294,14 +209,13 @@ export class BookingsService {
 
     this.validator.validateStatusTransition(booking.status, status);
 
-    const updatedBooking =
-      await this.bookingRepository.updateBookingStatusTransaction(
-        id,
-        status,
-        changedById!,
-        reason!,
-        doctorNotes,
-      );
+    const updatedBooking = await this.bookingRepository.updateBookingStatus(
+      id,
+      status,
+      changedById ?? null,
+      reason ?? 'Status changed',
+      doctorNotes,
+    );
 
     if (
       status === BookingStatus.CANCELLED ||
@@ -347,6 +261,10 @@ export class BookingsService {
             this.logger.error('Failed to notify patient of IN_PROGRESS', err),
           );
       }
+    }
+
+    if (status === BookingStatus.COMPLETED) {
+      await this.visitNotices.signedBooking(id);
     }
 
     if (status === BookingStatus.CANCELLED) {
@@ -441,23 +359,6 @@ export class BookingsService {
     userId: string,
     currentUser?: Express.User,
   ) {
-    const booking = await this.getBooking(id);
-    if (currentUser) await this.assertMayChange(booking, currentUser);
-
-    // Single Active Patient Rule: Check if doctor already has an active examination
-    const activeExam = await this.bookingRepository.findActiveExamination(
-      booking.doctorId,
-    );
-
-    if (activeExam) {
-      throw new ApiException(
-        MessageCodes.BOOKING_DOCTOR_BUSY,
-        'The doctor is still seeing another patient',
-        400,
-        'Start examination failed',
-      );
-    }
-
     return this.updateStatus(
       id,
       {

@@ -1,14 +1,33 @@
 import {
   IsDateString,
+  IsEnum,
   IsOptional,
   IsString,
   ValidateIf,
   MaxLength,
 } from 'class-validator';
 import { ApiPropertyOptional } from '@nestjs/swagger';
+import { VisitOutcome } from '@prisma/client';
 import { TEXT_LIMIT } from 'src/common/constants/text-limit.const';
 
 export class SaveDiagnosisDto {
+  @ApiPropertyOptional({ enum: VisitOutcome })
+  @IsOptional()
+  @IsEnum(VisitOutcome)
+  outcome?: VisitOutcome;
+
+  @ApiPropertyOptional({ description: 'Where a transferred patient goes' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(TEXT_LIMIT.LONG)
+  transferTo?: string;
+
+  @ApiPropertyOptional({ description: 'Why the patient is transferred' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(TEXT_LIMIT.LONG)
+  transferReason?: string;
+
   @ApiPropertyOptional({ description: 'ICD-10 code e.g. "M54.5"' })
   @IsOptional()
   @IsString()

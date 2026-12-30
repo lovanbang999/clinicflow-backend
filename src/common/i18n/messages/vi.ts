@@ -306,6 +306,28 @@ export const vi = {
       'Trợ lý đang tạm ngừng. Vui lòng gọi phòng khám để được tư vấn trực tiếp.',
   },
 
+  receipt: {
+    title: 'PHIẾU THU',
+    refundTitle: 'PHIẾU HOÀN TIỀN',
+    time: 'Thời gian',
+    patient: 'Bệnh nhân',
+    patientCode: 'Mã bệnh nhân',
+    visit: 'Lượt khám',
+    consultation: 'Phí khám',
+    discount: 'Giảm',
+    total: 'Đã thu',
+    refunded: 'Đã hoàn',
+    method: 'Hình thức',
+    methods: {
+      CASH: 'Tiền mặt',
+      BANK_TRANSFER: 'Chuyển khoản',
+      CARD: 'Thẻ',
+      INSURANCE: 'Bảo hiểm',
+    },
+    cashier: 'Thu ngân',
+    notInvoice: 'Phiếu này không thay cho hóa đơn điện tử.',
+  },
+
   invoiceExport: {
     invoiceNumber: 'Số hóa đơn',
     bookingCode: 'Mã lịch hẹn',

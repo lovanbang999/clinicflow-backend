@@ -1,40 +1,46 @@
 {{#if isQueued}}
-<div class="status-alert pending">
-    <div class="status-alert-title">{{t "bookingConfirmation.queuedTitle"}}</div>
-    <div class="status-alert-body">{{t "bookingConfirmation.queued"}}</div>
-</div>
+  <div class='status-alert pending'>
+    <div class='status-alert-title'>{{t
+        'bookingConfirmation.queuedTitle'
+      }}</div>
+    <div class='status-alert-body'>{{t 'bookingConfirmation.queued'}}</div>
+  </div>
 {{else if isPending}}
-<div class="status-alert pending">
-    <div class="status-alert-title">{{t "bookingConfirmation.pendingTitle"}}</div>
-    <div class="status-alert-body">{{t "bookingConfirmation.pending"}}</div>
-</div>
+  <div class='status-alert pending'>
+    <div class='status-alert-title'>{{t
+        'bookingConfirmation.pendingTitle'
+      }}</div>
+    <div class='status-alert-body'>{{t 'bookingConfirmation.pending'}}</div>
+  </div>
 {{else}}
-<div class="status-alert confirmed">
-    <div class="status-alert-title">{{t "bookingConfirmation.confirmedTitle"}}</div>
-    <div class="status-alert-body">{{t "bookingConfirmation.confirmed"}}</div>
-</div>
+  <div class='status-alert confirmed'>
+    <div class='status-alert-title'>{{t
+        'bookingConfirmation.confirmedTitle'
+      }}</div>
+    <div class='status-alert-body'>{{t 'bookingConfirmation.confirmed'}}</div>
+  </div>
 {{/if}}
 
-<div class="section-card">
-    <div class="section-title">{{t "booking.details"}}</div>
-    {{field "bookingId"}}
-    {{field "doctorName"}}
-    {{field "serviceName"}}
-    {{field "duration"}}
-    {{field "bookingDate"}}
-    {{field "time"}}
-    {{field "queuePosition"}}
-    {{field "estimatedWait"}}
+<div class='section-card'>
+  <div class='section-title'>{{t 'booking.details'}}</div>
+  {{field 'bookingId'}}
+  {{field 'doctorName'}}
+  {{field 'serviceName'}}
+  {{field 'duration'}}
+  {{field 'bookingDate'}}
+  {{field 'time'}}
+  {{field 'queuePosition'}}
+  {{field 'estimatedWait'}}
 </div>
 {{#unless isQueued}}
-<div class="section-card">
-    <div class="section-title">{{t "booking.notes"}}</div>
-    <ul class="notes">
-        <li>{{t "booking.arrive"}}</li>
-        <li>{{t "booking.bring"}}</li>
-        <li>{{t "booking.change"}}</li>
+  <div class='section-card'>
+    <div class='section-title'>{{t 'booking.notes'}}</div>
+    <ul class='notes'>
+      <li>{{t 'booking.arrive'}}</li>
+      <li>{{t 'booking.bring'}}</li>
+      <li>{{t 'booking.change'}}</li>
     </ul>
-</div>
+  </div>
 {{/unless}}
 
-<p>{{t "booking.help"}}</p>
+<p>{{t 'booking.help'}}</p>

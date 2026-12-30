@@ -12,6 +12,7 @@ import { I_USER_REPOSITORY } from 'src/core/database/interfaces/user.repository.
 import { I_VISIT_SERVICE_ORDER_REPOSITORY } from 'src/core/database/interfaces/visit-service-order.repository.interface';
 import { SequenceService } from 'src/core/database/sequence.service';
 import { RedisService } from 'src/core/redis/redis.service';
+import { VisitNoticesService } from 'src/modules/visits/visit-notices.service';
 import { BillingService } from 'src/modules/billing/billing.service';
 import { NotificationsService } from 'src/modules/notifications/notifications.service';
 import { QueueGateway } from 'src/modules/queue/queue.gateway';
@@ -37,11 +38,9 @@ describe('BookingsService Unit Tests', () => {
     createReceptionistBookingTransaction: jest.fn(),
     createDirectServiceBookingTransaction: jest.fn(),
     findBookingWithRelations: jest.fn(),
-    assignServiceAndMoveToConfirmedTransaction: jest.fn(),
     findBookingsPaginated: jest.fn(),
     findBookingById: jest.fn(),
-    updateBookingStatusTransaction: jest.fn(),
-    findActiveExamination: jest.fn(),
+    updateBookingStatus: jest.fn(),
     findMyBookingsPaginated: jest.fn(),
   };
 
@@ -96,6 +95,7 @@ describe('BookingsService Unit Tests', () => {
     removeFromQueue: jest.fn(),
   };
 
+  const visitNotices = { signedBooking: jest.fn() };
   const mockBillingService = {
     createInvoice: jest.fn().mockResolvedValue(undefined),
   };
@@ -149,6 +149,7 @@ describe('BookingsService Unit Tests', () => {
         { provide: QueueGateway, useValue: mockQueueGateway },
         { provide: QueueService, useValue: mockQueueService },
         { provide: BillingService, useValue: mockBillingService },
+        { provide: VisitNoticesService, useValue: visitNotices },
         { provide: NotificationsService, useValue: mockNotificationsService },
         { provide: SequenceService, useValue: mockSequenceService },
         { provide: RedisService, useValue: mockRedisService },
@@ -358,52 +359,6 @@ describe('BookingsService Unit Tests', () => {
     });
   });
 
-  describe('assignSpecialistService', () => {
-    it('should throw if old doctor is not the caller doctor', async () => {
-      mockBookingRepository.findBookingWithRelations.mockResolvedValue({
-        id: 'booking-1',
-        doctorId: 'doctor-original',
-      });
-
-      await expect(
-        service.assignSpecialistService(
-          'booking-1',
-          'svc-1',
-          'doctor-malicious',
-        ),
-      ).rejects.toThrow(ApiException);
-    });
-
-    it('should successfully assign service and trigger invoice creation', async () => {
-      mockBookingRepository.findBookingWithRelations.mockResolvedValue({
-        id: 'booking-1',
-        doctorId: 'doctor-1',
-        status: BookingStatus.IN_PROGRESS,
-      });
-      mockCatalogRepository.findServiceById.mockResolvedValue({
-        id: 'svc-1',
-        name: 'Specialist',
-        isActive: true,
-      });
-      mockQueueService.removeFromQueue.mockResolvedValue(undefined);
-      mockBookingRepository.assignServiceAndMoveToConfirmedTransaction.mockResolvedValue(
-        { id: 'booking-1' },
-      );
-
-      const result = await service.assignSpecialistService(
-        'booking-1',
-        'svc-1',
-        'doctor-1',
-      );
-
-      expect(result).toEqual({ id: 'booking-1' });
-      expect(mockQueueService.removeFromQueue).toHaveBeenCalledWith(
-        'booking-1',
-      );
-      expect(mockBillingService.createInvoice).toHaveBeenCalled();
-    });
-  });
-
   describe('findOne', () => {
     it('should throw if booking not found', async () => {
       mockBookingRepository.findBookingById.mockResolvedValue(null);
@@ -458,7 +413,7 @@ describe('BookingsService Unit Tests', () => {
         patientProfile: { userId: 'patient-user-id' },
       };
       mockBookingRepository.findBookingById.mockResolvedValue(mockBooking);
-      mockBookingRepository.updateBookingStatusTransaction.mockResolvedValue({
+      mockBookingRepository.updateBookingStatus.mockResolvedValue({
         ...mockBooking,
         status: BookingStatus.IN_PROGRESS,
       });
@@ -481,15 +436,39 @@ describe('BookingsService Unit Tests', () => {
     });
   });
 
+  it('sends the notices of a signed visit when the visit is completed', async () => {
+    const booking = {
+      id: 'booking-1',
+      status: BookingStatus.IN_PROGRESS,
+      doctorId: 'doctor-1',
+      doctor: { id: 'doctor-1' },
+      patientProfile: { userId: 'patient-1' },
+    };
+    mockBookingRepository.findBookingById.mockResolvedValue(booking);
+    mockBookingRepository.updateBookingStatus.mockResolvedValue({
+      ...booking,
+      status: BookingStatus.COMPLETED,
+    });
+
+    await service.updateStatus(
+      'booking-1',
+      { status: BookingStatus.COMPLETED },
+      'doctor-1',
+    );
+
+    expect(visitNotices.signedBooking).toHaveBeenCalledWith('booking-1');
+  });
+
   describe('startExamination', () => {
     it('should throw if doctor is busy with another active examination', async () => {
       mockBookingRepository.findBookingById.mockResolvedValue({
         id: 'booking-1',
         doctorId: 'doctor-1',
       });
-      mockBookingRepository.findActiveExamination.mockResolvedValue({
-        id: 'booking-busy',
-      });
+      // The repository checks this while the doctor is locked
+      mockBookingRepository.updateBookingStatus.mockRejectedValueOnce(
+        new ApiException('BOOKING.DOCTOR_BUSY', 'The doctor is busy', 409),
+      );
 
       await expect(
         service.startExamination('booking-1', 'doctor-1'),
@@ -504,9 +483,7 @@ describe('BookingsService Unit Tests', () => {
         patientProfile: { userId: 'patient-1' },
       };
       mockBookingRepository.findBookingById.mockResolvedValue(mockBooking);
-      mockBookingRepository.findActiveExamination.mockResolvedValue(null);
-
-      mockBookingRepository.updateBookingStatusTransaction.mockResolvedValue({
+      mockBookingRepository.updateBookingStatus.mockResolvedValue({
         ...mockBooking,
         status: BookingStatus.IN_PROGRESS,
       });

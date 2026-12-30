@@ -8,7 +8,6 @@ import { I_CLINICAL_REPOSITORY } from 'src/core/database/interfaces/clinical.rep
 import { I_LAB_ORDER_REPOSITORY } from 'src/core/database/interfaces/lab-order.repository.interface';
 import { I_PROFILE_REPOSITORY } from 'src/core/database/interfaces/profile.repository.interface';
 import { I_STAFF_REPOSITORY } from 'src/core/database/interfaces/staff.repository.interface';
-import { BillingService } from 'src/modules/billing/billing.service';
 import { MedicalRecordsService } from 'src/modules/medical-records/medical-records.service';
 import { LabOrdersGateway } from './lab-orders.gateway';
 import { LabOrdersService } from './lab-orders.service';
@@ -22,7 +21,6 @@ describe('LabOrdersService', () => {
   let profileRepositoryMock: Record<string, jest.Mock>;
   let userRepositoryMock: Record<string, jest.Mock>;
   let labOrdersGatewayMock: Record<string, jest.Mock>;
-  let billingServiceMock: Record<string, jest.Mock>;
   let medicalRecordsServiceMock: Record<string, jest.Mock>;
 
   let access: ReturnType<typeof fakeAccess>;
@@ -32,7 +30,7 @@ describe('LabOrdersService', () => {
     clinicalRepositoryMock = {
       findMedicalRecordByBookingId: jest.fn(),
       createMedicalRecordForBooking: jest.fn(),
-      createLabOrderTransaction: jest.fn(),
+      createLabOrder: jest.fn(),
       findLabOrdersByBookingId: jest.fn(),
       findPendingLabOrdersForBilling: jest.fn(),
       findPendingLabOrders: jest.fn(),
@@ -44,7 +42,7 @@ describe('LabOrdersService', () => {
       uploadLabResultTransaction: jest.fn(),
       updateLabOrderStatus: jest.fn(),
       findLabOrderForDeletion: jest.fn(),
-      deleteLabOrderById: jest.fn(),
+      withdrawLabOrder: jest.fn(),
     };
 
     bookingRepositoryMock = {
@@ -61,15 +59,11 @@ describe('LabOrdersService', () => {
 
     labOrdersGatewayMock = {
       broadcastLabResultCompleted: jest.fn(),
-    };
-
-    billingServiceMock = {
-      syncLabInvoice: jest.fn().mockResolvedValue(undefined),
-      removeInvoiceItem: jest.fn().mockResolvedValue(undefined),
+      broadcastBillingRefresh: jest.fn(),
     };
 
     medicalRecordsServiceMock = {
-      checkAndAdvanceToResultsReady: jest.fn().mockResolvedValue(undefined),
+      notifyWhenResultsReady: jest.fn().mockResolvedValue(undefined),
     };
 
     const module: TestingModule = await Test.createTestingModule({
@@ -99,10 +93,6 @@ describe('LabOrdersService', () => {
         {
           provide: LabOrdersGateway,
           useValue: labOrdersGatewayMock,
-        },
-        {
-          provide: BillingService,
-          useValue: billingServiceMock,
         },
         {
           provide: MedicalRecordsService,
@@ -149,11 +139,7 @@ describe('LabOrdersService', () => {
         doctorId: 'doctor-1',
         patientProfileId: 'patient-1',
       });
-      clinicalRepositoryMock.findMedicalRecordByBookingId.mockResolvedValue({
-        id: 'mr-1',
-        visitStep: 'EXAMINATION',
-      });
-      clinicalRepositoryMock.createLabOrderTransaction.mockResolvedValue({
+      clinicalRepositoryMock.createLabOrder.mockResolvedValue({
         id: 'lab-order-1',
       });
 
@@ -162,36 +148,9 @@ describe('LabOrdersService', () => {
         mockDto,
       );
       expect(result).toEqual({ id: 'lab-order-1' });
-      expect(billingServiceMock.syncLabInvoice).toHaveBeenCalledWith(
+      expect(labOrdersGatewayMock.broadcastBillingRefresh).toHaveBeenCalledWith(
         'booking-1',
       );
-    });
-
-    it('should create medical record if not exists, then create lab order', async () => {
-      bookingRepositoryMock.findBookingById.mockResolvedValue({
-        id: 'booking-1',
-        doctorId: 'doctor-1',
-        patientProfileId: 'patient-1',
-      });
-      clinicalRepositoryMock.findMedicalRecordByBookingId.mockResolvedValue(
-        null,
-      );
-      clinicalRepositoryMock.createMedicalRecordForBooking.mockResolvedValue({
-        id: 'mr-new',
-        visitStep: null,
-      });
-      clinicalRepositoryMock.createLabOrderTransaction.mockResolvedValue({
-        id: 'lab-order-1',
-      });
-
-      const result = await service.createOrder(
-        staffUser('DOCTOR', { id: 'doctor-1' }),
-        mockDto,
-      );
-      expect(result).toEqual({ id: 'lab-order-1' });
-      expect(
-        clinicalRepositoryMock.createMedicalRecordForBooking,
-      ).toHaveBeenCalled();
     });
   });
 
@@ -446,7 +405,7 @@ describe('LabOrdersService', () => {
         labOrdersGatewayMock.broadcastLabResultCompleted,
       ).toHaveBeenCalled();
       expect(
-        medicalRecordsServiceMock.checkAndAdvanceToResultsReady,
+        medicalRecordsServiceMock.notifyWhenResultsReady,
       ).toHaveBeenCalledWith('mr-1');
     });
   });
@@ -490,7 +449,7 @@ describe('LabOrdersService', () => {
       )) as { status: LabOrderStatus };
       expect(result.status).toBe(LabOrderStatus.COMPLETED);
       expect(
-        medicalRecordsServiceMock.checkAndAdvanceToResultsReady,
+        medicalRecordsServiceMock.notifyWhenResultsReady,
       ).toHaveBeenCalledWith('mr-1');
     });
   });
@@ -566,18 +525,15 @@ describe('LabOrdersService', () => {
         'lab-1',
       );
       expect(result).toBeNull();
-      expect(billingServiceMock.removeInvoiceItem).toHaveBeenCalledWith(
-        'inv-1',
-        'item-1',
-      );
-      expect(clinicalRepositoryMock.deleteLabOrderById).toHaveBeenCalledWith(
+      expect(clinicalRepositoryMock.withdrawLabOrder).toHaveBeenCalledWith(
         'lab-1',
+        'doctor-1',
       );
-      expect(billingServiceMock.syncLabInvoice).toHaveBeenCalledWith(
+      expect(labOrdersGatewayMock.broadcastBillingRefresh).toHaveBeenCalledWith(
         'booking-1',
       );
       expect(
-        medicalRecordsServiceMock.checkAndAdvanceToResultsReady,
+        medicalRecordsServiceMock.notifyWhenResultsReady,
       ).toHaveBeenCalledWith('mr-1');
     });
   });

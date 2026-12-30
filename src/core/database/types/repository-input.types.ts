@@ -1,4 +1,4 @@
-import { BookingStatus, BookingSource, BookingPriority } from '@prisma/client';
+import { BookingSource, BookingPriority, PerformerType } from '@prisma/client';
 
 export interface CreateOnlinePreBookingInput {
   patientProfileId: string;
@@ -53,18 +53,11 @@ export interface CreateDirectServiceBookingInput {
     id: string;
     name: string;
     price: number;
-    performerType: string;
+    performerType: PerformerType;
+    isProcedure: boolean;
   }>;
   serviceAssignments?: Array<{
     serviceId: string;
     performingDoctorId?: string | null;
   }>;
-}
-
-export interface AssignServiceAndMoveToConfirmedInput {
-  bookingId: string;
-  serviceId: string;
-  doctorId: string;
-  oldStatus: BookingStatus;
-  changedById: string;
 }

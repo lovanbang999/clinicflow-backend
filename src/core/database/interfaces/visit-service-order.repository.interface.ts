@@ -16,14 +16,13 @@ export interface IVisitServiceOrderRepository {
     performedByUserId: string,
   ): Promise<boolean>;
   findPaidVsoPerformers(vsoIds: string[]): Promise<string[]>;
-  startSpecialistExaminationTransaction(
+  startSpecialistExamination(
     vsoId: string,
-    bookingId: string | null,
     doctorId: string,
-    prevBookingStatus?: string,
   ): Promise<VisitServiceOrder>;
-  completeSpecialistExaminationTransaction(
+  completeSpecialistExamination(
     vsoId: string,
+    doctorId: string,
     dto: {
       resultText?: string;
       doctorNotes?: string;
@@ -31,18 +30,17 @@ export interface IVisitServiceOrderRepository {
       abnormalNote?: string;
       findings?: Prisma.InputJsonValue;
     },
-    include?: Prisma.MedicalRecordInclude,
   ): Promise<{
     updatedVso: VisitServiceOrder;
     advanced: boolean;
     record?: MedicalRecordDetail | null;
   }>;
-  checkAndAdvanceToResultsReadyTransaction(
+  /** `advanced`: the doctor can go on with this patient, every result is in. */
+  findResultsReady(
     medicalRecordId: string,
-    include?: Prisma.MedicalRecordInclude,
   ): Promise<{ advanced: boolean; record?: MedicalRecordDetail | null }>;
   findVisitServiceOrderById(id: string): Promise<VisitServiceOrder | null>;
-  deleteVisitServiceOrderById(id: string): Promise<VisitServiceOrder>;
+  withdrawOrder(id: string, actorId: string): Promise<VisitServiceOrder>;
   countVisitServiceOrdersByMedicalRecordId(
     medicalRecordId: string,
   ): Promise<number>;
@@ -55,7 +53,7 @@ export interface IVisitServiceOrderRepository {
     orderId: string,
     technicianId: string,
   ): Promise<VisitServiceOrder>;
-  completeVisitServiceOrderTransaction(
+  completeVisitServiceOrder(
     orderId: string,
     technicianId: string,
     dto: {

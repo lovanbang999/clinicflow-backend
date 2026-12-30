@@ -57,6 +57,11 @@ export function startOfClinicDay(now: Date = new Date(), days = 0): Date {
   return new Date(start.getTime() + days * DAY_MS);
 }
 
+/** The moment of a clinic time, "HH:mm", on a day from a date-only column. */
+export function clinicDateTime(day: Date, time: string): Date {
+  return new Date(`${day.toISOString().slice(0, 10)}T${time}:00.000+07:00`);
+}
+
 /** The moment a month starts in the clinic, `months` from the current one. */
 export function startOfClinicMonth(now: Date = new Date(), months = 0): Date {
   const [year, month] = getClinicDateString(now).split('-').map(Number);

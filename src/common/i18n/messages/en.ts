@@ -310,6 +310,28 @@ export const en: Messages = {
       'The assistant is not available right now. Please call the clinic to talk to somebody.',
   },
 
+  receipt: {
+    title: 'RECEIPT',
+    refundTitle: 'REFUND RECEIPT',
+    consultation: 'Consultation fee',
+    time: 'Time',
+    patient: 'Patient',
+    patientCode: 'Patient code',
+    visit: 'Visit',
+    discount: 'Discount',
+    total: 'Paid',
+    refunded: 'Refunded',
+    method: 'Method',
+    methods: {
+      CASH: 'Cash',
+      BANK_TRANSFER: 'Bank transfer',
+      CARD: 'Card',
+      INSURANCE: 'Insurance',
+    },
+    cashier: 'Cashier',
+    notInvoice: 'This receipt does not replace the electronic invoice.',
+  },
+
   invoiceExport: {
     invoiceNumber: 'Invoice number',
     bookingCode: 'Appointment code',

@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { DatabaseModule } from 'src/core/database/database.module';
+import { VisitsModule } from 'src/modules/visits/visits.module';
 import { BillingModule } from 'src/modules/billing/billing.module';
 import { NotificationsModule } from 'src/modules/notifications/notifications.module';
 import { QueueModule } from 'src/modules/queue/queue.module';
@@ -11,7 +12,13 @@ import { BookingNotificationService } from './services/booking-notification.serv
 import { BookingValidatorService } from './services/booking-validator.service';
 
 @Module({
-  imports: [DatabaseModule, NotificationsModule, QueueModule, BillingModule],
+  imports: [
+    DatabaseModule,
+    NotificationsModule,
+    QueueModule,
+    BillingModule,
+    VisitsModule,
+  ],
   controllers: [BookingsController],
   providers: [
     BookingsService,

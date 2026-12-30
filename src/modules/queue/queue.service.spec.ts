@@ -1,6 +1,5 @@
 import { fakeAccess } from 'src/modules/access/testing/fake-access';
 import { staffUser } from 'src/common/testing/auth-user';
-import { BadRequestException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { BookingStatus } from '@prisma/client';
 import { MessageCodes } from 'src/common/constants/message-codes.const';
@@ -92,15 +91,11 @@ describe('QueueService', () => {
     bookingRepository = {
       findBookingForQueue: jest.fn(),
       findQueueByBookingId: jest.fn(),
-      findLatestQueuePosition: jest.fn(),
-      countCheckedInQueue: jest.fn(),
-      checkInTransaction: jest.fn(),
+      checkIn: jest.fn(),
+      markUrgent: jest.fn(),
       findQueueRecordsPaginated: jest.fn(),
       getQueueStatistics: jest.fn(),
       findBookingWithRelations: jest.fn(),
-      countConfirmedBookingsForSlot: jest.fn(),
-      promoteQueueTransaction: jest.fn(),
-      findFirstInQueue: jest.fn(),
       removeFromQueueAndShiftTransaction: jest.fn(),
       findActivePreBookingsForRecalculation: jest.fn(),
       findActiveWalkInQueueForRecalculation: jest.fn(),
@@ -157,13 +152,7 @@ describe('QueueService', () => {
       (bookingRepository.findQueueByBookingId as jest.Mock).mockResolvedValue(
         null,
       );
-      (
-        bookingRepository.findLatestQueuePosition as jest.Mock
-      ).mockResolvedValue(0);
-      (bookingRepository.countCheckedInQueue as jest.Mock).mockResolvedValue(2);
-      (bookingRepository.checkInTransaction as jest.Mock).mockResolvedValue(
-        checkInResult,
-      );
+      (bookingRepository.checkIn as jest.Mock).mockResolvedValue(checkInResult);
       (
         bookingRepository.findActivePreBookingsForRecalculation as jest.Mock
       ).mockResolvedValue([]);
@@ -176,14 +165,9 @@ describe('QueueService', () => {
 
       // Assert
       expect(result).toEqual(checkInResult);
-      expect(bookingRepository.checkInTransaction).toHaveBeenCalledWith(
+      expect(bookingRepository.checkIn).toHaveBeenCalledWith(
         'booking-1',
-        booking.doctorId,
-        booking.bookingDate,
-        true, // isPreBooked
-        '09:00', // startTime
         'user-1',
-        60, // estWaitMinutes = 2 * 30
       );
     });
 
@@ -205,13 +189,7 @@ describe('QueueService', () => {
       (bookingRepository.findQueueByBookingId as jest.Mock).mockResolvedValue(
         null,
       );
-      (
-        bookingRepository.findLatestQueuePosition as jest.Mock
-      ).mockResolvedValue(2);
-      (bookingRepository.countCheckedInQueue as jest.Mock).mockResolvedValue(0);
-      (bookingRepository.checkInTransaction as jest.Mock).mockResolvedValue(
-        checkInResult,
-      );
+      (bookingRepository.checkIn as jest.Mock).mockResolvedValue(checkInResult);
       (
         bookingRepository.findActivePreBookingsForRecalculation as jest.Mock
       ).mockResolvedValue([]);
@@ -224,14 +202,9 @@ describe('QueueService', () => {
 
       // Assert
       expect(result).toEqual(checkInResult);
-      expect(bookingRepository.checkInTransaction).toHaveBeenCalledWith(
+      expect(bookingRepository.checkIn).toHaveBeenCalledWith(
         'booking-1',
-        booking.doctorId,
-        booking.bookingDate,
-        false, // isPreBooked
-        null, // startTime
         'user-1',
-        0, // estWaitMinutes = 0 * 30
       );
     });
 
@@ -265,28 +238,6 @@ describe('QueueService', () => {
       ).rejects.toMatchObject(expectedShape);
     });
 
-    it('should throw 409 ApiException when booking is already in queue', async () => {
-      // Arrange
-      const booking = buildBookingForQueue({ status: BookingStatus.CONFIRMED });
-      const existingQueue = buildQueueRecord();
-      (bookingRepository.findBookingForQueue as jest.Mock).mockResolvedValue(
-        booking,
-      );
-      (bookingRepository.findQueueByBookingId as jest.Mock).mockResolvedValue(
-        existingQueue,
-      );
-
-      // Act & Assert
-      const expectedShape = {
-        response: expect.objectContaining({
-          messageCode: MessageCodes.BOOKING_ALREADY_IN_QUEUE,
-        }) as unknown,
-      };
-      await expect(
-        service.addToQueue('booking-1', 'user-1'),
-      ).rejects.toMatchObject(expectedShape);
-    });
-
     it('should broadcast gateway event after successful check-in', async () => {
       // Arrange
       const booking = buildBookingForQueue({ status: BookingStatus.CONFIRMED });
@@ -298,13 +249,7 @@ describe('QueueService', () => {
       (bookingRepository.findQueueByBookingId as jest.Mock).mockResolvedValue(
         null,
       );
-      (
-        bookingRepository.findLatestQueuePosition as jest.Mock
-      ).mockResolvedValue(0);
-      (bookingRepository.countCheckedInQueue as jest.Mock).mockResolvedValue(0);
-      (bookingRepository.checkInTransaction as jest.Mock).mockResolvedValue(
-        checkInResult,
-      );
+      (bookingRepository.checkIn as jest.Mock).mockResolvedValue(checkInResult);
       (
         bookingRepository.findActivePreBookingsForRecalculation as jest.Mock
       ).mockResolvedValue([]);
@@ -334,13 +279,7 @@ describe('QueueService', () => {
       (bookingRepository.findQueueByBookingId as jest.Mock).mockResolvedValue(
         null,
       );
-      (
-        bookingRepository.findLatestQueuePosition as jest.Mock
-      ).mockResolvedValue(0);
-      (bookingRepository.countCheckedInQueue as jest.Mock).mockResolvedValue(0);
-      (bookingRepository.checkInTransaction as jest.Mock).mockResolvedValue(
-        checkInResult,
-      );
+      (bookingRepository.checkIn as jest.Mock).mockResolvedValue(checkInResult);
       (
         bookingRepository.findActivePreBookingsForRecalculation as jest.Mock
       ).mockResolvedValue([]);
@@ -461,85 +400,65 @@ describe('QueueService', () => {
   });
 
   describe('promoteManually', () => {
-    it('should promote a booking and broadcast gateway event', async () => {
-      // Arrange
-      const queueRecord = buildQueueRecord();
-      const promotedQueue = { ...queueRecord, id: 'queue-promoted' };
+    it('marks the visit as an emergency and tells the waiting lists', async () => {
+      const booking = { id: 'booking-1', doctorId: 'doctor-1' };
+      bookingRepository.markUrgent!.mockResolvedValue(booking);
 
-      // findByBookingId returns a QueueRecordWithRelations, so mock findQueueByBookingId
-      (bookingRepository.findQueueByBookingId as jest.Mock).mockResolvedValue(
-        queueRecord,
-      );
-      (
-        bookingRepository.countConfirmedBookingsForSlot as jest.Mock
-      ).mockResolvedValue(0); // slot available
-      (
-        bookingRepository.promoteQueueTransaction as jest.Mock
-      ).mockResolvedValue(promotedQueue);
-
-      // Act
       const result = await service.promoteManually(
-        { bookingId: 'booking-1', reason: 'Priority patient' },
-        'admin-1',
+        { bookingId: 'booking-1', reason: 'Chest pain' },
+        'desk-1',
       );
 
-      // Assert
-      expect(result).toEqual(promotedQueue);
-      expect(bookingRepository.promoteQueueTransaction).toHaveBeenCalledWith(
+      expect(result).toEqual(booking);
+      expect(bookingRepository.markUrgent).toHaveBeenCalledWith(
         'booking-1',
-        'admin-1',
-        'Priority patient',
+        'desk-1',
+        'Chest pain',
       );
       expect(queueGateway.broadcastQueueUpdate).toHaveBeenCalledWith(
-        queueRecord.booking.doctorId,
+        'doctor-1',
         'PROMOTED',
-        promotedQueue,
+        booking,
       );
     });
+  });
 
-    it('should throw BadRequestException if booking is not in CHECKED_IN status', async () => {
-      // Arrange
-      const queueRecord = buildQueueRecord({
+  describe('findAll', () => {
+    const waiting = (id: string, visit: Record<string, unknown>) =>
+      buildQueueRecord({
+        id,
         booking: {
           ...buildQueueRecord().booking,
-          status: BookingStatus.CONFIRMED,
+          id,
+          visit: {
+            station: 'WAITING_DOCTOR',
+            urgent: false,
+            pausedAt: null,
+            priorityReason: null,
+            missedCalls: 0,
+            ...visit,
+          },
         },
       });
-      (bookingRepository.findQueueByBookingId as jest.Mock).mockResolvedValue(
-        queueRecord,
+
+    it('puts an emergency before those who came earlier', async () => {
+      bookingRepository.findQueueRecordsPaginated!.mockResolvedValue([
+        [
+          waiting('early', { stationSince: new Date('2026-07-01T01:00:00Z') }),
+          waiting('emergency', {
+            stationSince: new Date('2026-07-01T02:00:00Z'),
+            urgent: true,
+          }),
+        ],
+        2,
+      ]);
+
+      const { queueRecords } = await service.findAll(
+        {},
+        staffUser('RECEPTIONIST'),
       );
 
-      // Act & Assert
-      await expect(
-        service.promoteManually(
-          { bookingId: 'booking-1', reason: '' },
-          'admin-1',
-        ),
-      ).rejects.toThrow(BadRequestException);
-    });
-
-    it('should throw ApiException when slot is full', async () => {
-      // Arrange
-      const queueRecord = buildQueueRecord();
-      (bookingRepository.findQueueByBookingId as jest.Mock).mockResolvedValue(
-        queueRecord,
-      );
-      (
-        bookingRepository.countConfirmedBookingsForSlot as jest.Mock
-      ).mockResolvedValue(2); // maxSlotsPerHour = 2, slot full
-
-      // Act & Assert
-      const expectedShape = {
-        response: expect.objectContaining({
-          messageCode: MessageCodes.QUEUE_SLOT_FULL,
-        }) as unknown,
-      };
-      await expect(
-        service.promoteManually(
-          { bookingId: 'booking-1', reason: '' },
-          'admin-1',
-        ),
-      ).rejects.toMatchObject(expectedShape);
+      expect(queueRecords.map((r) => r.id)).toEqual(['emergency', 'early']);
     });
   });
 
@@ -582,80 +501,6 @@ describe('QueueService', () => {
         bookingRepository.removeFromQueueAndShiftTransaction,
       ).not.toHaveBeenCalled();
       expect(queueGateway.broadcastQueueUpdate).not.toHaveBeenCalled();
-    });
-  });
-
-  describe('autoPromote', () => {
-    it('should return false when no one is in queue', async () => {
-      // Arrange
-      (bookingRepository.findFirstInQueue as jest.Mock).mockResolvedValue(null);
-
-      // Act
-      const result = await service.autoPromote(
-        'doctor-1',
-        '2026-07-01',
-        '09:00',
-      );
-
-      // Assert
-      expect(result).toBe(false);
-      expect(bookingRepository.promoteQueueTransaction).not.toHaveBeenCalled();
-    });
-
-    it('should return false when slot is still full', async () => {
-      // Arrange
-      const firstInQueue = {
-        bookingId: 'booking-1',
-        booking: { service: { maxSlotsPerHour: 1 } },
-      };
-      (bookingRepository.findFirstInQueue as jest.Mock).mockResolvedValue(
-        firstInQueue,
-      );
-      (
-        bookingRepository.countConfirmedBookingsForSlot as jest.Mock
-      ).mockResolvedValue(1); // full
-
-      // Act
-      const result = await service.autoPromote(
-        'doctor-1',
-        '2026-07-01',
-        '09:00',
-      );
-
-      // Assert
-      expect(result).toBe(false);
-    });
-
-    it('should promote the first booking and return true when slot available', async () => {
-      // Arrange
-      const firstInQueue = {
-        bookingId: 'booking-1',
-        booking: { service: { maxSlotsPerHour: 2 } },
-      };
-      (bookingRepository.findFirstInQueue as jest.Mock).mockResolvedValue(
-        firstInQueue,
-      );
-      (
-        bookingRepository.countConfirmedBookingsForSlot as jest.Mock
-      ).mockResolvedValue(0);
-      (
-        bookingRepository.promoteQueueTransaction as jest.Mock
-      ).mockResolvedValue({ id: 'queue-1' });
-
-      // Act
-      const result = await service.autoPromote(
-        'doctor-1',
-        '2026-07-01',
-        '09:00',
-      );
-
-      // Assert
-      expect(result).toBe(true);
-      expect(bookingRepository.promoteQueueTransaction).toHaveBeenCalledWith(
-        'booking-1',
-        'system',
-        'Auto-promoted from queue',
-      );
     });
   });
 });

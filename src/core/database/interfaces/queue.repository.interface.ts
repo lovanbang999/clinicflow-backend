@@ -1,9 +1,8 @@
-import { BookingQueue, Prisma } from '@prisma/client';
+import { BookingQueue } from '@prisma/client';
 import {
   ActiveWalkInQueueForRecalculation,
   BookingForQueue,
   BookingWithRelations,
-  FirstInQueueDetail,
   QueueRecordDetail,
   QueueRecordWithRelations,
 } from '../types/prisma-payload.types';
@@ -11,19 +10,12 @@ import {
 export const I_QUEUE_REPOSITORY = 'IQueueRepository';
 
 export interface IQueueRepository {
-  checkInTransaction(
+  checkIn(
     bookingId: string,
-    doctorId: string,
-    bookingDate: Date,
-    isPreBooked: boolean,
-    startTime: string | null,
     userId: string,
-    estWaitMinutes: number,
   ): Promise<{ booking: BookingWithRelations; queue: BookingQueue }>;
 
   findBookingForQueue(bookingId: string): Promise<BookingForQueue | null>;
-  findLatestQueuePosition(doctorId: string, queueDate: Date): Promise<number>;
-  countCheckedInQueue(doctorId: string, queueDate: Date): Promise<number>;
   findQueueRecordsPaginated(
     doctorId?: string,
     date?: string,
@@ -53,15 +45,10 @@ export interface IQueueRepository {
     longestQueue: number | null;
   }>;
 
-  promoteQueueTransaction(
+  markUrgent(
     bookingId: string,
-    promotedBy: string,
-    reason: string,
-  ): Promise<Prisma.BookingQueueGetPayload<Prisma.BookingQueueFindUniqueArgs>>;
-  findFirstInQueue(
-    doctorId: string,
-    bookingDate: Date,
-    timeSlot: string,
-  ): Promise<FirstInQueueDetail | null>;
+    actorId: string,
+    reason?: string,
+  ): Promise<BookingWithRelations>;
   removeFromQueueAndShiftTransaction(bookingId: string): Promise<void>;
 }

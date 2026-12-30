@@ -250,7 +250,7 @@ export class BookingCreationService {
           service.durationMinutes,
         );
       }
-    } else {
+    } else if (priority !== BookingPriority.EMERGENCY) {
       const walkInCount =
         await this.bookingRepository.countActiveWalkInBookings(
           doctorId,
@@ -328,11 +328,8 @@ export class BookingCreationService {
    * Bệnh nhân đã biết cần xét nghiệm / chuyên khoa gì.
    * Luồng B3 → B4: KHÔNG tạo CONSULTATION invoice, KHÔNG qua B2 tư vấn.
    *
-   * Transaction tạo:
-   *  1. Booking (status=CONFIRMED, source=WALK_IN)
-   *  2. MedicalRecord (visitStep=SERVICES_ORDERED — bỏ qua SYMPTOMS_TAKEN)
-   *  3. LabOrder (TECHNICIAN) hoặc VisitServiceOrder (DOCTOR) cho mỗi service
-   *  4. Invoice LAB DRAFT (seeded with all orders)
+   * Walk-in: the visit opens at once, at the tests, with the services to pay.
+   * Appointment: the services are kept until the patient arrives.
    */
   async createDirectServiceBooking(
     dto: import('../dto/create-direct-service-booking.dto').CreateDirectServiceBookingDto,
@@ -385,7 +382,7 @@ export class BookingCreationService {
     );
     const maxWalkIns = slot?.maxQueueSize ?? 10;
 
-    if (!isPreBooked) {
+    if (!isPreBooked && priority !== BookingPriority.EMERGENCY) {
       const walkInCount =
         await this.bookingRepository.countActiveWalkInBookings(
           doctorId,
@@ -446,6 +443,7 @@ export class BookingCreationService {
           name: s.name,
           price: Number(s.price),
           performerType: s.performerType,
+          isProcedure: s.isProcedure,
         })),
         serviceAssignments,
       });

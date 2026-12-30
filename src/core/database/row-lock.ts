@@ -22,3 +22,7 @@ export const lockInvoice = (tx: Prisma.TransactionClient, id: string) =>
 /** Serialises the "is every test done?" check of one visit. */
 export const lockMedicalRecord = (tx: Prisma.TransactionClient, id: string) =>
   tx.$queryRaw`SELECT id FROM medical_records WHERE id = ${id} FOR NO KEY UPDATE`;
+
+/** Serialises everything that happens to one visit. Taken after lockDoctor. */
+export const lockVisit = (tx: Prisma.TransactionClient, id: string) =>
+  tx.$queryRaw`SELECT id FROM visits WHERE id = ${id} FOR NO KEY UPDATE`;

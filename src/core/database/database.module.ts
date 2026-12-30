@@ -26,6 +26,11 @@ import { PrismaUserRepository } from './repositories/prisma-user.repository';
 import { PrismaVerificationRepository } from './repositories/prisma-verification.repository';
 import { PatientCodeService } from './patient-code.service';
 import { SequenceService } from './sequence.service';
+import { VisitOrders } from '../visits/visit-orders';
+import { VisitRecords } from '../visits/visit-records';
+import { VisitDesk } from '../visits/visit-desk';
+import { VisitReader } from '../visits/visit-reader';
+import { VisitStore } from '../visits/visit-store';
 
 import { I_BOOKING_ANALYTICS_REPOSITORY } from './interfaces/booking-analytics.repository.interface';
 import { I_FINANCE_ANALYTICS_REPOSITORY } from './interfaces/finance-analytics.repository.interface';
@@ -125,6 +130,11 @@ import { PrismaVisitServiceOrderRepository } from './repositories/prisma-visit-s
     },
     SequenceService,
     PatientCodeService,
+    VisitStore,
+    VisitDesk,
+    VisitReader,
+    VisitOrders,
+    VisitRecords,
     RedisService,
   ],
   exports: [
@@ -149,6 +159,11 @@ import { PrismaVisitServiceOrderRepository } from './repositories/prisma-visit-s
     I_AI_REPOSITORY,
     SequenceService,
     PatientCodeService,
+    VisitStore,
+    VisitDesk,
+    VisitReader,
+    VisitOrders,
+    VisitRecords,
     RedisModule,
     RedisService,
   ],

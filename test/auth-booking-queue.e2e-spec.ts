@@ -396,6 +396,11 @@ describe('Auth + Booking + Queue Flow (e2e)', () => {
           },
         });
 
+        // 8b. The visits themselves, with the charges the invoices came from
+        const visit = { bookingId: { in: createdBookingIds } };
+        await prisma.chargeItem.deleteMany({ where: { visit } });
+        await prisma.visit.deleteMany({ where: visit });
+
         // 9. Delete booking queues of these bookings
         await prisma.bookingQueue.deleteMany({
           where: {
@@ -683,7 +688,7 @@ describe('Auth + Booking + Queue Flow (e2e)', () => {
     expect(body.data.totalQueued).toBeDefined();
   });
 
-  it('should promote the booking manually when slot is available', async () => {
+  it('should put an emergency first without losing the place in the queue', async () => {
     assertSharedState();
     assertBookingId();
     const res = await request(app.getHttpServer())
@@ -697,9 +702,12 @@ describe('Auth + Booking + Queue Flow (e2e)', () => {
 
     const body = res.body as BookingResponse;
     expect(body.success).toBe(true);
-    expect(body.data.status).toBe('CONFIRMED');
+    expect(body.data.status).toBe('CHECKED_IN');
+    const visit = await prisma.visit.findUniqueOrThrow({
+      where: { bookingId },
+    });
+    expect(visit.urgent).toBe(true);
 
-    // Confirm that the queue record has been updated/deleted (should return synthetic 200 OK since booking exists)
     const resQueue = await request(app.getHttpServer())
       .get(`/queue/booking/${bookingId}`)
       .set('Authorization', `Bearer ${receptionistToken}`)
@@ -707,83 +715,7 @@ describe('Auth + Booking + Queue Flow (e2e)', () => {
 
     const bodyQueue = resQueue.body as QueueDetailResponse;
     expect(bodyQueue.success).toBe(true);
-    expect(bodyQueue.data.id).toContain('synth-');
-    expect(bodyQueue.data.booking?.status).toBe('CONFIRMED');
-  });
-
-  it('should prevent queue promotion when slot is full (400)', async () => {
-    assertSharedState();
-    assertBookingId();
-
-    // Dynamically find a free slot to prevent booking conflict for full-slot test
-    const freeSlot = await findAvailableSlot(doctorId, bookingDateStr, [
-      mainStartTime,
-    ]);
-    const startTime = freeSlot.startTime;
-    const endTime = freeSlot.endTime;
-
-    // Create booking B (confirmed)
-    const bookingB = await prisma.booking.create({
-      data: {
-        bookingCode: `BK-TEST-B-${Date.now()}`,
-        doctorId,
-        serviceId: serviceId || null,
-        patientProfileId,
-        bookingDate: new Date(bookingDateStr),
-        startTime,
-        endTime,
-        status: 'CONFIRMED',
-      },
-    });
-    createdBookingIds.push(bookingB.id);
-
-    // Create booking A (checked in)
-    const bookingA = await prisma.booking.create({
-      data: {
-        bookingCode: `BK-TEST-A-${Date.now()}`,
-        doctorId,
-        serviceId: serviceId || null,
-        patientProfileId,
-        bookingDate: new Date(bookingDateStr),
-        startTime,
-        endTime,
-        status: 'CHECKED_IN',
-        checkedInAt: new Date(),
-      },
-    });
-    createdBookingIds.push(bookingA.id);
-
-    // Add booking A to the queue
-    await prisma.bookingQueue.create({
-      data: {
-        bookingId: bookingA.id,
-        doctorId,
-        queueDate: new Date(bookingDateStr),
-        queuePosition: 1,
-        estimatedWaitMinutes: 0,
-        isPreBooked: true,
-        scheduledTime: startTime,
-      },
-    });
-
-    // Try to promote booking A manually -> should fail because booking B makes the slot full
-    await request(app.getHttpServer())
-      .post('/queue/promote')
-      .set('Authorization', `Bearer ${receptionistToken}`)
-      .send({
-        bookingId: bookingA.id,
-        reason: 'E2E conflict promotion test',
-      })
-      .expect(400);
-
-    // Clean up test bookings manually within test
-    await prisma.bookingQueue.deleteMany({
-      where: { bookingId: bookingA.id },
-    });
-    await prisma.booking.deleteMany({
-      where: {
-        id: { in: [bookingA.id, bookingB.id] },
-      },
-    });
+    expect(bodyQueue.data.id).not.toContain('synth-');
+    expect(bodyQueue.data.booking?.status).toBe('CHECKED_IN');
   });
 });

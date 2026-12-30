@@ -18,7 +18,6 @@ import {
 import {
   I_FINANCE_REPOSITORY,
   IFinanceRepository,
-  InvoiceDetailForFinalizeResult,
   InvoiceDetailForPaymentResult,
   InvoiceDetailPostPaymentResult,
   InvoiceDetailResult,
@@ -39,12 +38,8 @@ import {
   Invoice,
   InvoiceStatus,
   InvoiceType,
-  NotificationType,
-  StaffRole,
-  VisitStep,
 } from '@prisma/client';
 import { formatSequenceCode } from 'src/common/utils/code.util';
-import { sumBy } from 'src/common/utils/collection.util';
 import {
   getClinicCompactDateString,
   getClinicTodayUtc,
@@ -62,7 +57,6 @@ import { SequenceService } from 'src/core/database/sequence.service';
 import { LabOrdersGateway } from 'src/modules/lab-orders/lab-orders.gateway';
 import { NotificationsService } from 'src/modules/notifications/notifications.service';
 import { QueueGateway } from 'src/modules/queue/queue.gateway';
-import { QueueService } from 'src/modules/queue/queue.service';
 
 @Injectable()
 export class BillingService {
@@ -83,7 +77,6 @@ export class BillingService {
     @Inject(forwardRef(() => LabOrdersGateway))
     private readonly labOrdersGateway: LabOrdersGateway,
     private readonly queueGateway: QueueGateway,
-    private readonly queueService: QueueService,
     private readonly sequenceService: SequenceService,
   ) {}
 
@@ -111,11 +104,14 @@ export class BillingService {
   // Invoice CRUD
 
   /**
-   * Create a DRAFT invoice for a booking.
-   * A booking can have multiple invoices (Consultation / Lab / Pharmacy).
-   * Auto-seeds a first line item from the booking's service (for CONSULTATION type).
+   * The open invoice of one type: consultation, services or pharmacy. Once the
+   * patient arrived it follows the charges of the visit; before that, the cashier
+   * can prepare the one for the consultation.
    */
-  async createInvoice(dto: CreateInvoiceDto): Promise<Invoice> {
+  async createInvoice(
+    dto: CreateInvoiceDto,
+    confirmedById?: string,
+  ): Promise<Invoice> {
     const booking = await this.bookingRepository.findBookingForInvoiceCreation(
       dto.bookingId,
     );
@@ -175,9 +171,8 @@ export class BillingService {
       bookingService: booking.service
         ? { id: booking.service.id, name: booking.service.name }
         : null,
-      labOrderIds: dto.labOrderIds,
-      visitServiceOrderIds: dto.visitServiceOrderIds,
       items: dto.items,
+      confirmedById,
     });
 
     // With its items and payments, like every other endpoint for one invoice
@@ -205,55 +200,9 @@ export class BillingService {
     return null;
   }
 
-  async syncLabInvoice(
-    bookingId: string,
-  ): Promise<InvoiceDetailResult | Invoice | null> {
-    const invoice = await this.financeRepository.findDraftInvoiceByType(
-      bookingId,
-      InvoiceType.SERVICE,
-    );
-
-    const pendingLabs =
-      await this.clinicalRepository.findPendingLabsForSync(bookingId);
-
-    const pendingVsos =
-      await this.clinicalRepository.findPendingVsosForSync(bookingId);
-
-    if (pendingLabs.length === 0 && pendingVsos.length === 0 && !invoice) {
-      return null;
-    }
-
-    if (!invoice) {
-      const result = await this.createInvoice({
-        bookingId,
-        invoiceType: InvoiceType.SERVICE,
-      });
-      this.labOrdersGateway.broadcastBillingRefresh(bookingId);
-      return result;
-    }
-
-    const { deleted } = await this.financeRepository.syncLabInvoiceTransaction({
-      invoiceId: invoice.id,
-      pendingLabs: pendingLabs.map((order) => ({
-        id: order.id,
-        testName: order.testName,
-        service: order.service ? { price: order.service.price } : null,
-      })),
-      pendingVsos: pendingVsos.map((vso) => ({
-        id: vso.id,
-        service: vso.service
-          ? { price: vso.service.price, name: vso.service.name }
-          : null,
-      })),
-    });
-
-    if (deleted) {
-      this.labOrdersGateway.broadcastBillingRefresh(bookingId);
-      return null;
-    }
-
+  /** Something to pay was added or taken back: open cash desks load it again. */
+  announceCharges(bookingId: string): void {
     this.labOrdersGateway.broadcastBillingRefresh(bookingId);
-    return this.getInvoiceById(invoice.id);
   }
 
   /**
@@ -434,12 +383,7 @@ export class BillingService {
 
   // Payment Confirmation
 
-  /**
-   * Add a payment to an invoice.
-   * - DRAFT → OPEN on first payment.
-   * - Auto-finalizes (OPEN → PAID) when total payments ≥ totalAmount.
-   * - If dto.labOrderId is provided, marks the LabOrder as PAID.
-   */
+  /** Pays what is open on an invoice. See payInvoiceTransaction. */
   async addPayment(
     invoiceId: string,
     dto: ConfirmPaymentDto,
@@ -475,81 +419,21 @@ export class BillingService {
       );
     }
 
-    if (invoice.invoiceType === InvoiceType.CONSULTATION) {
-      const isAwaitingResults = invoice.booking?.status === 'AWAITING_RESULTS';
-      const isCompleted = invoice.booking?.status === 'COMPLETED';
-      const visitStep = invoice.booking?.medicalRecord?.visitStep;
-
-      const allowedSteps: VisitStep[] = [
-        VisitStep.SERVICES_ORDERED,
-        VisitStep.AWAITING_RESULTS,
-        VisitStep.RESULTS_READY,
-        VisitStep.DIAGNOSED,
-        VisitStep.PRESCRIBED,
-        VisitStep.COMPLETED,
-      ];
-
-      if (
-        !isAwaitingResults &&
-        !isCompleted &&
-        !(visitStep && allowedSteps.includes(visitStep))
-      ) {
-        throw new ApiException(
-          'BILLING.CONSULTATION_NOT_COMPLETED',
-          'Only consultation fees can be paid after the consultation (Phase 1) is completed or advanced.',
-          HttpStatus.BAD_REQUEST,
-        );
-      }
-    }
-
-    const insuranceCovered = dto.insuranceCovered ?? 0;
-
-    if (insuranceCovered > dto.amountPaid) {
-      throw new ApiException(
-        'BILLING.INSURANCE_EXCEEDS_PAYMENT',
-        'Insurance covered amount cannot exceed the total amount paid',
-        HttpStatus.BAD_REQUEST,
-      );
-    }
-
-    const patientPaid = dto.amountPaid - insuranceCovered;
-
-    // Calculate total paid after this payment
-    const previouslyPaid = sumBy(invoice.payments, (p) => p.amountPaid);
-    const newTotalPaid = previouslyPaid + dto.amountPaid;
-    const invoiceTotal = Number(invoice.totalAmount);
-    const shouldAutoFinalize = newTotalPaid >= invoiceTotal;
-
-    const technicians = await this.bookingRepository.findTechnicians();
-
-    const { paidVsoIds, broadcastPayload, needsQueueAdd, finalized } =
-      await this.financeRepository.addPaymentTransaction({
+    const { arrived, paidVsoIds, broadcastPayload } =
+      await this.financeRepository.payInvoiceTransaction({
         invoiceId,
         input: dto,
         confirmedByUserId,
-        previouslyPaid,
-        invoiceTotal,
-        shouldAutoFinalize,
-        patientPaid,
-        insuranceCovered,
-        invoiceType: invoice.invoiceType,
-        invoiceBookingId: invoice.bookingId,
-        currentBookingStatus: invoice.booking?.status,
-        invoicePatientProfileUserId: invoice.booking?.patientProfile?.userId,
-        invoicePatientProfileFullName:
-          invoice.booking?.patientProfile?.fullName,
-        technicians,
-        generateQueueNumber: (prefix, tx) =>
-          this.sequenceService.generateNextSequence(prefix, tx),
+        technicians: await this.bookingRepository.findTechnicians(),
       });
 
-    // Add consultation booking to queue AFTER payment transaction commits
-    if (
-      needsQueueAdd &&
-      invoice.booking?.serviceId &&
-      invoice.booking?.doctorId
-    ) {
-      await this.queueService.addToQueue(invoice.bookingId, confirmedByUserId);
+    // The doctor may call the patient from now on
+    if (invoice.invoiceType === InvoiceType.CONSULTATION && invoice.booking) {
+      this.queueGateway.broadcastQueueUpdate(
+        invoice.booking.doctorId,
+        arrived ? 'CHECK_IN' : 'UPDATE',
+        { bookingId: invoice.booking.id },
+      );
     }
 
     // Broadcast WebSocket event AFTER transaction successfully commits
@@ -577,7 +461,7 @@ export class BillingService {
 
     // Send invoice email if finalized
     if (
-      (finalized ?? shouldAutoFinalize) &&
+      updated?.status === InvoiceStatus.PAID &&
       updated?.booking?.patientProfile?.user?.email
     ) {
       this.notificationsService
@@ -600,82 +484,6 @@ export class BillingService {
     }
 
     return updated;
-  }
-
-  /**
-   * Manually finalize the invoice (ISSUED/OPEN → PAID).
-   * Normally called automatically by addPayment when total is met.
-   */
-  async finalizeInvoice(
-    invoiceId: string,
-  ): Promise<InvoiceDetailPostPaymentResult> {
-    const invoice: InvoiceDetailForFinalizeResult | null =
-      await this.financeRepository.findInvoiceDetailForFinalize(invoiceId);
-
-    if (!invoice) {
-      throw new ApiException(
-        MessageCodes.INVOICE_NOT_FOUND,
-        'Invoice not found',
-        HttpStatus.NOT_FOUND,
-      );
-    }
-
-    if (invoice.status === InvoiceStatus.PAID) {
-      throw new ApiException(
-        MessageCodes.INVOICE_ALREADY_PAID,
-        'Invoice is already finalized',
-        HttpStatus.CONFLICT,
-      );
-    }
-
-    // Calculate sum of all payments
-    const totalInsurance = sumBy(invoice.payments, (p) => p.insuranceCovered);
-    const totalPatient = sumBy(invoice.payments, (p) => p.patientPaid);
-
-    const updatedInvoice: InvoiceDetailPostPaymentResult =
-      await this.financeRepository.finalizeInvoiceStatus(
-        invoiceId,
-        totalInsurance,
-        totalPatient,
-      );
-
-    // Send invoice email
-    if (updatedInvoice?.booking?.patientProfile?.user?.email) {
-      this.notificationsService
-        .sendInvoiceEmail({
-          patientId: updatedInvoice.booking.patientProfile.userId ?? undefined,
-          patientName: updatedInvoice.booking.patientProfile.fullName,
-          patientEmail: updatedInvoice.booking.patientProfile.user.email,
-          invoiceNumber: updatedInvoice.invoiceNumber,
-          invoiceId: updatedInvoice.id,
-          invoiceDate: updatedInvoice.createdAt,
-          invoiceType: updatedInvoice.invoiceType,
-          totalAmount: Number(updatedInvoice.totalAmount),
-        })
-        .catch((err) =>
-          this.logger.error(
-            'Failed to send invoice email',
-            err instanceof Error ? err.stack : String(err),
-          ),
-        );
-    }
-
-    await this.notificationsService.notifyRole({
-      role: StaffRole.CASHIER,
-      type: NotificationType.SYSTEM,
-      code: 'PAYMENT_RECEIVED',
-      params: {
-        patientName: updatedInvoice.booking?.patientProfile?.fullName,
-        invoiceNumber: updatedInvoice.invoiceNumber,
-        amount: Number(updatedInvoice.totalAmount),
-      },
-      metadata: {
-        invoiceId: updatedInvoice.id,
-        amount: Number(updatedInvoice.totalAmount),
-      },
-    });
-
-    return updatedInvoice;
   }
 
   /**

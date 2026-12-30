@@ -1,92 +1,42 @@
 import { Injectable } from '@nestjs/common';
 import { BookingQueue, BookingStatus, Prisma } from '@prisma/client';
-import { MessageCodes } from 'src/common/constants/message-codes.const';
-import { ApiException } from 'src/common/exceptions/api.exception';
+import { VisitStore } from 'src/core/visits/visit-store';
 import { IQueueRepository } from '../interfaces/queue.repository.interface';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   ActiveWalkInQueueForRecalculation,
   BookingForQueue,
   BookingWithRelations,
-  FirstInQueueDetail,
   QueueRecordDetail,
   QueueRecordWithRelations,
   BookingInclude,
   PatientProfileSelect,
+  VisitPlaceSelect,
 } from '../types/prisma-payload.types';
 import { getSkip } from 'src/common/utils/pagination.util';
 import { lockDoctor } from '../row-lock';
 
 @Injectable()
 export class PrismaQueueRepository implements IQueueRepository {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly store: VisitStore,
+  ) {}
 
-  async checkInTransaction(
+  async checkIn(
     bookingId: string,
-    doctorId: string,
-    bookingDate: Date,
-    isPreBooked: boolean,
-    startTime: string | null,
     userId: string,
-    estWaitMinutes: number,
   ): Promise<{ booking: BookingWithRelations; queue: BookingQueue }> {
-    return this.prisma.$transaction(async (tx) => {
-      // Serialize concurrent queue check-ins for the same doctor
-      await lockDoctor(tx, doctorId);
-
-      const existingQueue = await tx.bookingQueue.findUnique({
-        where: { bookingId },
-      });
-      if (existingQueue) {
-        throw new ApiException(
-          MessageCodes.BOOKING_ALREADY_IN_QUEUE,
-          'Booking is already in the queue',
-          409,
-          'Add to queue failed',
-        );
-      }
-
-      const latest = await tx.bookingQueue.findFirst({
-        where: {
-          doctorId,
-          queueDate: bookingDate,
-        },
-        orderBy: { queuePosition: 'desc' },
-        select: { queuePosition: true },
-      });
-      const currentPosition = (latest?.queuePosition ?? 0) + 1;
-
-      const updatedBooking = await tx.booking.update({
-        where: { id: bookingId },
-        data: {
-          status: BookingStatus.CHECKED_IN,
-          checkedInAt: new Date(),
-        },
-        include: BookingInclude,
-      });
-
-      await tx.bookingStatusHistory.create({
-        data: {
-          bookingId,
-          oldStatus: BookingStatus.CONFIRMED,
-          newStatus: BookingStatus.CHECKED_IN,
-          changedById: userId,
-          reason: 'Patient checked in at reception',
-        },
-      });
-
-      const queueRecord = await tx.bookingQueue.create({
-        data: {
-          bookingId,
-          doctorId,
-          queueDate: bookingDate,
-          queuePosition: currentPosition,
-          estimatedWaitMinutes: estWaitMinutes,
-          isPreBooked,
-          scheduledTime: startTime,
-        },
-      });
-      return { booking: updatedBooking, queue: queueRecord };
+    return this.store.transaction(async (tx) => {
+      await this.store.visitOfBooking(tx, bookingId, userId);
+      const [booking, queue] = await Promise.all([
+        tx.booking.findUniqueOrThrow({
+          where: { id: bookingId },
+          include: BookingInclude,
+        }),
+        tx.bookingQueue.findUniqueOrThrow({ where: { bookingId } }),
+      ]);
+      return { booking, queue };
     });
   }
 
@@ -98,38 +48,6 @@ export class PrismaQueueRepository implements IQueueRepository {
       include: {
         service: true,
         patientProfile: true,
-      },
-    });
-  }
-
-  async findLatestQueuePosition(
-    doctorId: string,
-    queueDate: Date,
-  ): Promise<number> {
-    const latest = await this.prisma.bookingQueue.findFirst({
-      where: {
-        doctorId,
-        queueDate,
-      },
-      orderBy: {
-        queuePosition: 'desc',
-      },
-      select: {
-        queuePosition: true,
-      },
-    });
-    return latest ? latest.queuePosition : 0;
-  }
-
-  async countCheckedInQueue(
-    doctorId: string,
-    queueDate: Date,
-  ): Promise<number> {
-    return this.prisma.bookingQueue.count({
-      where: {
-        doctorId,
-        queueDate,
-        booking: { status: BookingStatus.CHECKED_IN },
       },
     });
   }
@@ -176,6 +94,7 @@ export class PrismaQueueRepository implements IQueueRepository {
           booking: {
             include: {
               ...BookingInclude,
+              visit: { select: VisitPlaceSelect },
               // What the doctor's queue card shows; roles without the
               // permission do not receive the medical part
               patientProfile: {
@@ -205,8 +124,11 @@ export class PrismaQueueRepository implements IQueueRepository {
             },
           },
         },
+        // Close to the real order, so that nobody in a hurry is on page 2
         orderBy: [
           { booking: { bookingDate: 'asc' } },
+          { booking: { visit: { urgent: 'desc' } } },
+          { booking: { visit: { missedCalls: 'asc' } } },
           { queuePosition: 'asc' },
         ],
         skip,
@@ -328,65 +250,25 @@ export class PrismaQueueRepository implements IQueueRepository {
     };
   }
 
-  async promoteQueueTransaction(
+  /** An emergency: before everybody else, and tests do not wait for payment. */
+  async markUrgent(
     bookingId: string,
-    promotedBy: string,
-    reason: string,
-  ): Promise<any> {
-    return this.prisma.$transaction(async (tx) => {
-      const queueRecord = await this.lockQueueOf(tx, bookingId);
-      if (!queueRecord) return null;
-
-      const updatedBooking = await tx.booking.update({
+    actorId: string,
+    reason?: string,
+  ): Promise<BookingWithRelations> {
+    return this.store.transaction(async (tx) => {
+      const visitId = await this.store.visitOfBooking(tx, bookingId, actorId);
+      await this.store.move(
+        tx,
+        visitId,
+        { type: 'SET_URGENT', urgent: true },
+        actorId,
+        { detail: reason ? { reason } : {} },
+      );
+      return tx.booking.findUniqueOrThrow({
         where: { id: bookingId },
-        data: { status: BookingStatus.CONFIRMED },
-        select: {
-          ...BookingInclude,
-          id: true,
-          bookingCode: true,
-          bookingDate: true,
-          startTime: true,
-          endTime: true,
-          isPreBooked: true,
-          status: true,
-          doctorId: true,
-        },
+        include: BookingInclude,
       });
-
-      await tx.bookingStatusHistory.create({
-        data: {
-          bookingId,
-          oldStatus: BookingStatus.CHECKED_IN,
-          newStatus: BookingStatus.CONFIRMED,
-          changedById: promotedBy,
-          reason,
-        },
-      });
-
-      await tx.bookingQueue.delete({ where: { bookingId } });
-
-      await this.closeGap(tx, queueRecord);
-
-      return updatedBooking;
-    });
-  }
-
-  async findFirstInQueue(
-    doctorId: string,
-    bookingDate: Date,
-    timeSlot: string,
-  ): Promise<FirstInQueueDetail | null> {
-    return this.prisma.bookingQueue.findFirst({
-      where: {
-        booking: {
-          doctorId,
-          bookingDate,
-          startTime: timeSlot,
-          status: BookingStatus.CHECKED_IN,
-        },
-      },
-      orderBy: { queuePosition: 'asc' },
-      include: { booking: { include: { service: true } } },
     });
   }
 
