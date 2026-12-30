@@ -1,10 +1,17 @@
 import { Test, TestingModule } from '@nestjs/testing';
+import { VisitDesk } from 'src/core/visits/visit-desk';
+import { VisitStore } from 'src/core/visits/visit-store';
 import { AdminSettingsService } from './admin-settings.service';
 import { I_SYSTEM_REPOSITORY } from 'src/core/database/interfaces/system.repository.interface';
 
 describe('AdminSettingsService', () => {
   let service: AdminSettingsService;
   let systemRepositoryMock: Record<string, jest.Mock>;
+
+  const visitStore = {
+    config: jest.fn().mockResolvedValue({ vitals: true }),
+  };
+  const visitDesk = { settingsChanged: jest.fn() };
 
   beforeEach(async () => {
     systemRepositoryMock = {
@@ -16,6 +23,8 @@ describe('AdminSettingsService', () => {
       providers: [
         AdminSettingsService,
         { provide: I_SYSTEM_REPOSITORY, useValue: systemRepositoryMock },
+        { provide: VisitStore, useValue: visitStore },
+        { provide: VisitDesk, useValue: visitDesk },
       ],
     }).compile();
 
@@ -94,6 +103,19 @@ describe('AdminSettingsService', () => {
       );
       expect(result).toEqual(data);
     });
+  });
+
+  it('lets the patients who are here follow a changed flow', async () => {
+    await service.updateFlowSettings({ vitals: true }, 'owner-1');
+
+    expect(systemRepositoryMock.upsertConfigValue).toHaveBeenCalledWith(
+      'flow.vitals',
+      'true',
+      'FLOW',
+      'boolean',
+      'owner-1',
+    );
+    expect(visitDesk.settingsChanged).toHaveBeenCalledWith('owner-1');
   });
 
   describe('getAllSettings', () => {

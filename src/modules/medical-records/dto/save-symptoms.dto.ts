@@ -3,6 +3,12 @@ import { ApiPropertyOptional } from '@nestjs/swagger';
 import { TEXT_LIMIT } from 'src/common/constants/text-limit.const';
 
 export class SaveSymptomsDto {
+  @ApiPropertyOptional({ description: 'Quá trình bệnh lý, form 15/BV-01' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(TEXT_LIMIT.LONG)
+  illnessHistory?: string;
+
   @ApiPropertyOptional({ description: 'Chief complaint / Lý do khám' })
   @IsOptional()
   @IsString()

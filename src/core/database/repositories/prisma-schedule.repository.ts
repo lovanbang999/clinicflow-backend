@@ -153,7 +153,7 @@ export class PrismaScheduleRepository implements IScheduleRepository {
       const offDay = await tx.doctorOffDay.create({ data });
       if (cancelAffected && affectedBookingIds.length > 0) {
         await tx.booking.updateMany({
-          where: { id: { in: affectedBookingIds } },
+          where: { id: { in: affectedBookingIds }, visit: null },
           data: { status: BookingStatus.CANCELLED },
         });
       }

@@ -21,7 +21,6 @@ import { SequenceService } from 'src/core/database/sequence.service';
 import { LabOrdersGateway } from 'src/modules/lab-orders/lab-orders.gateway';
 import { NotificationsService } from 'src/modules/notifications/notifications.service';
 import { QueueGateway } from 'src/modules/queue/queue.gateway';
-import { QueueService } from 'src/modules/queue/queue.service';
 import { BillingService } from './billing.service';
 import { BillingWorkspaceService } from './services/billing-workspace.service';
 import { InvoiceExportService } from './services/invoice-export.service';
@@ -42,7 +41,6 @@ describe('BillingService', () => {
     };
   };
   let queueGatewayMock: Record<string, jest.Mock>;
-  let queueServiceMock: Record<string, jest.Mock>;
   let sequenceServiceMock: Record<string, jest.Mock>;
 
   beforeEach(async () => {
@@ -53,17 +51,13 @@ describe('BillingService', () => {
       updateInvoice: jest.fn(),
       deleteInvoice: jest.fn(),
       createPayment: jest.fn(),
-      findDraftInvoiceByType: jest.fn(),
       createInvoiceTransaction: jest.fn(),
       findInvoiceById: jest.fn(),
-      syncLabInvoiceTransaction: jest.fn(),
       addInvoiceItemTransaction: jest.fn(),
       removeInvoiceItemTransaction: jest.fn(),
       findInvoiceDetailForPayment: jest.fn(),
-      addPaymentTransaction: jest.fn(),
+      payInvoiceTransaction: jest.fn(),
       findInvoiceDetailPostPayment: jest.fn(),
-      findInvoiceDetailForFinalize: jest.fn(),
-      finalizeInvoiceStatus: jest.fn(),
       findInvoicesInDateRange: jest.fn(),
       findInvoicesPaginated: jest.fn(),
       deleteInvoiceById: jest.fn(),
@@ -79,7 +73,6 @@ describe('BillingService', () => {
       findWorkspaceQueueBookings: jest.fn(),
       findBookingsWithInvoicesInDateRange: jest.fn(),
       findTechnicians: jest.fn(),
-      countCheckedInQueue: jest.fn(),
       findBookingPatientProfileId: jest.fn(),
       findInvoicesByBookingId: jest.fn(),
     };
@@ -114,10 +107,6 @@ describe('BillingService', () => {
 
     queueGatewayMock = {
       broadcastQueueUpdate: jest.fn(),
-    };
-
-    queueServiceMock = {
-      getOrCreateTodayQueue: jest.fn(),
     };
 
     sequenceServiceMock = {
@@ -176,10 +165,6 @@ describe('BillingService', () => {
           useValue: queueGatewayMock,
         },
         {
-          provide: QueueService,
-          useValue: queueServiceMock,
-        },
-        {
           provide: SequenceService,
           useValue: sequenceServiceMock,
         },
@@ -225,7 +210,6 @@ describe('BillingService', () => {
       bookingRepositoryMock.findBookingForInvoiceCreation.mockResolvedValue(
         mockBooking,
       );
-      financeRepositoryMock.findDraftInvoiceByType.mockResolvedValue(null);
       sequenceServiceMock.generateNextSequence.mockResolvedValue(1);
 
       const mockCreatedInvoice = { id: 'invoice-1', invoiceNumber: 'INV-001' };
@@ -279,42 +263,6 @@ describe('BillingService', () => {
       expect(result).toBeNull();
       expect(financeRepositoryMock.deleteInvoiceById).toHaveBeenCalledWith(
         'invoice-1',
-      );
-    });
-  });
-
-  describe('syncLabInvoice', () => {
-    it('should return null if no pending orders and no draft invoice exists', async () => {
-      financeRepositoryMock.findDraftInvoiceByType.mockResolvedValue(null);
-      clinicalRepositoryMock.findPendingLabsForSync.mockResolvedValue([]);
-      clinicalRepositoryMock.findPendingVsosForSync.mockResolvedValue([]);
-
-      const result = await service.syncLabInvoice('booking-1');
-      expect(result).toBeNull();
-    });
-
-    it('should sync and refresh if draft invoice exists', async () => {
-      financeRepositoryMock.findDraftInvoiceByType.mockResolvedValue({
-        id: 'invoice-1',
-      });
-      clinicalRepositoryMock.findPendingLabsForSync.mockResolvedValue([
-        { id: 'lab-1', testName: 'Test', service: { price: 100 } },
-      ]);
-      clinicalRepositoryMock.findPendingVsosForSync.mockResolvedValue([]);
-      financeRepositoryMock.syncLabInvoiceTransaction.mockResolvedValue({
-        deleted: false,
-      });
-      financeRepositoryMock.findInvoiceDetailById.mockResolvedValue({
-        id: 'invoice-1',
-      });
-
-      await service.syncLabInvoice('booking-1');
-
-      expect(
-        financeRepositoryMock.syncLabInvoiceTransaction,
-      ).toHaveBeenCalled();
-      expect(labOrdersGatewayMock.broadcastBillingRefresh).toHaveBeenCalledWith(
-        'booking-1',
       );
     });
   });
@@ -426,7 +374,7 @@ describe('BillingService', () => {
       bookingRepositoryMock.findTechnicians.mockResolvedValue([
         { id: 'tech-1' },
       ]);
-      financeRepositoryMock.addPaymentTransaction.mockResolvedValue({
+      financeRepositoryMock.payInvoiceTransaction.mockResolvedValue({
         paidVsoIds: ['vso-1'],
         broadcastPayload: {
           labOrderIds: ['lab-1'],
@@ -437,6 +385,7 @@ describe('BillingService', () => {
 
       const mockUpdated = {
         id: 'invoice-1',
+        status: InvoiceStatus.PAID,
         invoiceNumber: 'INV-123',
         createdAt: new Date(),
         invoiceType: InvoiceType.CONSULTATION,
@@ -464,7 +413,7 @@ describe('BillingService', () => {
       );
 
       expect(result).toEqual(mockUpdated);
-      expect(financeRepositoryMock.addPaymentTransaction).toHaveBeenCalled();
+      expect(financeRepositoryMock.payInvoiceTransaction).toHaveBeenCalled();
       expect(labOrdersGatewayMock.broadcastNewLabOrder).toHaveBeenCalled();
       expect(queueGatewayMock.broadcastQueueUpdate).toHaveBeenCalledWith(
         'doc-1',
@@ -472,62 +421,6 @@ describe('BillingService', () => {
         expect.any(Object),
       );
       expect(notificationsServiceMock.sendInvoiceEmail).toHaveBeenCalled();
-    });
-  });
-
-  describe('finalizeInvoice', () => {
-    it('should throw if invoice not found', async () => {
-      financeRepositoryMock.findInvoiceDetailForFinalize.mockResolvedValue(
-        null,
-      );
-
-      await expect(service.finalizeInvoice('invoice-1')).rejects.toThrow(
-        ApiException,
-      );
-    });
-
-    it('should throw if already paid', async () => {
-      financeRepositoryMock.findInvoiceDetailForFinalize.mockResolvedValue({
-        id: 'invoice-1',
-        status: InvoiceStatus.PAID,
-      });
-
-      await expect(service.finalizeInvoice('invoice-1')).rejects.toThrow(
-        ApiException,
-      );
-    });
-
-    it('should finalize invoice successfully and notify', async () => {
-      financeRepositoryMock.findInvoiceDetailForFinalize.mockResolvedValue({
-        id: 'invoice-1',
-        status: InvoiceStatus.ISSUED,
-        payments: [{ insuranceCovered: 50000, patientPaid: 100000 }],
-      });
-
-      const mockUpdated = {
-        id: 'invoice-1',
-        invoiceNumber: 'INV-123',
-        createdAt: new Date(),
-        invoiceType: InvoiceType.CONSULTATION,
-        totalAmount: 150000,
-        booking: {
-          patientProfile: {
-            userId: 'user-1',
-            fullName: 'Test Patient',
-            user: { email: 'patient@example.com' },
-          },
-        },
-      };
-
-      financeRepositoryMock.finalizeInvoiceStatus.mockResolvedValue(
-        mockUpdated,
-      );
-
-      const result = await service.finalizeInvoice('invoice-1');
-
-      expect(result).toEqual(mockUpdated);
-      expect(notificationsServiceMock.sendInvoiceEmail).toHaveBeenCalled();
-      expect(notificationsServiceMock.notifyRole).toHaveBeenCalled();
     });
   });
 
@@ -610,9 +503,11 @@ describe('BillingService', () => {
           patientProfile: { fullName: 'Name' },
           medicalRecord: {
             visitStep: VisitStep.SERVICES_ORDERED,
-            visitServiceOrders: [{ service: { price: 50000 } }],
+            visitServiceOrders: [
+              { service: { price: 50000 } },
+              { service: { price: 150000 } },
+            ],
           },
-          labOrders: [{ service: { price: 150000 } }],
           invoices: [
             {
               totalAmount: 300000,
@@ -651,7 +546,9 @@ describe('BillingService', () => {
           { invoices: [{ status: InvoiceStatus.DRAFT }] },
           {
             invoices: [{ status: InvoiceStatus.PAID }],
-            labOrders: [{ service: { price: 150000 } }],
+            medicalRecord: {
+              visitServiceOrders: [{ service: { price: 150000 } }],
+            },
           },
         ],
       );

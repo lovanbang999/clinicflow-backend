@@ -134,6 +134,11 @@ export class PatientAccessService {
     return redact(data, await this.open(user, patientProfileId, anyOf, entry));
   }
 
+  /** The answer to a change, for somebody whose access was checked before it. */
+  redactFor<T>(permissions: readonly Permission[], data: T): T {
+    return redact(data, permissions);
+  }
+
   /** For lists of visits: hides what only the treating doctor may see. */
   redactOthers<T extends { doctorId: string }>(user: AuthUser, rows: T[]): T[] {
     if (

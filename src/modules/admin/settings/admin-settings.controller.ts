@@ -3,6 +3,7 @@ import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { AdminSettingsService } from './admin-settings.service';
 import { UpdateClinicProfileDto } from './dto/clinic-profile.dto';
 import { UpdateBookingRulesDto } from './dto/booking-rules.dto';
+import { UpdateFlowSettingsDto } from './dto/flow-settings.dto';
 import { UpdateNotificationConfigDto } from './dto/notification-config.dto';
 import { CurrentUser } from 'src/common/decorators/current-user.decorator';
 import { ResponseMessage } from 'src/common/decorators/response-message.decorator';
@@ -77,5 +78,18 @@ export class AdminSettingsController {
       dto as unknown as Record<string, unknown>,
       userId,
     );
+  }
+
+  @Patch('flow')
+  @ResponseMessage(
+    MessageCodes.SETTINGS_UPDATED,
+    'Visit flow settings updated successfully',
+  )
+  @ApiOperation({ summary: 'Switches for how visits run in this clinic' })
+  updateFlow(
+    @Body() dto: UpdateFlowSettingsDto,
+    @CurrentUser('id') userId: string,
+  ) {
+    return this.settingsService.updateFlowSettings(dto, userId);
   }
 }

@@ -6,7 +6,6 @@ import {
   HttpCode,
   HttpStatus,
   Param,
-  ParseUUIDPipe,
   Patch,
   Post,
   Query,
@@ -28,7 +27,6 @@ import { CancelBookingDto } from './dto/cancel-booking.dto';
 import { CreateBookingDto } from './dto/create-booking.dto';
 import { CreateDirectServiceBookingDto } from './dto/create-direct-service-booking.dto';
 import { FilterBookingDto } from './dto/filter-booking.dto';
-import { UpdateBookingServiceDto } from './dto/update-booking-service.dto';
 import { UpdateBookingStatusDto } from './dto/update-booking-status.dto';
 import { RequirePermission } from 'src/common/permissions/require-permission.decorator';
 
@@ -152,37 +150,6 @@ export class BookingsController {
     @CurrentUser('id') userId: string,
   ) {
     return this.bookingCreationService.createDirectServiceBooking(dto, userId);
-  }
-
-  @Patch(':id/service')
-  @RequirePermission('visit.examine')
-  @HttpCode(HttpStatus.OK)
-  @ResponseMessage(
-    MessageCodes.BOOKING_SERVICE_UPDATED,
-    'Booking service and specialist updated successfully',
-  )
-  @ApiOperation({
-    summary: 'B2 — Bác sĩ tư vấn xác định dịch vụ chuyên khoa',
-    description:
-      'Mô hình A: BS tư vấn gọi bệnh nhân, hỏi thăm triệu chứng và xác định dịch vụ chuyên khoa cần khám. ' +
-      'Lễ tân không có quyền chọn dịch vụ — chỉ bác sĩ mới có quyền này. ' +
-      'Sau khi xác nhận, hệ thống tự tạo Invoice CONSULTATION (DRAFT).',
-  })
-  @ApiResponse({ status: 200, description: 'Service updated successfully' })
-  @ApiResponse({ status: 403, description: 'Not the assigned doctor' })
-  @ApiResponse({ status: 404, description: 'Booking or Service not found' })
-  @ApiResponse({ status: 409, description: 'Service already set' })
-  updateService(
-    @Param('id', ParseUUIDPipe) bookingId: string,
-    @Body() dto: UpdateBookingServiceDto,
-    @CurrentUser() user: Express.User,
-  ) {
-    return this.bookingsService.assignSpecialistService(
-      bookingId,
-      dto.serviceId,
-      user.id,
-      dto.newDoctorId,
-    );
   }
 
   @Get('doctor/my-patients')

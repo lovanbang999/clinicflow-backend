@@ -1,107 +1,151 @@
-import { Injectable } from '@nestjs/common';
+import { HttpStatus, Injectable } from '@nestjs/common';
 import {
   LabFormType,
   LabOrder,
-  LabOrderStatus,
   Prisma,
-  VisitStep,
+  ServiceOrderStatus,
 } from '@prisma/client';
-import { ILabOrderRepository } from '../interfaces/lab-order.repository.interface';
-import { PrismaService } from '../prisma/prisma.service';
+import { ApiException } from 'src/common/exceptions/api.exception';
 import { containsText, matchesSearch } from 'src/common/utils/search-text.util';
+import { VisitOrders, toOrderInput } from 'src/core/visits/visit-orders';
+import { VisitStore } from 'src/core/visits/visit-store';
+import { ILabOrderRepository } from '../interfaces/lab-order.repository.interface';
+import { TECHNICIAN_ORDERS, toLabOrder } from '../old-orders';
+import { PrismaService } from '../prisma/prisma.service';
 
+type Repo = ILabOrderRepository;
+type Found<K extends keyof Repo> = ReturnType<Repo[K]>;
+
+const patient = {
+  select: {
+    fullName: true,
+    patientCode: true,
+    gender: true,
+    dateOfBirth: true,
+  },
+} as const;
+const doctor = {
+  select: {
+    fullName: true,
+    doctorProfile: { select: { specialties: true } },
+  },
+} as const;
+const service = {
+  select: { id: true, name: true, labFormType: true, categoryId: true },
+} as const;
+
+/** Whose test it is. A patient without a booking has only a visit. */
+const visitOfOrder = {
+  visit: { select: { code: true, doctor, patientProfile: patient } },
+  medicalRecord: {
+    select: {
+      booking: {
+        select: {
+          id: true,
+          bookingCode: true,
+          doctorId: true,
+          patientProfileId: true,
+          doctor,
+          patientProfile: patient,
+        },
+      },
+    },
+  },
+} as const;
+
+/** Tests, which are service orders done by a technician. See old-orders.ts. */
 @Injectable()
 export class PrismaLabOrderRepository implements ILabOrderRepository {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly store: VisitStore,
+    private readonly visitOrders: VisitOrders,
+  ) {}
 
-  // Visit Service Order
-  // Prescription
-  // ICD10 Code
-  // Medicine
+  private async find(query: {
+    where: Prisma.VisitServiceOrderWhereInput;
+    include?: Prisma.VisitServiceOrderInclude;
+    orderBy?: Prisma.VisitServiceOrderOrderByWithRelationInput;
+    skip?: number;
+    take?: number;
+  }) {
+    const rows = (await this.prisma.visitServiceOrder.findMany({
+      ...query,
+      where: { AND: [TECHNICIAN_ORDERS, query.where] },
+      orderBy: query.orderBy ?? { createdAt: 'desc' },
+      include: { ...visitOfOrder, ...query.include },
+    })) as unknown as Prisma.VisitServiceOrderGetPayload<{
+      include: typeof visitOfOrder;
+    }>[];
+    return rows.map(({ visit, medicalRecord, ...row }) => ({
+      ...toLabOrder(row),
+      booking:
+        medicalRecord.booking ??
+        (visit && {
+          bookingCode: visit.code,
+          doctor: visit.doctor,
+          patientProfile: visit.patientProfile,
+        }),
+    }));
+  }
 
   findPendingLabOrdersForBilling(bookingId: string): Promise<LabOrder[]> {
-    return this.prisma.labOrder.findMany({
+    return this.find({
       where: {
         bookingId,
-        status: LabOrderStatus.PENDING,
+        status: ServiceOrderStatus.PENDING,
         invoiceItem: null,
       },
       orderBy: { createdAt: 'asc' },
-    });
+    }) as unknown as Promise<LabOrder[]>;
   }
 
-  async createLabOrderTransaction(
+  async createLabOrder(
     bookingId: string,
-    patientProfileId: string,
     doctorId: string,
-    medicalRecordId: string,
-    currentVisitStep: string | null,
     dto: {
-      testName: string;
       testDescription?: string;
       serviceId?: string;
       assignedTechnicianId?: string;
     },
   ): Promise<LabOrder> {
-    return this.prisma.$transaction(async (tx) => {
-      if (currentVisitStep === 'SYMPTOMS_TAKEN') {
-        await tx.medicalRecord.update({
-          where: { id: medicalRecordId },
-          data: {
-            visitStep: VisitStep.SERVICES_ORDERED,
-            orderedAt: new Date(),
-          },
-        });
+    const orderId = await this.store.transaction(async (tx) => {
+      const chosen = dto.serviceId
+        ? await tx.service.findUnique({ where: { id: dto.serviceId } })
+        : null;
+      if (!chosen) {
+        // Typed in by hand it would have no price, and nobody could charge it
+        throw new ApiException(
+          'SERVICE.NOT_FOUND',
+          'Choose the test from the price list',
+          HttpStatus.BAD_REQUEST,
+        );
       }
-
-      return tx.labOrder.create({
-        data: {
-          bookingId,
-          medicalRecordId,
-          patientProfileId,
-          doctorId,
-          testName: dto.testName,
-          testDescription: dto.testDescription,
-          serviceId: dto.serviceId,
-          assignedTechnicianId: dto.assignedTechnicianId ?? null,
-          status: LabOrderStatus.PENDING,
+      const visitId = await this.store.visitOfBooking(tx, bookingId, doctorId);
+      await this.store.withDoctor(tx, visitId, doctorId, { orAtTests: true });
+      const { orderIds } = await this.store.order(tx, visitId, doctorId, [
+        {
+          ...toOrderInput(chosen, dto.assignedTechnicianId),
+          note: dto.testDescription,
         },
-      });
+      ]);
+      return orderIds[0];
     });
+    return this.labOrder(orderId);
   }
 
-  async findLabOrdersByBookingId(bookingId: string): Promise<
-    Prisma.LabOrderGetPayload<{
-      include: {
-        result: true;
-        service: {
-          select: {
-            id: true;
-            name: true;
-            labFormType: true;
-          };
-        };
-        invoiceItem: {
-          include: {
-            invoice: {
-              select: { id: true; invoiceNumber: true; status: true };
-            };
-          };
-        };
-      };
-    }>[]
-  > {
-    return this.prisma.labOrder.findMany({
+  private async labOrder(id: string): Promise<LabOrder> {
+    const [order] = await this.find({ where: { id } });
+    return order as unknown as LabOrder;
+  }
+
+  findLabOrdersByBookingId(
+    bookingId: string,
+  ): Found<'findLabOrdersByBookingId'> {
+    return this.find({
       where: { bookingId },
       include: {
-        result: true,
-        service: {
-          select: {
-            id: true,
-            name: true,
-            labFormType: true,
-          },
-        },
+        service,
         invoiceItem: {
           include: {
             invoice: {
@@ -110,320 +154,119 @@ export class PrismaLabOrderRepository implements ILabOrderRepository {
           },
         },
       },
-      orderBy: { createdAt: 'desc' },
-    });
+    }) as unknown as Found<'findLabOrdersByBookingId'>;
   }
 
-  async findPendingLabOrders(): Promise<
-    Prisma.LabOrderGetPayload<{
-      include: {
-        booking: {
-          select: {
-            bookingCode: true;
-            doctor: {
-              select: { fullName: true };
-            };
-            patientProfile: {
-              select: {
-                fullName: true;
-                patientCode: true;
-                gender: true;
-                dateOfBirth: true;
-              };
-            };
-          };
-        };
-      };
-    }>[]
-  > {
-    return this.prisma.labOrder.findMany({
+  findPendingLabOrders(): Found<'findPendingLabOrders'> {
+    return this.find({
       where: {
+        visitId: { not: null }, // Booked for later: nobody waits for it yet
         status: {
           in: [
-            LabOrderStatus.PENDING,
-            LabOrderStatus.PAID,
-            LabOrderStatus.IN_PROGRESS,
+            ServiceOrderStatus.PENDING,
+            ServiceOrderStatus.PAID,
+            ServiceOrderStatus.IN_PROGRESS,
           ],
         },
       },
-      include: {
-        booking: {
-          select: {
-            bookingCode: true,
-            doctor: {
-              select: { fullName: true },
-            },
-            patientProfile: {
-              select: {
-                fullName: true,
-                patientCode: true,
-                gender: true,
-                dateOfBirth: true,
-              },
-            },
-          },
-        },
-      },
-      orderBy: { createdAt: 'desc' },
-    });
+    }) as unknown as Found<'findPendingLabOrders'>;
   }
 
   async findLabOrderWithRelations(
     id: string,
-  ): Promise<Prisma.LabOrderGetPayload<{
-    include: {
-      result: true;
-      medicalRecord: {
-        select: {
-          bloodPressure: true;
-          heartRate: true;
-          temperature: true;
-          spO2: true;
-          weightKg: true;
-          heightCm: true;
-          bmi: true;
-          chiefComplaint: true;
-          clinicalFindings: true;
-          doctorNotes: true;
-          allergies: true;
-          diagnosisName: true;
-        };
-      };
-      service: {
-        select: {
-          id: true;
-          name: true;
-          labFormType: true;
-        };
-      };
-      booking: {
-        select: {
-          id: true;
-          bookingCode: true;
-          doctorId: true;
-          patientProfileId: true;
-          doctor: {
-            select: {
-              fullName: true;
-              doctorProfile: { select: { specialties: true } };
-            };
-          };
-          patientProfile: {
-            select: {
-              fullName: true;
-              patientCode: true;
-              gender: true;
-              dateOfBirth: true;
-            };
-          };
-        };
-      };
-    };
-  }> | null> {
-    return this.prisma.labOrder.findUnique({
-      where: { id },
-      include: {
-        result: true,
-        medicalRecord: {
-          select: {
-            bloodPressure: true,
-            heartRate: true,
-            temperature: true,
-            spO2: true,
-            weightKg: true,
-            heightCm: true,
-            bmi: true,
-            chiefComplaint: true,
-            clinicalFindings: true,
-            doctorNotes: true,
-            allergies: true,
-            diagnosisName: true,
-          },
-        },
-        service: {
-          select: {
-            id: true,
-            name: true,
-            labFormType: true,
-          },
-        },
-        booking: {
-          select: {
-            id: true,
-            bookingCode: true,
-            doctorId: true,
-            patientProfileId: true,
-            doctor: {
-              select: {
-                fullName: true,
-                doctorProfile: { select: { specialties: true } },
-              },
-            },
-            patientProfile: {
-              select: {
-                fullName: true,
-                patientCode: true,
-                gender: true,
-                dateOfBirth: true,
-              },
-            },
-          },
-        },
+  ): Promise<Awaited<Found<'findLabOrderWithRelations'>>> {
+    const [order] = await this.find({ where: { id }, include: { service } });
+    if (!order) return null;
+    const medicalRecord = await this.prisma.medicalRecord.findUnique({
+      where: { id: order.medicalRecordId },
+      select: {
+        bloodPressure: true,
+        heartRate: true,
+        temperature: true,
+        spO2: true,
+        weightKg: true,
+        heightCm: true,
+        bmi: true,
+        chiefComplaint: true,
+        clinicalFindings: true,
+        doctorNotes: true,
+        allergies: true,
+        diagnosisName: true,
       },
     });
+    return { ...order, medicalRecord } as unknown as Awaited<
+      Found<'findLabOrderWithRelations'>
+    >;
   }
 
-  async findRecentCompletedLabOrders(
+  findRecentCompletedLabOrders(
     patientProfileId: string,
     excludeOrderId: string,
     testName: string,
     serviceId?: string,
-  ): Promise<
-    Prisma.LabOrderGetPayload<{
-      include: {
-        result: true;
-        assignedTechnician: { select: { fullName: true } };
-      };
-    }>[]
-  > {
-    return this.prisma.labOrder.findMany({
+  ): Found<'findRecentCompletedLabOrders'> {
+    return this.find({
       where: {
         patientProfileId,
         id: { not: excludeOrderId },
-        status: LabOrderStatus.COMPLETED,
-        OR: [...(serviceId ? [{ serviceId }] : []), { testName }],
+        status: ServiceOrderStatus.COMPLETED,
+        OR: [...(serviceId ? [{ serviceId }] : []), { serviceName: testName }],
       },
-      include: {
-        result: true,
-        assignedTechnician: { select: { fullName: true } },
-      },
-      orderBy: { updatedAt: 'desc' },
+      include: { performer: { select: { fullName: true } } },
+      orderBy: { completedAt: 'desc' },
       take: 3,
-    });
+    }) as unknown as Found<'findRecentCompletedLabOrders'>;
   }
 
-  async findReadyToPerformLabOrders(
+  findReadyToPerformLabOrders(
     technicianId?: string,
     technicianCategoryIds?: string[],
     hasSpecializations?: boolean,
     isAdminOrReceptionist?: boolean,
-  ): Promise<
-    Prisma.LabOrderGetPayload<{
-      include: {
-        service: {
-          select: {
-            id: true;
-            name: true;
-            labFormType: true;
-            categoryId: true;
-          };
-        };
-        booking: {
-          select: {
-            bookingCode: true;
-            doctor: { select: { fullName: true } };
-            patientProfile: {
-              select: {
-                fullName: true;
-                patientCode: true;
-                gender: true;
-                dateOfBirth: true;
-              };
-            };
-          };
-        };
-        assignedTechnician: {
-          select: { id: true; fullName: true; avatar: true };
-        };
-      };
-    }>[]
-  > {
-    let whereClause: Prisma.LabOrderWhereInput;
-
-    if (isAdminOrReceptionist || !technicianId) {
-      whereClause = {
-        status: { in: [LabOrderStatus.PAID, LabOrderStatus.IN_PROGRESS] },
-      };
-    } else if (!hasSpecializations) {
-      whereClause = {
-        status: { in: [LabOrderStatus.PAID, LabOrderStatus.IN_PROGRESS] },
-        OR: [
-          { assignedTechnicianId: null },
-          { assignedTechnicianId: technicianId },
-        ],
-      };
-    } else {
-      whereClause = {
-        status: { in: [LabOrderStatus.PAID, LabOrderStatus.IN_PROGRESS] },
-        OR: [
-          { assignedTechnicianId: technicianId },
-          {
-            assignedTechnicianId: null,
-            service: { categoryId: { in: technicianCategoryIds } },
-          },
-          {
-            assignedTechnicianId: null,
-            serviceId: null,
-          },
-        ],
-      };
-    }
-
-    return this.prisma.labOrder.findMany({
-      where: whereClause,
-      include: {
-        service: {
-          select: {
-            id: true,
-            name: true,
-            labFormType: true,
-            categoryId: true,
-          },
-        },
-        booking: {
-          select: {
-            bookingCode: true,
-            doctor: { select: { fullName: true } },
-            patientProfile: {
-              select: {
-                fullName: true,
-                patientCode: true,
-                gender: true,
-                dateOfBirth: true,
-              },
+  ): Found<'findReadyToPerformLabOrders'> {
+    const mine: Prisma.VisitServiceOrderWhereInput = hasSpecializations
+      ? {
+          OR: [
+            { performedBy: technicianId },
+            {
+              performedBy: null,
+              service: { categoryId: { in: technicianCategoryIds } },
             },
-          },
+            { performedBy: null, serviceId: null },
+          ],
+        }
+      : { OR: [{ performedBy: null }, { performedBy: technicianId }] };
+
+    return this.find({
+      where: {
+        status: {
+          in: [ServiceOrderStatus.PAID, ServiceOrderStatus.IN_PROGRESS],
         },
-        assignedTechnician: {
-          select: { id: true, fullName: true, avatar: true },
-        },
+        ...(!isAdminOrReceptionist && technicianId && mine),
       },
-      orderBy: { createdAt: 'desc' },
-    });
+      include: {
+        service,
+        performer: { select: { id: true, fullName: true, avatar: true } },
+      },
+    }) as unknown as Found<'findReadyToPerformLabOrders'>;
   }
 
   async getTechnicianStats(
     startOfDay: Date,
     endOfDay: Date,
   ): Promise<{ pending: number; inProgress: number; completedToday: number }> {
+    const count = (where: Prisma.VisitServiceOrderWhereInput) =>
+      this.prisma.visitServiceOrder.count({
+        where: { ...TECHNICIAN_ORDERS, ...where },
+      });
     const [pending, inProgress, completedToday] = await Promise.all([
-      this.prisma.labOrder.count({
-        where: { status: LabOrderStatus.PAID },
-      }),
-      this.prisma.labOrder.count({
-        where: { status: LabOrderStatus.IN_PROGRESS },
-      }),
-      this.prisma.labOrder.count({
-        where: {
-          status: LabOrderStatus.COMPLETED,
-          updatedAt: {
-            gte: startOfDay,
-            lte: endOfDay,
-          },
-        },
+      count({ status: ServiceOrderStatus.PAID }),
+      count({ status: ServiceOrderStatus.IN_PROGRESS }),
+      count({
+        status: ServiceOrderStatus.COMPLETED,
+        completedAt: { gte: startOfDay, lte: endOfDay },
       }),
     ]);
-
     return { pending, inProgress, completedToday };
   }
 
@@ -437,124 +280,54 @@ export class PrismaLabOrderRepository implements ILabOrderRepository {
     search?: string;
     skip: number;
     take: number;
-  }): Promise<
-    [
-      Prisma.LabOrderGetPayload<{
-        include: {
-          result: true;
-          service: {
-            select: {
-              id: true;
-              name: true;
-              labFormType: true;
-              categoryId: true;
-            };
-          };
-          booking: {
-            select: {
-              bookingCode: true;
-              doctor: {
-                select: {
-                  fullName: true;
-                  doctorProfile: { select: { specialties: true } };
-                };
-              };
-              patientProfile: {
-                select: {
-                  fullName: true;
-                  patientCode: true;
-                  gender: true;
-                  dateOfBirth: true;
-                };
-              };
-            };
-          };
-        };
-      }>[],
-      number,
-    ]
-  > {
-    const where: Prisma.LabOrderWhereInput = {
-      status: LabOrderStatus.COMPLETED,
-    };
-
-    if (params.isTechnician && params.userId) {
-      where.OR = [
-        { assignedTechnicianId: params.userId },
-        { result: { recordedBy: params.userId } },
-      ];
+  }): Promise<Awaited<Found<'findTechnicianHistoryPaginated'>>> {
+    const { userId, isTechnician, startDate, endDate, search } = params;
+    const conditions: Prisma.VisitServiceOrderWhereInput[] = [
+      { status: ServiceOrderStatus.COMPLETED },
+    ];
+    if (isTechnician && userId) {
+      conditions.push({
+        OR: [{ performedBy: userId }, { resultById: userId }],
+      });
     }
-
-    if (params.startDate || params.endDate) {
-      where.updatedAt = {};
-      if (params.startDate) {
-        where.updatedAt.gte = params.startDate;
-      }
-      if (params.endDate) {
-        where.updatedAt.lte = params.endDate;
-      }
+    if (startDate || endDate) {
+      conditions.push({ completedAt: { gte: startDate, lte: endDate } });
     }
-
     if (params.categoryId || params.labFormType) {
-      where.service = {};
-      if (params.categoryId) {
-        where.service.categoryId = params.categoryId;
-      }
-      if (params.labFormType) {
-        where.service.labFormType = params.labFormType as LabFormType;
-      }
+      conditions.push({
+        service: {
+          categoryId: params.categoryId,
+          labFormType: params.labFormType as LabFormType | undefined,
+        },
+      });
     }
-
-    if (params.search) {
-      where.booking = {
-        OR: [
-          { bookingCode: containsText(params.search) },
-          { patientProfile: matchesSearch(params.search) },
-        ],
-      };
+    if (search) {
+      conditions.push({
+        visit: {
+          OR: [
+            { code: containsText(search) },
+            { booking: { bookingCode: containsText(search) } },
+            { patientProfile: matchesSearch(search) },
+          ],
+        },
+      });
     }
 
     const [total, items] = await Promise.all([
-      this.prisma.labOrder.count({ where }),
-      this.prisma.labOrder.findMany({
-        where,
-        include: {
-          result: true,
-          service: {
-            select: {
-              id: true,
-              name: true,
-              labFormType: true,
-              categoryId: true,
-            },
-          },
-          booking: {
-            select: {
-              bookingCode: true,
-              doctor: {
-                select: {
-                  fullName: true,
-                  doctorProfile: { select: { specialties: true } },
-                },
-              },
-              patientProfile: {
-                select: {
-                  fullName: true,
-                  patientCode: true,
-                  gender: true,
-                  dateOfBirth: true,
-                },
-              },
-            },
-          },
-        },
-        orderBy: { updatedAt: 'desc' },
+      this.prisma.visitServiceOrder.count({
+        where: { AND: [TECHNICIAN_ORDERS, ...conditions] },
+      }),
+      this.find({
+        where: { AND: conditions },
+        include: { service },
+        orderBy: { completedAt: 'desc' },
         skip: params.skip,
         take: params.take,
       }),
     ]);
-
-    return [items, total];
+    return [items, total] as unknown as Awaited<
+      Found<'findTechnicianHistoryPaginated'>
+    >;
   }
 
   async uploadLabResultTransaction(
@@ -567,47 +340,19 @@ export class PrismaLabOrderRepository implements ILabOrderRepository {
       abnormalNote?: string;
     },
   ): Promise<LabOrder> {
-    return this.prisma.$transaction(async (tx) => {
-      await tx.labResult.upsert({
-        where: { labOrderId },
-        create: {
-          labOrderId,
-          resultText: dto.resultText,
-          resultFileUrl: dto.resultFileUrl,
-          isAbnormal: dto.isAbnormal,
-          abnormalNote: dto.abnormalNote,
-          recordedBy: resultAuthorId,
-          resultDate: new Date(),
-        },
-        update: {
-          resultText: dto.resultText,
-          resultFileUrl: dto.resultFileUrl,
-          isAbnormal: dto.isAbnormal,
-          abnormalNote: dto.abnormalNote,
-          recordedBy: resultAuthorId,
-          resultDate: new Date(),
-        },
-      });
-
-      return tx.labOrder.update({
-        where: { id: labOrderId },
-        data: { status: LabOrderStatus.COMPLETED },
-        include: { result: true },
-      });
+    const { resultText, resultFileUrl, isAbnormal, abnormalNote } = dto;
+    await this.visitOrders.saveResult(labOrderId, resultAuthorId, {
+      resultText,
+      resultFileUrl,
+      isAbnormal,
+      abnormalNote,
     });
+    return this.labOrder(labOrderId);
   }
 
   async findLabFileOwner(
     fileName: string,
   ): Promise<{ patientProfileId: string; doctorId: string } | null> {
-    const result = await this.prisma.labResult.findFirst({
-      where: { resultFileUrl: { contains: fileName } },
-      select: {
-        labOrder: { select: { patientProfileId: true, doctorId: true } },
-      },
-    });
-    if (result) return result.labOrder;
-
     const order = await this.prisma.visitServiceOrder.findFirst({
       where: { resultFileUrl: { contains: fileName } },
       select: {
@@ -615,52 +360,53 @@ export class PrismaLabOrderRepository implements ILabOrderRepository {
         medicalRecord: { select: { doctorId: true } },
       },
     });
-    return order
-      ? {
-          patientProfileId: order.patientProfileId,
-          doctorId: order.medicalRecord.doctorId,
-        }
-      : null;
+    return (
+      order && {
+        patientProfileId: order.patientProfileId,
+        doctorId: order.medicalRecord.doctorId,
+      }
+    );
   }
 
+  /** The three things the old screen can choose. A result comes with uploadLabResult. */
   async updateLabOrderStatus(
     labOrderId: string,
     status: string,
+    actorId: string,
   ): Promise<LabOrder> {
-    return this.prisma.labOrder.update({
-      where: { id: labOrderId },
-      data: { status: status as LabOrderStatus },
-    });
+    if (status === 'IN_PROGRESS') {
+      await this.visitOrders.start(labOrderId, actorId);
+    } else if (status === 'COMPLETED') {
+      await this.visitOrders.saveResult(labOrderId, actorId, {});
+    } else if (status === 'CANCELLED') {
+      await this.visitOrders.decline(labOrderId, 'CANCELLED', actorId);
+    } else {
+      throw new ApiException(
+        'LAB.STATUS_NOT_SET_BY_HAND',
+        'Only a payment changes this status',
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+    return this.labOrder(labOrderId);
   }
 
-  async findLabOrderForDeletion(id: string): Promise<Prisma.LabOrderGetPayload<{
-    include: {
-      invoiceItem: {
-        include: {
-          invoice: {
-            select: { id: true; status: true };
-          };
-        };
-      };
-    };
-  }> | null> {
-    return this.prisma.labOrder.findUnique({
+  async findLabOrderForDeletion(
+    id: string,
+  ): Promise<Awaited<Found<'findLabOrderForDeletion'>>> {
+    const [order] = await this.find({
       where: { id },
       include: {
         invoiceItem: {
-          include: {
-            invoice: {
-              select: { id: true, status: true },
-            },
-          },
+          include: { invoice: { select: { id: true, status: true } } },
         },
       },
     });
+    return (order ?? null) as unknown as Awaited<
+      Found<'findLabOrderForDeletion'>
+    >;
   }
 
-  async deleteLabOrderById(id: string): Promise<LabOrder> {
-    return this.prisma.labOrder.delete({
-      where: { id },
-    });
+  async withdrawLabOrder(id: string, actorId: string): Promise<void> {
+    await this.visitOrders.withdraw(id, actorId);
   }
 }

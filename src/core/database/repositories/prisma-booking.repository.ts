@@ -1,13 +1,19 @@
 import { Injectable } from '@nestjs/common';
 import {
   Booking,
+  BookingPriority,
   BookingSource,
   BookingStatus,
   InvoiceStatus,
+  PerformerType,
   Prisma,
   StaffRole,
-  VisitStep,
 } from '@prisma/client';
+import { NOT_PRESENT } from 'src/core/visits/visit-legacy';
+import { toOrderInput } from 'src/core/visits/visit-orders';
+import { VisitRecords } from 'src/core/visits/visit-records';
+import { VisitStore } from 'src/core/visits/visit-store';
+import { withLabOrders } from '../old-orders';
 
 import { MessageCodes } from 'src/common/constants/message-codes.const';
 import { ApiException } from 'src/common/exceptions/api.exception';
@@ -22,27 +28,33 @@ import {
   ConfirmedBookingReminder,
 } from '../types/prisma-payload.types';
 import {
-  AssignServiceAndMoveToConfirmedInput,
   CreateDirectServiceBookingInput,
   CreateOnlinePreBookingInput,
   CreateReceptionistBookingInput,
 } from '../types/repository-input.types';
 import { getSkip } from 'src/common/utils/pagination.util';
-import { formatSequenceCode } from 'src/common/utils/code.util';
 import { containsText, matchesSearch } from 'src/common/utils/search-text.util';
 import { lockDoctor } from '../row-lock';
-import {
-  getClinicCompactDateString,
-  getClinicTodayUtc,
-  toDateColumn,
-} from 'src/common/utils/date.util';
+import { getClinicTodayUtc, toDateColumn } from 'src/common/utils/date.util';
 import { UnbilledOrdersInclude } from 'src/core/database/types/prisma-payload.types';
 
 const bookingInclude = BookingInclude;
 
+/** What can happen to an appointment while the patient is not here yet. */
+const APPOINTMENT_STATUSES: BookingStatus[] = [
+  BookingStatus.PENDING,
+  BookingStatus.CONFIRMED,
+  BookingStatus.CANCELLED,
+  BookingStatus.NO_SHOW,
+];
+
 @Injectable()
 export class PrismaBookingRepository implements IBookingRepository {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly store: VisitStore,
+    private readonly records: VisitRecords,
+  ) {}
 
   countBooking(args: Prisma.BookingCountArgs): Promise<number> {
     return this.prisma.booking.count(args);
@@ -348,226 +360,90 @@ export class PrismaBookingRepository implements IBookingRepository {
         },
       });
 
-      const medicalRecord = await tx.medicalRecord.create({
-        data: {
+      const services = input.services.map((service) =>
+        toOrderInput(
+          service,
+          service.performerType === PerformerType.TECHNICIAN
+            ? null
+            : input.serviceAssignments?.find((a) => a.serviceId === service.id)
+                ?.performingDoctorId,
+        ),
+      );
+      const isHere =
+        !input.isPreBooked && input.bookingDate <= getClinicTodayUtc();
+      if (!isHere) {
+        await this.store.planServices(tx, newBooking, services);
+        return newBooking as unknown as BookingWithRelations;
+      }
+      await this.store.arrive(
+        tx,
+        {
           bookingId: newBooking.id,
           patientProfileId: input.patientProfileId,
           doctorId: input.doctorId,
-          visitStep: VisitStep.SERVICES_ORDERED,
-          orderedAt: new Date(),
-          version: 1,
+          visitDate: input.bookingDate,
+          urgent: input.priority === BookingPriority.EMERGENCY,
+          directServices: services,
         },
-      });
-
-      const labOrdersToInvoice: Array<{
-        service: (typeof input.services)[0];
-        orderId: string;
-      }> = [];
-      const visitOrdersToInvoice: Array<{
-        service: (typeof input.services)[0];
-        orderId: string;
-      }> = [];
-
-      for (const svc of input.services) {
-        if (svc.performerType === 'TECHNICIAN') {
-          const labOrder = await tx.labOrder.create({
-            data: {
-              medicalRecordId: medicalRecord.id,
-              serviceId: svc.id,
-              patientProfileId: input.patientProfileId,
-              bookingId: newBooking.id,
-              doctorId: input.doctorId,
-              testName: svc.name,
-              status: 'PENDING',
-            },
-          });
-          labOrdersToInvoice.push({ service: svc, orderId: labOrder.id });
-        } else {
-          const explicitAssignment = input.serviceAssignments?.find(
-            (a) => a.serviceId === svc.id,
-          );
-          const performingUserId =
-            explicitAssignment?.performingDoctorId ?? null;
-
-          const visitOrder = await tx.visitServiceOrder.create({
-            data: {
-              medicalRecordId: medicalRecord.id,
-              serviceId: svc.id,
-              patientProfileId: input.patientProfileId,
-              bookingId: newBooking.id,
-              orderedBy: input.doctorId,
-              performedBy: performingUserId,
-              status: 'PENDING',
-            },
-          });
-          visitOrdersToInvoice.push({ service: svc, orderId: visitOrder.id });
-        }
-      }
-
-      const dateStr = getClinicCompactDateString();
-      const prefix = `INV-${dateStr}-`;
-
-      const generateSequence = async (key: string): Promise<number> => {
-        const result = await tx.sequenceCounter.upsert({
-          where: { key },
-          create: { key, value: 1 },
-          update: { value: { increment: 1 } },
-        });
-        return result.value;
-      };
-
-      if (labOrdersToInvoice.length > 0) {
-        const count = await generateSequence(prefix);
-        const invoiceNumber = formatSequenceCode(prefix, count);
-        const totalAmount = labOrdersToInvoice.reduce(
-          (sum, item) => sum + Number(item.service.price),
-          0,
-        );
-
-        await tx.invoice.create({
-          data: {
-            bookingId: newBooking.id,
-            patientProfileId: input.patientProfileId,
-            invoiceType: 'SERVICE',
-            invoiceNumber,
-            subtotal: totalAmount,
-            discountAmount: 0,
-            vatRate: 0,
-            vatAmount: 0,
-            taxAmount: 0,
-            totalAmount,
-            status: 'DRAFT',
-            notes: 'Mode B — Thu tiền tại quầy lễ tân (Dịch vụ CLS).',
-            items: {
-              create: labOrdersToInvoice.map((item, idx) => ({
-                itemName: item.service.name,
-                unitPrice: Number(item.service.price),
-                quantity: 1,
-                totalPrice: Number(item.service.price),
-                sortOrder: idx,
-                labOrderId: item.orderId,
-                serviceId: item.service.id,
-              })),
-            },
-          },
-        });
-      }
-
-      if (visitOrdersToInvoice.length > 0) {
-        const count = await generateSequence(prefix);
-        const invoiceNumber = formatSequenceCode(prefix, count);
-        const totalAmount = visitOrdersToInvoice.reduce(
-          (sum, item) => sum + Number(item.service.price),
-          0,
-        );
-
-        await tx.invoice.create({
-          data: {
-            bookingId: newBooking.id,
-            patientProfileId: input.patientProfileId,
-            invoiceType: 'SERVICE',
-            invoiceNumber,
-            subtotal: totalAmount,
-            discountAmount: 0,
-            vatRate: 0,
-            vatAmount: 0,
-            taxAmount: 0,
-            totalAmount,
-            status: 'DRAFT',
-            notes: 'Mode B — Thu tiền tại quầy lễ tân (Khám chuyên khoa).',
-            items: {
-              create: visitOrdersToInvoice.map((item, idx) => ({
-                itemName: item.service.name,
-                unitPrice: Number(item.service.price),
-                quantity: 1,
-                totalPrice: Number(item.service.price),
-                sortOrder: idx,
-                visitServiceOrderId: item.orderId,
-                serviceId: item.service.id,
-              })),
-            },
-          },
-        });
-      }
-
-      return newBooking as unknown as BookingWithRelations;
+        input.createdById,
+      );
+      return this.findWithRelations(newBooking.id, tx);
     });
   }
 
-  async assignServiceAndMoveToConfirmedTransaction(
-    input: AssignServiceAndMoveToConfirmedInput,
-  ): Promise<Booking> {
-    return this.prisma.$transaction(async (tx) => {
-      const updated = await tx.booking.update({
-        where: { id: input.bookingId },
-        data: {
-          serviceId: input.serviceId,
-          doctorId: input.doctorId,
-          status: BookingStatus.CONFIRMED,
-          checkedInAt: null,
-        },
-      });
-
-      await tx.bookingStatusHistory.create({
-        data: {
-          bookingId: input.bookingId,
-          oldStatus: input.oldStatus,
-          newStatus: BookingStatus.CONFIRMED,
-          changedById: input.changedById,
-          reason:
-            'Service assigned by consultation doctor. Moved to payment stage.',
-        },
-      });
-
-      return updated;
-    });
-  }
-
-  async updateBookingStatusTransaction(
+  /**
+   * Before the patient arrives this changes the appointment. Afterwards the old
+   * statuses are only names for what happens in the visit.
+   */
+  async updateBookingStatus(
     bookingId: string,
     status: BookingStatus,
-    changedById: string,
+    changedById: string | null,
     reason: string,
     doctorNotes?: string,
-    extraData?: Prisma.BookingUpdateInput,
   ): Promise<BookingWithRelations> {
-    return this.prisma.$transaction(async (tx) => {
-      const booking = await tx.booking.findUnique({
+    const visitId = await this.store.visitIdOfBooking(bookingId);
+    const isAppointment = APPOINTMENT_STATUSES.includes(status);
+    if (!visitId && isAppointment) {
+      await this.changeAppointment(bookingId, status, changedById, reason);
+    } else {
+      await this.moveVisit(bookingId, status, changedById, reason);
+    }
+    if (doctorNotes) {
+      await this.prisma.booking.update({
         where: { id: bookingId },
-        include: bookingInclude,
+        data: { doctorNotes },
       });
+    }
+    return this.findWithRelations(bookingId);
+  }
 
-      if (!booking) {
+  private async changeAppointment(
+    bookingId: string,
+    status: BookingStatus,
+    changedById: string | null,
+    reason: string,
+  ): Promise<void> {
+    await this.store.transaction(async (tx) => {
+      const booking = await this.findWithRelations(bookingId, tx);
+      // The status the caller saw: a check-in at the same moment wins
+      const { count } = await tx.booking.updateMany({
+        where: { id: bookingId, status: booking.status, visit: null },
+        data: {
+          status,
+          ...(status === BookingStatus.CONFIRMED && {
+            confirmedAt: new Date(),
+          }),
+        },
+      });
+      if (count === 0) {
         throw new ApiException(
-          MessageCodes.BOOKING_NOT_FOUND,
-          'Booking not found',
-          404,
+          MessageCodes.BOOKING_INVALID_STATUS,
+          'The booking was changed by somebody else',
+          409,
           'Status update failed',
         );
       }
-
-      const updateData: Prisma.BookingUpdateInput = {
-        status,
-        doctorNotes: doctorNotes || booking.doctorNotes,
-      };
-
-      if (status === BookingStatus.CONFIRMED) {
-        updateData.confirmedAt = new Date();
-      }
-      if (status === BookingStatus.CHECKED_IN) {
-        updateData.checkedInAt = new Date();
-      }
-
-      if (extraData) {
-        Object.assign(updateData, extraData);
-      }
-
-      const updated = await tx.booking.update({
-        where: { id: bookingId },
-        data: updateData,
-        include: bookingInclude,
-      });
-
       await tx.bookingStatusHistory.create({
         data: {
           bookingId,
@@ -577,80 +453,82 @@ export class PrismaBookingRepository implements IBookingRepository {
           reason,
         },
       });
-
-      if (
-        status === BookingStatus.CANCELLED ||
-        status === BookingStatus.COMPLETED ||
-        status === BookingStatus.NO_SHOW
-      ) {
-        if (status === BookingStatus.COMPLETED) {
-          await tx.invoice.updateMany({
-            where: {
-              bookingId,
-              status: { in: [InvoiceStatus.DRAFT, InvoiceStatus.OPEN] },
-            },
-            data: { status: InvoiceStatus.ISSUED },
-          });
-        } else {
-          await tx.invoice.updateMany({
-            where: {
-              bookingId,
-              status: { in: [InvoiceStatus.DRAFT, InvoiceStatus.OPEN] },
-            },
-            data: { status: InvoiceStatus.CANCELLED },
-          });
-        }
-      }
-
-      if (status === BookingStatus.IN_PROGRESS) {
-        const doctorUser = await tx.user.findUnique({
-          where: { id: updated.doctorId },
-          include: { doctorProfile: { select: { consultationFee: true } } },
+      if (status !== BookingStatus.CONFIRMED) {
+        await tx.invoice.updateMany({
+          where: {
+            bookingId,
+            status: { in: [InvoiceStatus.DRAFT, InvoiceStatus.OPEN] },
+          },
+          data: { status: InvoiceStatus.CANCELLED },
         });
-        const fee = Number(doctorUser?.doctorProfile?.consultationFee ?? 0);
-
-        if (fee > 0) {
-          const existingConsultation = await tx.invoice.findFirst({
-            where: {
-              bookingId,
-              invoiceType: 'CONSULTATION',
-              status: { notIn: ['CANCELLED'] },
-            },
-          });
-          if (!existingConsultation) {
-            const count = await tx.invoice.count();
-            const invoiceNumber = `INV-${getClinicCompactDateString()}-${String(count + 1).padStart(4, '0')}`;
-            await tx.invoice.create({
-              data: {
-                bookingId,
-                patientProfileId: updated.patientProfileId,
-                invoiceType: 'CONSULTATION',
-                invoiceNumber,
-                subtotal: fee,
-                discountAmount: 0,
-                vatRate: 0,
-                vatAmount: 0,
-                taxAmount: 0,
-                totalAmount: fee,
-                status: 'DRAFT',
-                notes: 'Phí tư vấn — thu tại bước B3 khi BN ra quầy lễ tân',
-                items: {
-                  create: {
-                    itemName: 'Phí khám tư vấn',
-                    unitPrice: fee,
-                    quantity: 1,
-                    totalPrice: fee,
-                    sortOrder: 0,
-                  },
-                },
-              },
-            });
-          }
-        }
       }
-
-      return updated as unknown as BookingWithRelations;
     });
+  }
+
+  private async moveVisit(
+    bookingId: string,
+    status: BookingStatus,
+    actorId: string | null,
+    reason: string,
+  ): Promise<void> {
+    const signer = await this.store.transaction(async (tx) => {
+      const visitId = await this.store.visitOfBooking(tx, bookingId, actorId);
+      switch (status) {
+        case BookingStatus.CHECKED_IN:
+          return null;
+        case BookingStatus.IN_PROGRESS:
+          await this.store.withDoctor(tx, visitId, actorId ?? '');
+          return null;
+        case BookingStatus.AWAITING_RESULTS: {
+          const { state } = await this.store.read(tx, visitId);
+          if (state.station === 'WITH_DOCTOR') {
+            const doctorId = actorId ?? '';
+            await this.store.move(
+              tx,
+              visitId,
+              { type: 'PAUSE', doctorId },
+              actorId,
+            );
+          }
+          return null;
+        }
+        case BookingStatus.COMPLETED:
+          return { visitId, doctorId: actorId ?? '' };
+        case BookingStatus.CANCELLED:
+        case BookingStatus.NO_SHOW:
+          await this.store.move(tx, visitId, { type: 'LEAVE' }, actorId, {
+            endReason: status === BookingStatus.NO_SHOW ? NOT_PRESENT : reason,
+          });
+          return null;
+        default:
+          throw new ApiException(
+            MessageCodes.BOOKING_INVALID_STATUS_TRANSITION,
+            'The patient has already arrived',
+            409,
+            'Status update failed',
+          );
+      }
+    });
+    if (signer) await this.records.sign(signer.visitId, signer.doctorId);
+  }
+
+  private async findWithRelations(
+    id: string,
+    client: Prisma.TransactionClient = this.prisma,
+  ): Promise<BookingWithRelations> {
+    const booking = await client.booking.findUnique({
+      where: { id },
+      include: bookingInclude,
+    });
+    if (!booking) {
+      throw new ApiException(
+        MessageCodes.BOOKING_NOT_FOUND,
+        'Booking not found',
+        404,
+        'Status update failed',
+      );
+    }
+    return booking as unknown as BookingWithRelations;
   }
 
   async countConfirmedBookingsForSlot(
@@ -887,7 +765,7 @@ export class PrismaBookingRepository implements IBookingRepository {
   }
 
   async findBookingById(id: string): Promise<BookingDetail | null> {
-    return this.prisma.booking.findUnique({
+    const booking = await this.prisma.booking.findUnique({
       where: { id },
       include: {
         ...BookingInclude,
@@ -901,11 +779,15 @@ export class PrismaBookingRepository implements IBookingRepository {
         medicalRecord: {
           include: {
             prescription: { include: { items: true } },
-            labOrders: true,
+            visitServiceOrders: { include: { service: true } },
           },
         },
       },
     });
+    return (booking && {
+      ...booking,
+      medicalRecord: withLabOrders(booking.medicalRecord),
+    }) as unknown as BookingDetail | null;
   }
 
   async findBookingWithRelations(
@@ -915,16 +797,6 @@ export class PrismaBookingRepository implements IBookingRepository {
       where: { id },
       include: bookingInclude,
     }) as unknown as Promise<BookingWithRelations | null>;
-  }
-
-  async findActiveExamination(doctorId: string): Promise<Booking | null> {
-    return this.prisma.booking.findFirst({
-      where: {
-        doctorId,
-        status: BookingStatus.IN_PROGRESS,
-        medicalRecord: null,
-      },
-    });
   }
 
   async findBookingsByDoctorAndDate(
@@ -963,12 +835,10 @@ export class PrismaBookingRepository implements IBookingRepository {
           lte: toDateColumn(endDate),
         },
         status: {
-          in: [
-            BookingStatus.PENDING,
-            BookingStatus.CONFIRMED,
-            BookingStatus.CHECKED_IN,
-          ],
+          in: [BookingStatus.PENDING, BookingStatus.CONFIRMED],
         },
+        // Whoever is here already gets another doctor instead
+        visit: null,
       },
       include: BookingInclude,
       orderBy: { startTime: { sort: 'asc', nulls: 'first' } },
@@ -1129,8 +999,14 @@ export class PrismaBookingRepository implements IBookingRepository {
   /** The service checks this too, but only the lock stops two desks at once. */
   private async requireWalkInPlace(
     tx: Prisma.TransactionClient,
-    input: { doctorId: string; bookingDate: Date; maxWalkIns: number },
+    input: {
+      doctorId: string;
+      bookingDate: Date;
+      maxWalkIns: number;
+      priority: BookingPriority;
+    },
   ): Promise<void> {
+    if (input.priority === BookingPriority.EMERGENCY) return;
     await lockDoctor(tx, input.doctorId);
     const count = await this.countActiveWalkInBookings(
       input.doctorId,

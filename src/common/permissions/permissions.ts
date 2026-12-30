@@ -29,6 +29,7 @@ export const PERMISSIONS = [
   'emr.write',
   'emr.sign',
   'vitals.read',
+  'vitals.write', // and the question about allergies
   'allergy.read',
   'order.read',
   'order.create',
@@ -44,6 +45,7 @@ export const PERMISSIONS = [
   'invoice.read',
   'invoice.edit',
   'payment.collect',
+  'discount.approve', // more than the cashier may give, see FlowConfig
   // Running the clinic
   'catalog.edit', // services, medicines, rooms and what they cost
   'staff.manage',
@@ -97,6 +99,7 @@ export const ROLE_PERMISSIONS: Record<StaffRole, readonly Permission[]> = {
     'appointment.read',
     'queue.read',
     'vitals.read',
+    'vitals.write',
     'allergy.read',
     'order.read',
     'schedule.read',
@@ -111,6 +114,7 @@ export const ROLE_PERMISSIONS: Record<StaffRole, readonly Permission[]> = {
     'emr.write',
     'emr.sign',
     'vitals.read',
+    'vitals.write',
     'allergy.read',
     'order.read',
     'order.create',
@@ -156,6 +160,7 @@ export const ROLE_PERMISSIONS: Record<StaffRole, readonly Permission[]> = {
     'schedule.read',
     'schedule.manage',
     'timeoff.approve',
+    'discount.approve',
     'report.revenue',
   ],
 };

@@ -12,7 +12,6 @@ import { CancelBookingDto } from './dto/cancel-booking.dto';
 import { CreateBookingDto } from './dto/create-booking.dto';
 import { CreateDirectServiceBookingDto } from './dto/create-direct-service-booking.dto';
 import { FilterBookingDto } from './dto/filter-booking.dto';
-import { UpdateBookingServiceDto } from './dto/update-booking-service.dto';
 import { UpdateBookingStatusDto } from './dto/update-booking-status.dto';
 
 describe('BookingsController', () => {
@@ -26,7 +25,6 @@ describe('BookingsController', () => {
       create: jest.fn(),
       createByReceptionist: jest.fn(),
       createDirectServiceBooking: jest.fn(),
-      assignSpecialistService: jest.fn(),
       findMyPatients: jest.fn(),
       findAll: jest.fn(),
       findMyBookings: jest.fn(),
@@ -100,22 +98,6 @@ describe('BookingsController', () => {
     expect(serviceMock.createDirectServiceBooking).toHaveBeenCalledWith(
       dto,
       'u-2',
-    );
-  });
-
-  it('updateService should delegate to bookingsService.assignSpecialistService', async () => {
-    const dto: UpdateBookingServiceDto = {
-      serviceId: 's-2',
-      newDoctorId: 'd-2',
-    };
-    serviceMock.assignSpecialistService.mockResolvedValue({ success: true });
-    const result = await controller.updateService('b-1', dto, mockUser);
-    expect(result).toEqual({ success: true });
-    expect(serviceMock.assignSpecialistService).toHaveBeenCalledWith(
-      'b-1',
-      's-2',
-      'u-1',
-      'd-2',
     );
   });
 

@@ -1,17 +1,17 @@
-<p>{{t "postVisit.intro"}}</p>
+<p>{{t 'postVisit.intro'}}</p>
 
-<div class="section-card">
-    <div class="section-title">{{t "postVisit.details"}}</div>
-    {{field "bookingDate"}}
-    {{field "serviceName"}}
-    {{field "diagnosisName"}}
+<div class='section-card'>
+  <div class='section-title'>{{t 'postVisit.details'}}</div>
+  {{field 'bookingDate'}}
+  {{field 'serviceName'}}
+  {{field 'diagnosisName'}}
 </div>
 
 {{#if hasPrescription}}
-<div class="status-alert pending">
-    <div class="status-alert-title">{{t "postVisit.prescriptionTitle"}}</div>
-    <div class="status-alert-body">{{t "postVisit.prescription"}}</div>
-</div>
+  <div class='status-alert pending'>
+    <div class='status-alert-title'>{{t 'postVisit.prescriptionTitle'}}</div>
+    <div class='status-alert-body'>{{t 'postVisit.prescription'}}</div>
+  </div>
 {{/if}}
 
-<p>{{t "postVisit.records"}}</p>
+<p>{{t 'postVisit.records'}}</p>

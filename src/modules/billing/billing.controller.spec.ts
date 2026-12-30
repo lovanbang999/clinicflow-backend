@@ -83,9 +83,9 @@ describe('BillingController', () => {
       invoiceType: InvoiceType.CONSULTATION,
     };
     serviceMock.createInvoice.mockResolvedValue({ id: 'inv-1' });
-    const result = await controller.createInvoice(dto);
+    const result = await controller.createInvoice(dto, 'u-1');
     expect(result).toEqual({ id: 'inv-1' });
-    expect(serviceMock.createInvoice).toHaveBeenCalledWith(dto);
+    expect(serviceMock.createInvoice).toHaveBeenCalledWith(dto, 'u-1');
   });
 
   it('deleteInvoice should delegate to billingService.deleteInvoice', async () => {

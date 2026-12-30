@@ -62,7 +62,7 @@ describe('SchedulesService', () => {
       bulkUpdateDoctorWorkingHoursTransaction: jest.fn(),
       findPendingOffDaysWithDoctor: jest.fn(),
       findDoctorOffDayById: jest.fn(),
-      updateBookingStatusTransaction: jest.fn(),
+      updateBookingStatus: jest.fn(),
       updateDoctorOffDay: jest.fn(),
     };
 
@@ -977,9 +977,7 @@ describe('SchedulesService', () => {
 
       const result = await offDaysService.approveOffDay('od-1', 'admin-1');
 
-      expect(
-        bookingRepositoryMock.updateBookingStatusTransaction,
-      ).toHaveBeenCalledWith(
+      expect(bookingRepositoryMock.updateBookingStatus).toHaveBeenCalledWith(
         'bk-1',
         BookingStatus.CANCELLED,
         'admin-1',

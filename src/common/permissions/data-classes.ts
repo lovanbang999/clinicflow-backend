@@ -25,6 +25,19 @@ const DATA_CLASSES: { readers: Permission[]; fields: string[] }[] = [
       'followUpNote',
       'chronicConditions',
       'familyHistory',
+      'illnessHistory',
+      'organExam',
+      'preliminaryDiagnosis',
+      'secondaryDiagnoses',
+      'advice',
+      'outcome',
+      'transferTo',
+      'transferReason',
+      'addenda',
+      'snapshot',
+      // Between the doctors of one visit, see VisitReader
+      'referralQuestion',
+      'opinion',
     ],
   },
   {
@@ -32,6 +45,7 @@ const DATA_CLASSES: { readers: Permission[]; fields: string[] }[] = [
     fields: [
       'bloodPressure',
       'heartRate',
+      'respiratoryRate',
       'temperature',
       'spO2',
       'weightKg',
@@ -40,11 +54,24 @@ const DATA_CLASSES: { readers: Permission[]; fields: string[] }[] = [
       'bloodType',
     ],
   },
-  { readers: ['allergy.read', 'care.self'], fields: ['allergies'] },
+  {
+    readers: ['allergy.read', 'care.self'],
+    fields: ['allergies', 'allergyStatus', 'allergyList', 'allergyReason'],
+  },
+  {
+    // The desk asks, for the queue; doctors and nurses need it before an X-ray
+    readers: ['appointment.manage', 'emr.read', 'vitals.read', 'care.self'],
+    fields: ['pregnant'],
+  },
   {
     // Why somebody comes, in their own words
     readers: ['appointment.manage', 'emr.read', 'vitals.read', 'care.self'],
     fields: ['patientNotes'],
+  },
+  {
+    // What the doctor asks of whoever does the order, see VisitReader
+    readers: ['order.read', 'result.read', 'care.self'],
+    fields: ['orderNote'],
   },
   {
     readers: ['result.read', 'care.self'],
@@ -90,6 +117,11 @@ const DATA_CLASSES: { readers: Permission[]; fields: string[] }[] = [
       'insuranceCovered',
       'totalRevenue',
       'revenue',
+      'charges',
+      'receipts',
+      'listPrice',
+      'discount',
+      'discountReason',
     ],
   },
 ];

@@ -29,6 +29,7 @@ import { LabFilesModule } from './modules/lab-files/lab-files.module';
 import { LabOrdersModule } from './modules/lab-orders/lab-orders.module';
 import { BillingModule } from './modules/billing/billing.module';
 import { ReceptionistAnalyticsModule } from './modules/receptionist/analytics/receptionist-analytics.module';
+import { VisitsModule } from './modules/visits/visits.module';
 import { VisitServiceOrdersModule } from './modules/visit-service-orders/visit-service-orders.module';
 import { CategoriesModule } from './modules/categories/categories.module';
 import { AnalyticsModule } from './modules/analytics/analytics.module';
@@ -71,6 +72,7 @@ import { throttlerConfig } from './config/throttler.config';
     LabFilesModule,
     BillingModule,
     ReceptionistAnalyticsModule,
+    VisitsModule,
     VisitServiceOrdersModule,
     CategoriesModule,
     AnalyticsModule,

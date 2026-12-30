@@ -17,6 +17,12 @@ const SENSITIVE_MODELS = [
   'Invoice',
   'InvoiceItem',
   'Payment',
+  'Visit',
+  'VisitDoctor',
+  'ChargeItem',
+  'Receipt',
+  'ReceiptLine',
+  'PatientAllergy',
 ];
 
 /**
@@ -49,6 +55,7 @@ const OPEN_FIELDS: Record<string, string[]> = {
     'gender',
     'patientCode',
     'isGuest',
+    'allergiesAskedAt',
   ],
   Booking: [
     'bookingCode',
@@ -67,6 +74,7 @@ const OPEN_FIELDS: Record<string, string[]> = {
     'checkedInAt',
     'reminderSentAt',
     'bookingMode',
+    'appointment',
   ],
   BookingQueue: [
     'queueDate',
@@ -86,6 +94,9 @@ const OPEN_FIELDS: Record<string, string[]> = {
     'diagnosedAt',
     'prescribedAt',
     'isFinalized',
+    'signedAt',
+    'retention',
+    'retainUntil',
   ],
   VisitServiceOrder: [
     'serviceName',
@@ -99,6 +110,15 @@ const OPEN_FIELDS: Record<string, string[]> = {
     'groupKey',
     'suggestedOrder',
     'estimatedWaitAt',
+    'performerType',
+    'progress',
+    'approvedAt',
+    'seenAt',
+    'expectedAt',
+    'sentOutTo',
+    'notDoneReason',
+    'redoReason',
+    'note', // sent as orderNote, see VisitReader
   ],
   LabOrder: [
     'testName',
@@ -116,6 +136,12 @@ const OPEN_FIELDS: Record<string, string[]> = {
     'printedAt',
     'isFulfilledInternally',
     'fulfilledAt',
+    'code',
+    'signedAt',
+    'dispenseStatus',
+    'replaceReason',
+    'ageMonths',
+    'accompaniedBy',
   ],
   PrescriptionItem: [
     'medicineName',
@@ -155,6 +181,37 @@ const OPEN_FIELDS: Record<string, string[]> = {
     'confirmedBy',
     'notes',
     'paidAt',
+  ],
+  Visit: [
+    'code',
+    'visitDate',
+    'status',
+    'station',
+    'stationSince',
+    'urgent',
+    'priorityReason',
+    'pausedAt',
+    'missedCalls',
+    'directService',
+    'arrivedAt',
+    'seenAt',
+    'signedAt',
+    'endedAt',
+    'endReason',
+    'version',
+  ],
+  // `question` and `notes` are sent as referralQuestion and opinion
+  VisitDoctor: ['role', 'status', 'seen', 'question', 'notes', 'signedAt'],
+  // Only ever sent inside `charges`, `receipts` and `allergyList`
+  ChargeItem: ['kind', 'name', 'quantity', 'amount', 'status', 'refundDue'],
+  Receipt: ['number', 'kind', 'method', 'amount', 'transactionRef', 'note'],
+  ReceiptLine: ['name', 'quantity', 'amount'],
+  PatientAllergy: [
+    'substance',
+    'reaction',
+    'source',
+    'needsConfirming',
+    'confirmedAt',
   ],
 };
 

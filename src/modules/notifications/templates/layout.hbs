@@ -1,259 +1,268 @@
-<!DOCTYPE html>
-<html lang="{{locale}}">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<html lang='{{locale}}'>
+  <head>
+    <meta charset='UTF-8' />
+    <meta name='viewport' content='width=device-width, initial-scale=1.0' />
     <title>{{subject}}</title>
     <style>
-        /* Base Reset */
-        body {
-            margin: 0;
-            padding: 0;
-            font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif;
-            background-color: #f8fafc;
-            color: #334155;
-            line-height: 1.6;
-        }
+      /* Base Reset */
+      body {
+        margin: 0;
+        padding: 0;
+        font-family:
+          'Segoe UI',
+          -apple-system,
+          BlinkMacSystemFont,
+          Roboto,
+          Helvetica,
+          Arial,
+          sans-serif;
+        background-color: #f8fafc;
+        color: #334155;
+        line-height: 1.6;
+      }
 
-        /* Container */
+      /* Container */
+      .email-wrapper {
+        max-width: 600px;
+        margin: 30px auto;
+        background-color: #ffffff;
+        border-top: 4px solid #0b766c;
+        border-left: 1px solid #e2e8f0;
+        border-right: 1px solid #e2e8f0;
+        border-bottom: 1px solid #e2e8f0;
+        border-radius: 8px;
+        overflow: hidden;
+      }
+
+      /* Header */
+      .header {
+        padding: 32px 30px 24px 30px;
+        border-bottom: 1px solid #f1f5f9;
+        background-color: #ffffff;
+      }
+
+      .header-title {
+        margin: 0;
+        font-size: 24px;
+        font-weight: 700;
+        color: #0f172a;
+        letter-spacing: -0.02em;
+      }
+
+      .header-subtitle {
+        margin: 4px 0 0 0;
+        font-size: 14px;
+        color: #0b766c;
+        font-weight: 600;
+      }
+
+      /* Content Area */
+      .content {
+        padding: 32px 30px;
+      }
+
+      .content h2 {
+        margin-top: 0;
+        margin-bottom: 16px;
+        color: #0f172a;
+        font-size: 18px;
+        font-weight: 600;
+      }
+
+      /* Typography */
+      p {
+        margin-top: 0;
+        margin-bottom: 18px;
+        font-size: 15px;
+        color: #334155;
+        line-height: 1.6;
+      }
+
+      /* Call to Action */
+      .cta-container {
+        text-align: center;
+        margin: 30px 0;
+      }
+
+      .button {
+        display: inline-block;
+        background-color: #0b766c;
+        color: #ffffff !important;
+        padding: 12px 28px;
+        border-radius: 6px;
+        text-decoration: none;
+        font-weight: 600;
+        font-size: 15px;
+        text-align: center;
+      }
+
+      /* Card Section */
+      .section-card {
+        background-color: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-left: 4px solid #0b766c;
+        border-radius: 6px;
+        padding: 20px;
+        margin: 20px 0;
+      }
+
+      .section-title {
+        font-size: 13px;
+        font-weight: 700;
+        color: #0b766c;
+        margin-top: 0;
+        margin-bottom: 12px;
+      }
+
+      /* Status */
+      .status-alert {
+        border-radius: 6px;
+        padding: 16px 20px;
+        margin: 20px 0;
+        border-left: 4px solid transparent;
+        font-size: 14px;
+      }
+
+      .status-alert.pending {
+        background-color: #fffbeb;
+        border-left-color: #d97706;
+        color: #78350f;
+      }
+
+      .status-alert.confirmed {
+        background-color: #f0fdf4;
+        border-left-color: #059669;
+        color: #064e3b;
+      }
+
+      .status-alert.cancelled {
+        background-color: #fef2f2;
+        border-left-color: #dc2626;
+        color: #7f1d1d;
+      }
+
+      .status-alert-title {
+        font-weight: 700;
+        margin-bottom: 4px;
+        font-size: 13px;
+      }
+
+      .status-alert-body {
+        margin: 0;
+        line-height: 1.5;
+      }
+
+      /* Details */
+      .detail-row {
+        display: flex;
+        justify-content: space-between;
+        margin-bottom: 10px;
+        font-size: 14px;
+        line-height: 1.4;
+      }
+
+      .detail-row:last-child {
+        margin-bottom: 0;
+      }
+
+      .detail-label {
+        color: #64748b;
+        font-weight: 500;
+      }
+
+      .detail-value {
+        color: #0f172a;
+        font-weight: 600;
+        text-align: right;
+        max-width: 60%;
+        word-break: break-all;
+      }
+
+      .notes {
+        margin: 0;
+        padding-left: 20px;
+        font-size: 14px;
+        color: #475569;
+      }
+
+      .notes li {
+        margin-bottom: 6px;
+      }
+
+      /* OTP Code Style */
+      .otp-box {
+        background-color: #f0fdf4;
+        border: 1px solid #ccfbf1;
+        padding: 18px;
+        text-align: center;
+        font-size: 28px;
+        font-weight: 700;
+        letter-spacing: 0.2em;
+        color: #0b766c;
+        margin: 24px 0;
+        border-radius: 6px;
+      }
+
+      /* Footer */
+      .footer {
+        padding: 24px 30px;
+        text-align: center;
+        background-color: #f8fafc;
+        border-top: 1px solid #e2e8f0;
+      }
+
+      .footer p {
+        margin: 4px 0;
+        font-size: 13px;
+        color: #64748b;
+      }
+
+      .copyright {
+        margin-top: 16px;
+        font-weight: 600;
+        color: #475569;
+        font-size: 13px;
+      }
+
+      /* Responsive */
+      @media only screen and (max-width: 600px) {
         .email-wrapper {
-            max-width: 600px;
-            margin: 30px auto;
-            background-color: #ffffff;
-            border-top: 4px solid #0b766c;
-            border-left: 1px solid #e2e8f0;
-            border-right: 1px solid #e2e8f0;
-            border-bottom: 1px solid #e2e8f0;
-            border-radius: 8px;
-            overflow: hidden;
+          margin: 0;
+          width: 100% !important;
+          border-radius: 0;
+          border-left: none;
+          border-right: none;
         }
-
-        /* Header */
-        .header {
-            padding: 32px 30px 24px 30px;
-            border-bottom: 1px solid #f1f5f9;
-            background-color: #ffffff;
-        }
-
-        .header-title {
-            margin: 0;
-            font-size: 24px;
-            font-weight: 700;
-            color: #0f172a;
-            letter-spacing: -0.02em;
-        }
-
-        .header-subtitle {
-            margin: 4px 0 0 0;
-            font-size: 14px;
-            color: #0b766c;
-            font-weight: 600;
-        }
-
-        /* Content Area */
         .content {
-            padding: 32px 30px;
+          padding: 24px 20px;
         }
-
-        .content h2 {
-            margin-top: 0;
-            margin-bottom: 16px;
-            color: #0f172a;
-            font-size: 18px;
-            font-weight: 600;
+        .header {
+          padding: 24px 20px 18px 20px;
         }
-
-        /* Typography */
-        p {
-            margin-top: 0;
-            margin-bottom: 18px;
-            font-size: 15px;
-            color: #334155;
-            line-height: 1.6;
-        }
-
-        /* Call to Action */
-        .cta-container {
-            text-align: center;
-            margin: 30px 0;
-        }
-
-        .button {
-            display: inline-block;
-            background-color: #0b766c;
-            color: #ffffff !important;
-            padding: 12px 28px;
-            border-radius: 6px;
-            text-decoration: none;
-            font-weight: 600;
-            font-size: 15px;
-            text-align: center;
-        }
-
-        /* Card Section */
-        .section-card {
-            background-color: #ffffff;
-            border: 1px solid #e2e8f0;
-            border-left: 4px solid #0b766c;
-            border-radius: 6px;
-            padding: 20px;
-            margin: 20px 0;
-        }
-
-        .section-title {
-            font-size: 13px;
-            font-weight: 700;
-            color: #0b766c;
-            margin-top: 0;
-            margin-bottom: 12px;
-        }
-
-        /* Status */
-        .status-alert {
-            border-radius: 6px;
-            padding: 16px 20px;
-            margin: 20px 0;
-            border-left: 4px solid transparent;
-            font-size: 14px;
-        }
-
-        .status-alert.pending {
-            background-color: #fffbeb;
-            border-left-color: #d97706;
-            color: #78350f;
-        }
-
-        .status-alert.confirmed {
-            background-color: #f0fdf4;
-            border-left-color: #059669;
-            color: #064e3b;
-        }
-
-        .status-alert.cancelled {
-            background-color: #fef2f2;
-            border-left-color: #dc2626;
-            color: #7f1d1d;
-        }
-
-        .status-alert-title {
-            font-weight: 700;
-            margin-bottom: 4px;
-            font-size: 13px;
-        }
-
-        .status-alert-body {
-            margin: 0;
-            line-height: 1.5;
-        }
-
-        /* Details */
-        .detail-row {
-            display: flex;
-            justify-content: space-between;
-            margin-bottom: 10px;
-            font-size: 14px;
-            line-height: 1.4;
-        }
-
-        .detail-row:last-child {
-            margin-bottom: 0;
-        }
-
-        .detail-label {
-            color: #64748b;
-            font-weight: 500;
-        }
-
-        .detail-value {
-            color: #0f172a;
-            font-weight: 600;
-            text-align: right;
-            max-width: 60%;
-            word-break: break-all;
-        }
-
-        .notes {
-            margin: 0;
-            padding-left: 20px;
-            font-size: 14px;
-            color: #475569;
-        }
-
-        .notes li {
-            margin-bottom: 6px;
-        }
-
-        /* OTP Code Style */
-        .otp-box {
-            background-color: #f0fdf4;
-            border: 1px solid #ccfbf1;
-            padding: 18px;
-            text-align: center;
-            font-size: 28px;
-            font-weight: 700;
-            letter-spacing: 0.2em;
-            color: #0b766c;
-            margin: 24px 0;
-            border-radius: 6px;
-        }
-
-        /* Footer */
-        .footer {
-            padding: 24px 30px;
-            text-align: center;
-            background-color: #f8fafc;
-            border-top: 1px solid #e2e8f0;
-        }
-
-        .footer p {
-            margin: 4px 0;
-            font-size: 13px;
-            color: #64748b;
-        }
-
-        .copyright {
-            margin-top: 16px;
-            font-weight: 600;
-            color: #475569;
-            font-size: 13px;
-        }
-
-        /* Responsive */
-        @media only screen and (max-width: 600px) {
-            .email-wrapper {
-                margin: 0;
-                width: 100% !important;
-                border-radius: 0;
-                border-left: none;
-                border-right: none;
-            }
-            .content {
-                padding: 24px 20px;
-            }
-            .header {
-                padding: 24px 20px 18px 20px;
-            }
-        }
+      }
     </style>
-</head>
-<body>
-    <div class="email-wrapper">
-        <div class="header">
-            <h1 class="header-title">{{brandName}}</h1>
-            <div class="header-subtitle">{{subheader}}</div>
-        </div>
+  </head>
+  <body>
+    <div class='email-wrapper'>
+      <div class='header'>
+        <h1 class='header-title'>{{brandName}}</h1>
+        <div class='header-subtitle'>{{subheader}}</div>
+      </div>
 
-        <div class="content">
-            <h2>{{t "layout.greeting"}}</h2>
-            {{{body}}}
-            <p>{{t "layout.regards"}}<br><strong>{{t "layout.team"}}</strong></p>
-        </div>
+      <div class='content'>
+        <h2>{{t 'layout.greeting'}}</h2>
+        {{{body}}}
+        <p>{{t 'layout.regards'}}<br /><strong>{{t 'layout.team'}}</strong></p>
+      </div>
 
-        <div class="footer">
-            <p>{{t "layout.automatic"}}</p>
-            <p>{{t "layout.noReply"}}</p>
-            <div class="copyright">&copy; {{year}} {{brandName}}. {{t "layout.rights"}}</div>
-        </div>
+      <div class='footer'>
+        <p>{{t 'layout.automatic'}}</p>
+        <p>{{t 'layout.noReply'}}</p>
+        <div class='copyright'>&copy;
+          {{year}}
+          {{brandName}}.
+          {{t 'layout.rights'}}</div>
+      </div>
     </div>
-</body>
+  </body>
 </html>

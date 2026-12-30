@@ -284,7 +284,7 @@ export class OffDaysService {
     // Cancel each booking using transaction and send email notifications
     for (const booking of affectedAppointments) {
       try {
-        await this.bookingRepository.updateBookingStatusTransaction(
+        await this.bookingRepository.updateBookingStatus(
           booking.id,
           BookingStatus.CANCELLED,
           adminUserId,

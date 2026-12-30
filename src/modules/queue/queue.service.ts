@@ -1,16 +1,11 @@
-import { coded } from 'src/common/exceptions/coded';
-import {
-  BadRequestException,
-  Inject,
-  Injectable,
-  Logger,
-} from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import {
   BookingStatus,
   NotificationType,
   Prisma,
   ServiceOrderStatus,
   StaffRole,
+  VisitStation,
 } from '@prisma/client';
 import { endOfDay, parseISO, startOfDay } from 'date-fns';
 import { MessageCodes } from 'src/common/constants/message-codes.const';
@@ -28,8 +23,8 @@ import {
   IVisitServiceOrderRepository,
 } from 'src/core/database/interfaces/visit-service-order.repository.interface';
 import {
-  BookingWithRelations,
   QueueRecordWithRelations,
+  VisitPlaceSelect,
 } from 'src/core/database/types/prisma-payload.types';
 import { redact } from 'src/common/permissions/data-classes';
 import { permissionsBesidesDoctor } from 'src/common/permissions/permissions';
@@ -40,7 +35,8 @@ import { PromoteQueueDto } from './dto/promote-queue.dto';
 import { QueueFilterDto } from './dto/queue-filter.dto';
 import { QueueGateway } from './queue.gateway';
 import { buildPagination } from 'src/common/utils/pagination.util';
-import { buildBookingEmailData } from 'src/modules/notifications/utils/booking-email.util';
+import { QueuePlace, compareInQueue } from 'src/core/visits/visit-queue';
+import { clinicDateTime } from 'src/common/utils/date.util';
 
 export interface QueueRecordMixed {
   id: string;
@@ -62,6 +58,7 @@ export interface QueueRecordMixed {
     startTime: string | null;
     endTime: string | null;
     status: BookingStatus;
+    visit?: Prisma.VisitGetPayload<{ select: typeof VisitPlaceSelect }> | null;
     patientProfile: {
       id: string;
       userId: string | null;
@@ -141,44 +138,8 @@ export class QueueService {
       );
     }
 
-    // Check if it already has a queue record
-    const existingQueue =
-      await this.queueRepository.findQueueByBookingId(bookingId);
-
-    if (existingQueue) {
-      throw new ApiException(
-        MessageCodes.BOOKING_ALREADY_IN_QUEUE,
-        'Booking is already in the queue',
-        409,
-        'Add to queue failed',
-      );
-    }
-
-    // Find the latest queue position for the doctor on that date
-    const latestPosition = await this.queueRepository.findLatestQueuePosition(
-      booking.doctorId,
-      booking.bookingDate,
-    );
-
-    const currentPosition = latestPosition + 1;
-
-    // Estimate wait time (naive estimate: active queue size * 30 min)
-    const checkedInCount = await this.queueRepository.countCheckedInQueue(
-      booking.doctorId,
-      booking.bookingDate,
-    );
-
-    const estWaitMinutes = checkedInCount * 30;
-
-    const result = await this.queueRepository.checkInTransaction(
-      bookingId,
-      booking.doctorId,
-      booking.bookingDate,
-      booking.isPreBooked,
-      booking.startTime ?? null,
-      userId,
-      estWaitMinutes,
-    );
+    const result = await this.queueRepository.checkIn(bookingId, userId);
+    const currentPosition = result.queue.queuePosition;
 
     this.logger.log(
       `Patient checked-in and added to queue successfully: Booking: ${bookingId}, STT: ${currentPosition}, Doctor: ${booking.doctorId}`,
@@ -266,18 +227,8 @@ export class QueueService {
         limit,
       );
 
-    // ──────────────────────────────────────────────────────────────────
-    // MIX IN: VisitServiceOrders assigned to this doctor (Nhóm 2)
-    // When a receptionist pays the LAB invoice, VSO.status → PAID and
-    // queueNumber is assigned. These should surface in the doctor's queue
-    // alongside their own CHECKED_IN / IN_PROGRESS bookings.
-    // ──────────────────────────────────────────────────────────────────
-    // ──────────────────────────────────────────────────────────────────
-    // MIX IN: VisitServiceOrders assigned to this doctor (Nhóm 2)
-    // When a receptionist pays the LAB invoice, VSO.status → PAID and
-    // queueNumber is assigned. These should surface in the doctor's queue
-    // alongside their own CHECKED_IN / IN_PROGRESS bookings.
-    // ──────────────────────────────────────────────────────────────────
+    // A doctor's services for other doctors' patients are in the same queue, once
+    // they can start (paid, or an emergency)
     const mixedRecords: QueueRecordMixed[] = [...queueRecords];
 
     if (doctorId) {
@@ -322,6 +273,7 @@ export class QueueService {
           completedAt: null,
           booking: {
             ...booking,
+            visit: vso.visit,
             status: overriddenStatus,
             service: vso.service,
           },
@@ -332,32 +284,30 @@ export class QueueService {
       }
     }
 
-    // Priority sort (application layer):
-    // 1. Pre-booking with scheduledTime <= now → highest (patient is due)
-    // 2. Walk-in (no fixed time) → medium
-    // 3. Future pre-bookings → lowest
-    const nowTimeStr = new Date().toTimeString().slice(0, 5); // 'HH:MM'
-    const sortedRecords = [...mixedRecords].sort((a, b) => {
-      const priorityOf = (r: QueueRecordMixed): number => {
-        if (r.isVisitServiceOrder) return 1; // Same priority as walk-in
-        if (r.isPreBooked && r.scheduledTime && r.scheduledTime <= nowTimeStr)
-          return 0;
-        if (!r.isPreBooked) return 1;
-        return 2;
-      };
-
-      const pa = priorityOf(a);
-      const pb = priorityOf(b);
-      if (pa !== pb) return pa - pb;
-      if (pa !== 1) {
-        return (a.scheduledTime ?? '').localeCompare(b.scheduledTime ?? '');
-      }
-      return a.queuePosition - b.queuePosition;
-    });
+    const now = new Date();
+    const sortedRecords = [...mixedRecords].sort((a, b) =>
+      compareInQueue(this.placeOf(a), this.placeOf(b), now),
+    );
 
     return {
       queueRecords: this.patientAccess.redactOthers(user, sortedRecords),
       pagination: buildPagination(total, page, limit),
+    };
+  }
+
+  private placeOf(record: QueueRecordMixed): QueuePlace {
+    const { visit } = record.booking;
+    return {
+      station: visit?.station ?? VisitStation.WAITING_DOCTOR,
+      urgent: visit?.urgent ?? false,
+      paused: !record.isVisitServiceOrder && !!visit?.pausedAt,
+      priorityReason: visit?.priorityReason ?? null,
+      missedCalls: record.isVisitServiceOrder ? 0 : (visit?.missedCalls ?? 0),
+      fasting: false,
+      since: visit?.stationSince ?? record.createdAt,
+      dueAt: record.scheduledTime
+        ? clinicDateTime(record.queueDate, record.scheduledTime)
+        : null,
     };
   }
 
@@ -443,146 +393,22 @@ export class QueueService {
     };
   }
 
-  /**
-   * Manually promote a booking from queue (by RECEPTIONIST/ADMIN)
-   */
-  async promoteManually(promoteDto: PromoteQueueDto, promotedBy: string) {
-    const { bookingId, reason } = promoteDto;
-
-    // Get queue record (will throw if not found)
-    const queueRecord = await this.findByBookingId(bookingId);
-
-    if (!queueRecord) {
-      throw new ApiException(
-        MessageCodes.QUEUE_NOT_FOUND,
-        'Queue record not found',
-        404,
-        'Queue promotion failed',
-      );
-    }
-
-    // Check if booking is actually queued
-    if (queueRecord.booking.status !== BookingStatus.CHECKED_IN) {
-      throw new BadRequestException(
-        coded('QUEUE.NOT_FOUND', 'Booking is not in queue'),
-      );
-    }
-
-    // Check if slot is now available
-    const confirmedCount =
-      await this.bookingRepository.countConfirmedBookingsForSlot(
-        queueRecord.booking.doctorId,
-        new Date(queueRecord.booking.bookingDate),
-        queueRecord.booking.startTime ?? '',
-      );
-    const maxSlotsPerHour = queueRecord.booking.service?.maxSlotsPerHour ?? 1;
-    const isSlotAvailable = confirmedCount < maxSlotsPerHour;
-
-    if (!isSlotAvailable) {
-      throw new ApiException(
-        MessageCodes.QUEUE_SLOT_FULL,
-        'Slot is still full. Cannot promote at this time.',
-        400,
-        'Queue promotion failed',
-      );
-    }
-
-    // Promote booking
-    const resultBooking = await this.queueRepository.promoteQueueTransaction(
+  /** The front desk sees an emergency: this patient goes first. */
+  async promoteManually(
+    { bookingId, reason }: PromoteQueueDto,
+    promotedBy: string,
+  ) {
+    const booking = await this.queueRepository.markUrgent(
       bookingId,
       promotedBy,
-      reason || 'Manual promotion by staff',
+      reason,
     );
-
-    if (!resultBooking) {
-      throw new ApiException(
-        MessageCodes.QUEUE_NOT_FOUND,
-        'Queue record not found',
-        404,
-        'Queue promotion failed',
-      );
-    }
-
-    this.logger.log(
-      `Successfully promoted booking ${bookingId} manually by user ${promotedBy}`,
+    this.queueGateway.broadcastQueueUpdate(
+      booking.doctorId,
+      'PROMOTED',
+      booking,
     );
-
-    // Broadcast the promotion event (non-blocking)
-    try {
-      this.queueGateway.broadcastQueueUpdate(
-        queueRecord.booking.doctorId,
-        'PROMOTED',
-        resultBooking,
-      );
-    } catch (error) {
-      this.logger.error(
-        `Failed to broadcast manual promotion for booking ${bookingId}:`,
-        error instanceof Error ? error.stack : String(error),
-      );
-    }
-
-    return resultBooking;
-  }
-
-  /**
-   * Auto-promote from queue when a slot becomes available
-   */
-  async autoPromote(
-    doctorId: string,
-    bookingDate: string,
-    timeSlot: string,
-  ): Promise<boolean> {
-    // Find first booking in queue for this slot
-    const firstInQueue = await this.queueRepository.findFirstInQueue(
-      doctorId,
-      new Date(bookingDate),
-      timeSlot,
-    );
-
-    if (!firstInQueue) {
-      return false; // No one in queue
-    }
-
-    // Check if slot is available
-    const confirmedCount =
-      await this.bookingRepository.countConfirmedBookingsForSlot(
-        doctorId,
-        new Date(bookingDate),
-        timeSlot,
-      );
-    const maxSlotsPerHour = firstInQueue.booking.service?.maxSlotsPerHour ?? 1;
-    const isAvailable = confirmedCount < maxSlotsPerHour;
-
-    if (!isAvailable) {
-      return false; // Slot still full
-    }
-
-    // Promote the first booking in queue
-    const resultBooking = await this.queueRepository.promoteQueueTransaction(
-      firstInQueue.bookingId,
-      'system',
-      'Auto-promoted from queue',
-    );
-
-    this.logger.log(
-      `Successfully auto-promoted booking ${firstInQueue.bookingId} from queue`,
-    );
-
-    // Broadcast the promotion event (non-blocking)
-    try {
-      this.queueGateway.broadcastQueueUpdate(
-        doctorId,
-        'PROMOTED',
-        resultBooking,
-      );
-    } catch (error) {
-      this.logger.error(
-        `Failed to broadcast auto-promotion for booking ${firstInQueue.bookingId}:`,
-        error instanceof Error ? error.stack : String(error),
-      );
-    }
-
-    return true;
+    return booking;
   }
 
   /**
@@ -616,26 +442,6 @@ export class QueueService {
   // ============================================
   // PRIVATE HELPER METHODS
   // ============================================
-
-  /**
-   * Send queue promotion notification email
-   */
-  private async sendQueuePromotionNotification(
-    booking: BookingWithRelations,
-  ): Promise<void> {
-    try {
-      const email = booking.patientProfile?.email;
-      if (!email) return;
-      await this.notificationsService.sendQueuePromotion(
-        buildBookingEmailData(booking, email),
-      );
-    } catch (error) {
-      this.logger.error(
-        'Failed to send queue promotion notification:',
-        error instanceof Error ? error.stack : String(error),
-      );
-    }
-  }
 
   /**
    * Recalculate estimatedTime for all walk-in patients of a doctor on a given date.

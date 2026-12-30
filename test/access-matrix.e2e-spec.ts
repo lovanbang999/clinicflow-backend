@@ -12,9 +12,11 @@ import {
   BookingStatus,
   InvoiceStatus,
   InvoiceType,
-  LabOrderStatus,
+  OrderProgress,
+  PerformerType,
   ServiceOrderStatus,
   StaffRole,
+  VisitStation,
   VisitStep,
 } from '@prisma/client';
 import { randomBytes, randomUUID } from 'crypto';
@@ -102,6 +104,7 @@ describe('Who may call what (e2e)', () => {
     | 'patientUser'
     | 'doctor'
     | 'booking'
+    | 'visit'
     | 'record'
     | 'labOrder'
     | 'serviceOrder'
@@ -162,6 +165,9 @@ describe('Who may call what (e2e)', () => {
       [/^\/lab-orders\/booking\/:id/, ids.booking],
       [/^\/lab-orders\/:id/, ids.labOrder],
       [/^\/visit-service-orders\/:id/, ids.serviceOrder],
+      [/^\/visits\/orders\/:orderId/, ids.serviceOrder],
+      [/^\/visits\/:id/, ids.visit],
+      [/:patientId\/allergies/, ids.patient],
       [/^\/billing\/invoices\/:id/, ids.invoice],
       [/^\/(admin\/patients|users\/receptionist\/patients)\/:id/, ids.patient],
       [/^\/admin\/users\/:id/, ids.patientUser],
@@ -247,9 +253,30 @@ describe('Who may call what (e2e)', () => {
     });
     ids.booking = booking.id;
     const link = { bookingId: booking.id, patientProfileId: ids.patient };
+    const visit = await prisma.visit.create({
+      data: {
+        ...link,
+        code: RUN,
+        doctorId: ids.doctor,
+        currentDoctorId: ids.doctor,
+        visitDate: today,
+        station: VisitStation.WITH_DOCTOR,
+        doctors: { create: { doctorId: ids.doctor, role: 'IN_CHARGE' } },
+        charges: {
+          create: {
+            kind: 'CONSULTATION',
+            name: 'Khám',
+            listPrice: Number(SECRET.money),
+            amount: Number(SECRET.money),
+          },
+        },
+      },
+    });
+    ids.visit = visit.id;
     const record = await prisma.medicalRecord.create({
       data: {
         ...link,
+        visitId: visit.id,
         doctorId: ids.doctor,
         visitStep: VisitStep.DIAGNOSED,
         bloodPressure: SECRET.vitals,
@@ -280,40 +307,35 @@ describe('Who may call what (e2e)', () => {
       },
     });
     ids.record = record.id;
-    const labOrder = await prisma.labOrder.create({
+    const test = {
+      ...link,
+      visitId: visit.id,
+      medicalRecordId: record.id,
+      serviceId: service.id,
+      serviceName: 'Công thức máu',
+      performerType: PerformerType.TECHNICIAN,
+      orderedBy: ids.doctor,
+    };
+    const labOrder = await prisma.visitServiceOrder.create({
       data: {
-        ...link,
-        medicalRecordId: record.id,
-        doctorId: ids.doctor,
-        serviceId: service.id,
-        testName: 'Công thức máu',
-        status: LabOrderStatus.COMPLETED,
-        assignedTechnicianId: technicianId,
-        result: {
-          create: {
-            resultText: SECRET.result,
-            abnormalNote: SECRET.result,
-            resultFileUrl: `/lab-files/${file}`,
-            recordedBy: technicianId,
-            resultDate: new Date(),
-          },
-        },
+        ...test,
+        status: ServiceOrderStatus.COMPLETED,
+        progress: OrderProgress.APPROVED,
+        performedBy: technicianId,
+        resultById: technicianId,
+        resultText: SECRET.result,
+        abnormalNote: SECRET.result,
+        resultFileUrl: `/lab-files/${file}`,
       },
     });
     ids.labOrder = labOrder.id;
-    const pending = await prisma.labOrder.create({
-      data: {
-        ...link,
-        medicalRecordId: record.id,
-        doctorId: ids.doctor,
-        testName: 'Đường huyết',
-        status: LabOrderStatus.PAID,
-      },
+    await prisma.visitServiceOrder.create({
+      data: { ...test, status: ServiceOrderStatus.PAID },
     });
-    expect(pending.id).toBeDefined();
     const serviceOrder = await prisma.visitServiceOrder.create({
       data: {
         ...link,
+        visitId: visit.id,
         medicalRecordId: record.id,
         serviceId: service.id,
         orderedBy: ids.doctor,
@@ -405,11 +427,11 @@ describe('Who may call what (e2e)', () => {
     // The access log keeps the accounts it mentions, so those stay, switched off
     const visit = { bookingId: ids.booking };
     await prisma.invoice.deleteMany({ where: visit });
-    await prisma.labResult.deleteMany({ where: { labOrder: visit } });
-    await prisma.labOrder.deleteMany({ where: visit });
     await prisma.visitServiceOrder.deleteMany({ where: visit });
     await prisma.prescription.deleteMany({ where: { medicalRecord: visit } });
     await prisma.medicalRecord.deleteMany({ where: visit });
+    await prisma.chargeItem.deleteMany({ where: { visit } });
+    await prisma.visit.deleteMany({ where: visit });
     await prisma.booking.deleteMany({ where: { id: ids.booking } });
     await prisma.user.updateMany({
       where: { email: { startsWith: RUN } },
@@ -572,6 +594,15 @@ describe('Who may call what (e2e)', () => {
         ['patch', `/lab-orders/${ids.labOrder}/result`, { resultText: 'x' }],
         ['delete', `/lab-orders/${ids.labOrder}`],
         ['post', `${visit}/print`],
+        ['get', `/visits/${ids.visit}`],
+        ['put', `/visits/${ids.visit}/vitals`, { heartRate: 80 }],
+        ['patch', `/visits/${ids.visit}/priority`, { urgent: true }],
+        ['post', `/visits/${ids.visit}/take`],
+        ['put', `/visits/${ids.visit}/record`, { chiefComplaint: 'x' }],
+        ['post', `/visits/${ids.visit}/leave`, { reason: 'x' }],
+        ['post', `/visits/${ids.visit}/sign`, {}],
+        ['post', `/visits/orders/${ids.serviceOrder}/decline`, { reason: 'x' }],
+        ['get', `/patients/${ids.patient}/allergies`],
       ];
       for (const [method, path, body] of attempts) {
         const res = await call({ method, path }, tokens.DOCTOR).send(body);

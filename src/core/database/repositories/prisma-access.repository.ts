@@ -28,6 +28,16 @@ export class PrismaAccessRepository implements IAccessRepository {
     });
     if (booking) return true;
 
+    const visit = await this.prisma.visitDoctor.findFirst({
+      where: {
+        doctorId,
+        status: { not: 'CANCELLED' },
+        visit: { patientProfileId },
+      },
+      select: { id: true },
+    });
+    if (visit) return true;
+
     const order = await this.prisma.visitServiceOrder.findFirst({
       where: {
         performedBy: doctorId,

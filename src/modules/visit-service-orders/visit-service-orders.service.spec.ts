@@ -58,7 +58,7 @@ describe('VisitServiceOrdersService', () => {
       findVisitServiceOrdersWorklist: jest.fn(),
       findVisitServiceOrderById: jest.fn(),
       startVisitServiceOrder: jest.fn(),
-      completeVisitServiceOrderTransaction: jest.fn(),
+      completeVisitServiceOrder: jest.fn(),
       findVisitServiceOrderDetailById: jest.fn(),
     };
 
@@ -243,7 +243,7 @@ describe('VisitServiceOrdersService', () => {
         clinicalRepository.findVisitServiceOrderById as jest.Mock
       ).mockResolvedValue(order);
       (
-        clinicalRepository.completeVisitServiceOrderTransaction as jest.Mock
+        clinicalRepository.completeVisitServiceOrder as jest.Mock
       ).mockResolvedValue(result);
 
       // Act
@@ -277,7 +277,7 @@ describe('VisitServiceOrdersService', () => {
         clinicalRepository.findVisitServiceOrderById as jest.Mock
       ).mockResolvedValue(order);
       (
-        clinicalRepository.completeVisitServiceOrderTransaction as jest.Mock
+        clinicalRepository.completeVisitServiceOrder as jest.Mock
       ).mockResolvedValue({
         completedOrder,
         advanced: false,
@@ -366,7 +366,7 @@ describe('VisitServiceOrdersService', () => {
         clinicalRepository.findVisitServiceOrderById as jest.Mock
       ).mockResolvedValue(order);
       (
-        clinicalRepository.completeVisitServiceOrderTransaction as jest.Mock
+        clinicalRepository.completeVisitServiceOrder as jest.Mock
       ).mockResolvedValue({
         completedOrder,
         advanced: false,
@@ -381,9 +381,7 @@ describe('VisitServiceOrdersService', () => {
       );
 
       // Assert — verify the findings object was passed through
-      expect(
-        clinicalRepository.completeVisitServiceOrderTransaction,
-      ).toHaveBeenCalledWith(
+      expect(clinicalRepository.completeVisitServiceOrder).toHaveBeenCalledWith(
         'order-1',
         'tech-1',
         expect.objectContaining({

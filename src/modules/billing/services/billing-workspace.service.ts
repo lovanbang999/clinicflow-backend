@@ -28,12 +28,8 @@ import {
 type PricedOrder = { service: { price: Prisma.Decimal } | null };
 
 const unbilledOrdersOf = (booking: {
-  labOrders?: PricedOrder[];
   medicalRecord?: { visitServiceOrders?: PricedOrder[] } | null;
-}): PricedOrder[] => [
-  ...(booking.labOrders ?? []),
-  ...(booking.medicalRecord?.visitServiceOrders ?? []),
-];
+}): PricedOrder[] => booking.medicalRecord?.visitServiceOrders ?? [];
 
 const activeInvoices = <T extends { status: InvoiceStatus }>(
   invoices: T[] = [],
@@ -66,7 +62,7 @@ export class BillingWorkspaceService {
 
     const queueItems = bookings.map((booking) => {
       const invoices = activeInvoices(booking.invoices);
-      // Ordered by the doctor, but nobody has made the invoice yet
+      // Chosen with the appointment: on an invoice once the patient arrives
       const unbilledOrders = unbilledOrdersOf(booking);
       const totalAmount =
         sumBy(invoices, (inv) => inv.totalAmount) +
@@ -122,7 +118,7 @@ export class BillingWorkspaceService {
         status: booking.status,
         visitStep: visitStep,
         currentStepCode,
-        isUrgent: booking.priority === BookingPriority.URGENT,
+        isUrgent: booking.priority !== BookingPriority.NORMAL,
         createdAt: booking.createdAt,
         invoiceTypes: invoices.map((i) => i.invoiceType),
       };

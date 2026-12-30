@@ -1,47 +1,24 @@
 import { Injectable } from '@nestjs/common';
-import {
-  BookingStatus,
-  LabOrderStatus,
-  PerformerType,
-  Prisma,
-  ServiceOrderStatus,
-  VisitServiceOrder,
-  VisitStep,
-} from '@prisma/client';
-import { TransactionClient } from '../interfaces/clinical.repository.interface';
+import { Prisma, ServiceOrderStatus, VisitServiceOrder } from '@prisma/client';
 import { IVisitServiceOrderRepository } from '../interfaces/visit-service-order.repository.interface';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   AdvancedMedicalRecordWithBooking,
   DoctorSpecialistQueueItem,
+  VisitPlaceSelect,
   MedicalRecordDetail,
   VisitServiceOrderDetail,
   VisitServiceOrderWorklistItem,
 } from '../types/prisma-payload.types';
-import { lockMedicalRecord } from '../row-lock';
+import { DOCTOR_ORDERS, RECORD_INCLUDE, withLabOrders } from '../old-orders';
+import { VisitOrders } from 'src/core/visits/visit-orders';
 
 @Injectable()
 export class PrismaVisitServiceOrderRepository implements IVisitServiceOrderRepository {
-  constructor(private readonly prisma: PrismaService) {}
-  private readonly visitIncludes = {
-    visitServiceOrders: {
-      include: { service: true, performer: true },
-      orderBy: { createdAt: 'asc' },
-    },
-    labOrders: {
-      include: { result: true, service: true },
-      orderBy: { createdAt: 'asc' },
-    },
-    prescription: {
-      include: { items: { orderBy: { sortOrder: 'asc' } } },
-    },
-    booking: {
-      include: {
-        doctor: true,
-        patientProfile: true,
-      },
-    },
-  } as const;
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly visitOrders: VisitOrders,
+  ) {}
 
   // Visit Service Order
 
@@ -74,41 +51,16 @@ export class PrismaVisitServiceOrderRepository implements IVisitServiceOrderRepo
     ];
   }
 
-  async startSpecialistExaminationTransaction(
+  startSpecialistExamination(
     vsoId: string,
-    bookingId: string | null,
     doctorId: string,
-    prevBookingStatus?: string,
   ): Promise<VisitServiceOrder> {
-    return this.prisma.$transaction(async (tx) => {
-      const updatedVso = await tx.visitServiceOrder.update({
-        where: { id: vsoId },
-        data: { status: ServiceOrderStatus.IN_PROGRESS },
-      });
-
-      if (bookingId) {
-        await tx.booking.update({
-          where: { id: bookingId },
-          data: { status: 'AWAITING_RESULTS' },
-        });
-
-        await tx.bookingStatusHistory.create({
-          data: {
-            bookingId,
-            oldStatus: (prevBookingStatus ?? 'CHECKED_IN') as BookingStatus,
-            newStatus: 'AWAITING_RESULTS',
-            changedById: doctorId,
-            reason: 'Specialist examination started',
-          },
-        });
-      }
-
-      return updatedVso;
-    });
+    return this.visitOrders.start(vsoId, doctorId);
   }
 
-  async completeSpecialistExaminationTransaction(
+  async completeSpecialistExamination(
     vsoId: string,
+    doctorId: string,
     dto: {
       resultText?: string;
       doctorNotes?: string;
@@ -116,122 +68,37 @@ export class PrismaVisitServiceOrderRepository implements IVisitServiceOrderRepo
       abnormalNote?: string;
       findings?: Prisma.InputJsonValue;
     },
-    include?: Prisma.MedicalRecordInclude,
   ): Promise<{
     updatedVso: VisitServiceOrder;
     advanced: boolean;
     record?: MedicalRecordDetail | null;
   }> {
-    const finalInclude = include === undefined ? this.visitIncludes : include;
-    return this.prisma.$transaction(async (tx) => {
-      const updatedVso = await tx.visitServiceOrder.update({
-        where: { id: vsoId },
-        data: {
-          status: ServiceOrderStatus.COMPLETED,
-          resultText: dto.resultText,
-          specialistNote: dto.doctorNotes,
-          isAbnormal: dto.isAbnormal,
-          abnormalNote: dto.abnormalNote,
-          findings: dto.findings as Prisma.InputJsonValue,
-          completedAt: new Date(),
-        },
-      });
-
-      const advResult = await this.maybeAdvanceToResultsReady(
-        tx,
-        updatedVso.medicalRecordId,
-        finalInclude,
-      );
-
-      return {
-        updatedVso,
-        advanced: advResult.advanced,
-        record: advResult.record,
-      };
-    });
+    const { doctorNotes, ...result } = dto;
+    const { order, forDoctor } = await this.visitOrders.saveResult(
+      vsoId,
+      doctorId,
+      { ...result, specialistNote: doctorNotes },
+    );
+    const { record } = await this.findResultsReady(order.medicalRecordId);
+    return { updatedVso: order, advanced: forDoctor, record };
   }
 
-  async checkAndAdvanceToResultsReadyTransaction(
+  async findResultsReady(
     medicalRecordId: string,
-    include?: Prisma.MedicalRecordInclude,
   ): Promise<{ advanced: boolean; record?: MedicalRecordDetail | null }> {
-    const finalInclude = include === undefined ? this.visitIncludes : include;
-    return this.prisma.$transaction(async (tx) => {
-      return this.maybeAdvanceToResultsReady(tx, medicalRecordId, finalInclude);
-    });
-  }
-
-  private async maybeAdvanceToResultsReady(
-    tx: TransactionClient,
-    medicalRecordId: string,
-    include?: Prisma.MedicalRecordInclude,
-  ): Promise<{ advanced: boolean; record?: MedicalRecordDetail | null }> {
-    const finalInclude = include === undefined ? this.visitIncludes : include;
-    await lockMedicalRecord(tx, medicalRecordId);
-    const allVso = await tx.visitServiceOrder.findMany({
-      where: { medicalRecordId },
-      select: { status: true },
-    });
-
-    const allLabs = await tx.labOrder.findMany({
-      where: { medicalRecordId },
-      select: { status: true },
-    });
-
-    if (allVso.length === 0 && allLabs.length === 0) {
-      return { advanced: false };
-    }
-
-    const allVsoDone = allVso.every(
-      (o) =>
-        o.status === ServiceOrderStatus.COMPLETED ||
-        o.status === ServiceOrderStatus.CANCELLED,
-    );
-    const allLabsDone = allLabs.every(
-      (o) =>
-        o.status === LabOrderStatus.COMPLETED ||
-        o.status === LabOrderStatus.CANCELLED,
-    );
-
-    const record = await tx.medicalRecord.findUnique({
+    const record = await this.prisma.medicalRecord.findUnique({
       where: { id: medicalRecordId },
       include: {
-        booking: {
-          include: { patientProfile: true },
-        },
+        ...RECORD_INCLUDE,
+        visit: { select: { station: true, status: true } },
       },
     });
-
-    if (allVsoDone && allLabsDone) {
-      const allowedSteps: VisitStep[] = [
-        VisitStep.SERVICES_ORDERED,
-        VisitStep.AWAITING_RESULTS,
-      ];
-
-      if (record && allowedSteps.includes(record.visitStep)) {
-        await tx.medicalRecord.update({
-          where: { id: medicalRecordId },
-          data: {
-            visitStep: VisitStep.RESULTS_READY,
-            version: { increment: 1 },
-          },
-        });
-
-        const updatedRecord = await tx.medicalRecord.findUnique({
-          where: { id: medicalRecordId },
-          include: finalInclude,
-        });
-
-        return {
-          advanced: true,
-          record: updatedRecord as unknown as MedicalRecordDetail,
-        };
-      }
-    }
-
+    const visit = record?.visit;
     return {
-      advanced: false,
-      record: record as unknown as MedicalRecordDetail,
+      advanced:
+        !!visit &&
+        (visit.station === 'AWAITING_CONCLUSION' || visit.status !== 'OPEN'),
+      record: withLabOrders(record) as unknown as MedicalRecordDetail | null,
     };
   }
 
@@ -243,10 +110,8 @@ export class PrismaVisitServiceOrderRepository implements IVisitServiceOrderRepo
     });
   }
 
-  async deleteVisitServiceOrderById(id: string): Promise<VisitServiceOrder> {
-    return this.prisma.visitServiceOrder.delete({
-      where: { id },
-    });
+  withdrawOrder(id: string, actorId: string): Promise<VisitServiceOrder> {
+    return this.visitOrders.withdraw(id, actorId);
   }
 
   async countVisitServiceOrdersByMedicalRecordId(
@@ -266,9 +131,7 @@ export class PrismaVisitServiceOrderRepository implements IVisitServiceOrderRepo
         : {
             in: [ServiceOrderStatus.PENDING, ServiceOrderStatus.IN_PROGRESS],
           },
-      service: {
-        performerType: PerformerType.DOCTOR,
-      },
+      ...DOCTOR_ORDERS,
     };
 
     return this.prisma.visitServiceOrder.findMany({
@@ -301,23 +164,16 @@ export class PrismaVisitServiceOrderRepository implements IVisitServiceOrderRepo
     }) as unknown as Promise<VisitServiceOrderWorklistItem[]>;
   }
 
-  async startVisitServiceOrder(
+  startVisitServiceOrder(
     orderId: string,
-    technicianId: string,
+    actorId: string,
   ): Promise<VisitServiceOrder> {
-    return this.prisma.visitServiceOrder.update({
-      where: { id: orderId },
-      data: {
-        status: ServiceOrderStatus.IN_PROGRESS,
-        performedBy: technicianId,
-        startedAt: new Date(),
-      },
-    });
+    return this.visitOrders.start(orderId, actorId);
   }
 
-  async completeVisitServiceOrderTransaction(
+  async completeVisitServiceOrder(
     orderId: string,
-    technicianId: string,
+    actorId: string,
     dto: {
       resultText?: string;
       findings?: Prisma.InputJsonValue;
@@ -330,90 +186,20 @@ export class PrismaVisitServiceOrderRepository implements IVisitServiceOrderRepo
     advanced: boolean;
     record?: AdvancedMedicalRecordWithBooking | null;
   }> {
-    return this.prisma.$transaction(async (tx) => {
-      const completedOrder = await tx.visitServiceOrder.update({
-        where: { id: orderId },
-        data: {
-          status: ServiceOrderStatus.COMPLETED,
-          performedBy: technicianId,
-          resultText: dto.resultText,
-          findings: dto.findings as Prisma.InputJsonValue,
-          resultFileUrl: dto.resultFileUrl,
-          isAbnormal: dto.isAbnormal,
-          abnormalNote: dto.abnormalNote,
-          completedAt: new Date(),
-        },
-      });
-
-      // Auto-advance MedicalRecord to RESULTS_READY if all sibling orders are done
-      await lockMedicalRecord(tx, completedOrder.medicalRecordId);
-      const allSiblings = await tx.visitServiceOrder.findMany({
-        where: { medicalRecordId: completedOrder.medicalRecordId },
-        select: { id: true, status: true },
-      });
-
-      const allLabs = await tx.labOrder.findMany({
-        where: { medicalRecordId: completedOrder.medicalRecordId },
-        select: { status: true },
-      });
-
-      const allVsoDone = allSiblings.every(
-        (o) =>
-          o.id === orderId ||
-          o.status === ServiceOrderStatus.COMPLETED ||
-          o.status === ServiceOrderStatus.CANCELLED,
-      );
-      const allLabsDone = allLabs.every(
-        (o) =>
-          o.status === LabOrderStatus.COMPLETED ||
-          o.status === LabOrderStatus.CANCELLED,
-      );
-
-      if (allVsoDone && allLabsDone) {
-        const record = await tx.medicalRecord.findUnique({
-          where: { id: completedOrder.medicalRecordId },
-          include: {
-            booking: {
-              include: { patientProfile: true },
-            },
-          },
-        });
-
-        // Only advance if currently AWAITING_RESULTS; never step backward
-        if (record && record.visitStep === VisitStep.AWAITING_RESULTS) {
-          await tx.medicalRecord.update({
-            where: { id: completedOrder.medicalRecordId },
-            data: {
-              visitStep: VisitStep.RESULTS_READY,
-              version: { increment: 1 },
-            },
-          });
-
-          const updatedRecord = await tx.medicalRecord.findUnique({
-            where: { id: completedOrder.medicalRecordId },
-            include: {
-              booking: {
-                include: { patientProfile: true },
-              },
-            },
-          });
-
-          return {
-            completedOrder,
-            advanced: true,
-            record:
-              updatedRecord as unknown as AdvancedMedicalRecordWithBooking,
-          };
-        }
-        return {
-          completedOrder,
-          advanced: false,
-          record: record as unknown as AdvancedMedicalRecordWithBooking,
-        };
-      }
-
-      return { completedOrder, advanced: false };
+    const { order, forDoctor } = await this.visitOrders.saveResult(
+      orderId,
+      actorId,
+      dto,
+    );
+    const record = await this.prisma.medicalRecord.findUnique({
+      where: { id: order.medicalRecordId },
+      include: { booking: { include: { patientProfile: true } } },
     });
+    return {
+      completedOrder: order,
+      advanced: forDoctor,
+      record: record as unknown as AdvancedMedicalRecordWithBooking,
+    };
   }
 
   async findVisitServiceOrderDetailById(
@@ -447,6 +233,7 @@ export class PrismaVisitServiceOrderRepository implements IVisitServiceOrderRepo
       ServiceOrderStatus.IN_PROGRESS,
     ];
     const where: Prisma.VisitServiceOrderWhereInput = {
+      ...DOCTOR_ORDERS,
       performedBy: doctorId,
       status: { in: vsoStatusFilter },
     };
@@ -462,6 +249,7 @@ export class PrismaVisitServiceOrderRepository implements IVisitServiceOrderRepo
       where,
       include: {
         service: { select: { id: true, name: true } },
+        visit: { select: VisitPlaceSelect },
         medicalRecord: {
           include: {
             booking: {

@@ -6,7 +6,6 @@ import {
   ConfirmedBookingReminder,
 } from '../types/prisma-payload.types';
 import {
-  AssignServiceAndMoveToConfirmedInput,
   CreateDirectServiceBookingInput,
   CreateOnlinePreBookingInput,
   CreateReceptionistBookingInput,
@@ -47,16 +46,12 @@ export interface IBookingRepository {
   createDirectServiceBookingTransaction(
     input: CreateDirectServiceBookingInput,
   ): Promise<BookingWithRelations>;
-  assignServiceAndMoveToConfirmedTransaction(
-    input: AssignServiceAndMoveToConfirmedInput,
-  ): Promise<Booking>;
-  updateBookingStatusTransaction(
+  updateBookingStatus(
     bookingId: string,
     status: BookingStatus,
-    changedById: string,
+    changedById: string | null,
     reason: string,
     doctorNotes?: string,
-    extraData?: Prisma.BookingUpdateInput,
   ): Promise<BookingWithRelations>;
   countConfirmedBookingsForSlot(
     doctorId: string,
@@ -88,7 +83,6 @@ export interface IBookingRepository {
   ): Promise<{ patients: any[]; total: number }>;
   findBookingById(id: string): Promise<BookingDetail | null>;
   findBookingWithRelations(id: string): Promise<BookingWithRelations | null>;
-  findActiveExamination(doctorId: string): Promise<Booking | null>;
   findBookingsByDoctorAndDate(
     doctorId: string,
     date: Date,

@@ -76,8 +76,11 @@ export class BillingController {
     summary:
       'Create DRAFT invoice for a booking (Phương án B: nhiều invoice/booking)',
   })
-  createInvoice(@Body() dto: CreateInvoiceDto) {
-    return this.billingService.createInvoice(dto);
+  createInvoice(
+    @Body() dto: CreateInvoiceDto,
+    @CurrentUser('id') userId: string,
+  ) {
+    return this.billingService.createInvoice(dto, userId);
   }
 
   @Delete('invoices/:id')

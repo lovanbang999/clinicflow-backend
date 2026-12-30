@@ -2,7 +2,7 @@
  * Shared Prisma payload types for commonly-used booking queries with includes.
  * These allow services to use proper typing when accessing relations.
  */
-import { LabOrderStatus, Prisma, ServiceOrderStatus } from '@prisma/client';
+import { Prisma, ServiceOrderStatus } from '@prisma/client';
 
 /** Standard select for PatientProfile in booking relations */
 export const PatientProfileSelect = {
@@ -55,10 +55,6 @@ export const BookingInclude = {
 
 /** Tests and services the doctor ordered that are on no invoice yet */
 export const UnbilledOrdersInclude = {
-  labOrders: {
-    where: { status: LabOrderStatus.PENDING, invoiceItem: null },
-    select: { service: { select: { price: true } } },
-  },
   medicalRecord: {
     include: {
       visitServiceOrders: {
@@ -112,7 +108,7 @@ export type BookingDetail = Prisma.BookingGetPayload<{
     medicalRecord: {
       include: {
         prescription: { include: { items: true } };
-        labOrders: true;
+        visitServiceOrders: true;
       };
     };
   };
@@ -147,37 +143,6 @@ export type QueueRecordWithRelations = Prisma.BookingQueueGetPayload<{
     booking: {
       include: typeof BookingInclude;
     };
-  };
-}>;
-
-/** Include for LabOrder with invoice relations - used in deletion guard */
-export const LabOrderDeleteInclude = {
-  invoiceItem: {
-    select: {
-      id: true,
-      invoiceId: true,
-      invoice: {
-        select: { status: true },
-      },
-    },
-  },
-} as const;
-
-/** LabOrder with invoice relations */
-export type LabOrderWithInvoice = Prisma.LabOrderGetPayload<{
-  include: typeof LabOrderDeleteInclude;
-}>;
-
-/** Lab order with booking and doctor info */
-export type LabOrderWithRelations = Prisma.LabOrderGetPayload<{
-  include: {
-    booking: {
-      select: {
-        bookingCode: true;
-        doctor: { select: { fullName: true } };
-      };
-    };
-    patientProfile: { select: { fullName: true } };
   };
 }>;
 
@@ -235,10 +200,21 @@ export type BookingForQueue = Prisma.BookingGetPayload<{
   };
 }>;
 
+/** What decides the order of the queue, see visit-queue.ts. */
+export const VisitPlaceSelect = {
+  station: true,
+  stationSince: true,
+  urgent: true,
+  pausedAt: true,
+  priorityReason: true,
+  missedCalls: true,
+} as const satisfies Prisma.VisitSelect;
+
 export type QueueRecordDetail = Prisma.BookingQueueGetPayload<{
   include: {
     booking: {
       include: typeof BookingInclude & {
+        visit: { select: typeof VisitPlaceSelect };
         medicalRecord: {
           select: {
             id: true;
@@ -269,19 +245,10 @@ export type ActiveWalkInQueueForRecalculation = Prisma.BookingQueueGetPayload<{
   };
 }>;
 
-export type FirstInQueueDetail = Prisma.BookingQueueGetPayload<{
-  include: {
-    booking: {
-      include: {
-        service: true;
-      };
-    };
-  };
-}>;
-
 export type DoctorSpecialistQueueItem = Prisma.VisitServiceOrderGetPayload<{
   include: {
     service: { select: { id: true; name: true } };
+    visit: { select: typeof VisitPlaceSelect };
     medicalRecord: {
       include: {
         booking: {
@@ -527,24 +494,6 @@ export type InvoiceDetailPostPaymentResult = Prisma.InvoiceGetPayload<{
             user: { select: { email: true } };
           };
         };
-      };
-    };
-  };
-}>;
-
-export type InvoiceDetailForFinalizeResult = Prisma.InvoiceGetPayload<{
-  include: {
-    items: {
-      include: {
-        labOrder: true;
-      };
-    };
-    payments: true;
-    booking: {
-      include: {
-        patientProfile: true;
-        doctor: true;
-        room: true;
       };
     };
   };

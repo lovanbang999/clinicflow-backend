@@ -20,6 +20,7 @@ export interface ActiveServiceWithDoctorsResult {
   durationMinutes: number;
   maxSlotsPerHour: number | null;
   performerType: PerformerType;
+  isProcedure: boolean;
   doctorServices: Array<{
     doctorProfile: {
       user: {

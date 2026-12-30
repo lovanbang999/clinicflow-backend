@@ -1,13 +1,17 @@
 import { ISystemRepository } from 'src/core/database/interfaces/system.repository.interface';
+import { VisitDesk } from 'src/core/visits/visit-desk';
+import { VisitStore } from 'src/core/visits/visit-store';
 import { AdminSettingsService } from './admin-settings.service';
 import { ClinicProfileController } from './clinic-profile.controller';
 
 describe('ClinicProfileController', () => {
   const findConfigByCategory = jest.fn();
   const controller = new ClinicProfileController(
-    new AdminSettingsService({
-      findConfigByCategory,
-    } as unknown as ISystemRepository),
+    new AdminSettingsService(
+      { findConfigByCategory } as unknown as ISystemRepository,
+      {} as VisitStore,
+      {} as VisitDesk,
+    ),
   );
 
   it('returns only the details printed on documents', async () => {
