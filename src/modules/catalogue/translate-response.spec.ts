@@ -24,6 +24,20 @@ describe('translateResponse', () => {
     expect(item.itemName).toBe('Khám tim mạch');
   });
 
+  it('translates the name of an ordered service', () => {
+    const order = {
+      id: 'o-1',
+      serviceId: 'svc-1',
+      serviceName: 'Khám tim mạch',
+    };
+    expect(translateResponse(order, texts, 'en').serviceName).toBe(
+      'Cardiology',
+    );
+    expect(translateResponse(order, texts, 'vi').serviceName).toBe(
+      'Khám tim mạch',
+    );
+  });
+
   it('shows Vietnamese where a text has no translation', () => {
     const [item] = translateResponse(invoice, texts, 'en').items;
     expect(item.service.description).toBe('Tim');

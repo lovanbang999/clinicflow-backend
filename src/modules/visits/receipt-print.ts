@@ -4,6 +4,8 @@ import {
   translate,
 } from 'src/common/i18n/translate';
 import type { Locale } from 'src/common/i18n/locale';
+import { html as text } from 'src/common/utils/html.util';
+import { moneyInWords } from 'src/common/i18n/messages/money-in-words';
 import type { VisitReader } from 'src/core/visits/visit-reader';
 
 export type PrintedReceipt = NonNullable<
@@ -17,19 +19,6 @@ export interface PrintedClinic {
   taxId?: unknown;
 }
 
-const ENTITIES: Record<string, string> = {
-  '&': '&amp;',
-  '<': '&lt;',
-  '>': '&gt;',
-  '"': '&quot;',
-  "'": '&#39;',
-};
-const text = (value: unknown) =>
-  (typeof value === 'string' ? value : '').replace(
-    /[&<>"']/g,
-    (c) => ENTITIES[c],
-  );
-
 /** A receipt for the 80 mm printer at the cash desk: a page with nothing outside it. */
 export function receiptHtml(
   receipt: PrintedReceipt,
@@ -41,9 +30,23 @@ export function receiptHtml(
   const money = (amount: number) => text(formatMoney(locale, amount));
   const isRefund = receipt.kind === 'REFUND';
   const { patientProfile: patient } = receipt.visit;
-
   const row = (label: string, value: string, className = '') =>
     `<div class="row ${className}"><span>${label}</span><span>${value}</span></div>`;
+  const copies = receipt._count.prints;
+  const reprint = copies
+    ? `<p class="copy">${text(
+        translate(locale, 'receipt.reprint', { number: copies }),
+      )}</p>`
+    : '';
+  const change =
+    receipt.cashGiven === null
+      ? ''
+      : row(t('receipt.cashGiven'), money(receipt.cashGiven)) +
+        row(t('receipt.change'), money(receipt.cashGiven - receipt.amount));
+  const original = receipt.originalNumbers.length
+    ? row(t('receipt.original'), text(receipt.originalNumbers.join(', ')))
+    : '';
+
   const lines = receipt.lines.map((line) => {
     const count = line.quantity > 1 ? ` x ${line.quantity}` : '';
     const discount = line.discount
@@ -69,6 +72,8 @@ section { margin-top: 3mm; padding-top: 2mm; border-top: 1px dashed #000 }
 .row span:last-child { text-align: right; white-space: nowrap }
 .small { font-size: 11px }
 .total { font-size: 14px; font-weight: 700 }
+.copy { margin-top: 1mm; font-weight: 700 }
+.sign { padding-bottom: 18mm }
 </style>
 </head>
 <body>
@@ -77,7 +82,9 @@ section { margin-top: 3mm; padding-top: 2mm; border-top: 1px dashed #000 }
 <p>${text(clinic.phone)}</p>
 <h2>${t(isRefund ? 'receipt.refundTitle' : 'receipt.title')}</h2>
 <p>${text(receipt.number)}</p>
+${reprint}
 <section>
+${original}
 ${row(t('receipt.time'), text(formatDateTime(locale, receipt.createdAt)))}
 ${row(t('receipt.patient'), text(patient.fullName))}
 ${row(t('receipt.patientCode'), text(patient.patientCode))}
@@ -88,9 +95,12 @@ ${lines.join('\n')}
 </section>
 <section>
 ${row(t(isRefund ? 'receipt.refunded' : 'receipt.total'), money(receipt.amount), 'total')}
+<p class="small">${t('receipt.inWords')}: ${text(moneyInWords(locale, receipt.amount))}</p>
 ${row(t('receipt.method'), t(`receipt.methods.${receipt.method}`))}
+${change}
 ${row(t('receipt.cashier'), text(receipt.createdBy.fullName))}
 </section>
+${isRefund ? `<section class="sign"><p>${t('receipt.signature')}</p></section>` : ''}
 <section>
 <p>${t('receipt.notInvoice')}</p>
 </section>

@@ -1,6 +1,5 @@
 import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
 import { OffDayStatus, AccountType } from '@prisma/client';
-import { format } from 'date-fns';
 import { MessageCodes } from 'src/common/constants/message-codes.const';
 import { ApiException } from 'src/common/exceptions/api.exception';
 import {
@@ -287,9 +286,9 @@ export class SlotsService {
     // Check if we are looking at today to filter past slots
     const now = new Date();
     // Use local date string comparison to avoid timezone issues with toDateString()
-    const todayStr = format(now, 'yyyy-MM-dd');
+    const todayStr = getClinicDateString(now);
     const isToday = date === todayStr;
-    const currentTimeStr = format(now, 'HH:mm');
+    const currentTimeStr = getClinicTimeString(now);
 
     for (const slot of slots) {
       const patientHasBooking = patientBookings.some(

@@ -18,6 +18,7 @@ import {
 import * as bcrypt from 'bcrypt';
 import { LICENSED_ROLES } from '../src/common/permissions/permissions';
 import { createPgAdapter } from '../src/core/database/prisma/pg-adapter';
+import { addBatches, addReference } from './reference';
 import { addTranslations } from './translations';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -773,22 +774,11 @@ async function main() {
     prisma.$executeRaw`ALTER TABLE audit_logs ENABLE TRIGGER append_only_truncate`,
   ]);
 
-  // Clearing also removes the two rows the visit_core migration wrote. Without
-  // them every patient waits for vital signs, which no screen has before Phase 6.
+  // Clearing also removes the two rows the migrations wrote
   await prisma.systemConfig.createMany({
-    data: [
-      {
-        key: 'flow.vitals',
-        description: 'Turn on when the vital signs screen is live (Phase 6)',
-      },
-      {
-        key: 'flow.approveResults',
-        description:
-          'Turn on when the screen to approve results is live (Phase 6)',
-      },
-    ].map((row) => ({
-      ...row,
-      value: 'false',
+    data: ['flow.vitals', 'flow.approveResults'].map((key) => ({
+      key,
+      value: 'true',
       dataType: 'boolean',
       category: 'FLOW',
     })),
@@ -1506,6 +1496,10 @@ async function main() {
   console.log(
     `  ✅ Seeded ${seededCount} medicines successfully (including potential duplicates skipped)`,
   );
+
+  await addBatches(prisma);
+  await addReference(prisma);
+  console.log('  ✅ Added batches, test ranges, procedures and interactions');
 
   console.log('\n🚀 Database seeding completed successfully!');
 }

@@ -20,6 +20,7 @@ const record = (more: Partial<RecordToCheck> = {}): RecordToCheck => ({
   outcome: 'STABLE_HOME',
   transferTo: null,
   transferReason: null,
+  transferLetter: null,
   allergyStatus: 'NONE',
   ageMonths: 400,
   weightKg: null,

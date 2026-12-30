@@ -26,6 +26,7 @@ import { PrismaUserRepository } from './repositories/prisma-user.repository';
 import { PrismaVerificationRepository } from './repositories/prisma-verification.repository';
 import { PatientCodeService } from './patient-code.service';
 import { SequenceService } from './sequence.service';
+import { PatientMerger } from '../visits/patient-merge';
 import { VisitOrders } from '../visits/visit-orders';
 import { VisitRecords } from '../visits/visit-records';
 import { VisitDesk } from '../visits/visit-desk';
@@ -132,6 +133,7 @@ import { PrismaVisitServiceOrderRepository } from './repositories/prisma-visit-s
     PatientCodeService,
     VisitStore,
     VisitDesk,
+    PatientMerger,
     VisitReader,
     VisitOrders,
     VisitRecords,
@@ -161,6 +163,7 @@ import { PrismaVisitServiceOrderRepository } from './repositories/prisma-visit-s
     PatientCodeService,
     VisitStore,
     VisitDesk,
+    PatientMerger,
     VisitReader,
     VisitOrders,
     VisitRecords,

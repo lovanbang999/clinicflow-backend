@@ -33,6 +33,8 @@ const DATA_CLASSES: { readers: Permission[]; fields: string[] }[] = [
       'outcome',
       'transferTo',
       'transferReason',
+      'transferLetter',
+      'diseaseReports',
       'addenda',
       'snapshot',
       // Between the doctors of one visit, see VisitReader
@@ -44,11 +46,14 @@ const DATA_CLASSES: { readers: Permission[]; fields: string[] }[] = [
     readers: ['vitals.read', 'care.self'],
     fields: [
       'bloodPressure',
+      'systolic',
+      'diastolic',
       'heartRate',
       'respiratoryRate',
       'temperature',
       'spO2',
       'weightKg',
+      'unusualVitals',
       'heightCm',
       'bmi',
       'bloodType',
@@ -59,9 +64,15 @@ const DATA_CLASSES: { readers: Permission[]; fields: string[] }[] = [
     fields: ['allergies', 'allergyStatus', 'allergyList', 'allergyReason'],
   },
   {
-    // The desk asks, for the queue; doctors and nurses need it before an X-ray
-    readers: ['appointment.manage', 'emr.read', 'vitals.read', 'care.self'],
-    fields: ['pregnant'],
+    // The desk asks, for the queue; doctors and technicians need it before an X-ray
+    readers: [
+      'appointment.manage',
+      'emr.read',
+      'vitals.read',
+      'result.write',
+      'care.self',
+    ],
+    fields: ['pregnant', 'mayBePregnant', 'radiationReason'],
   },
   {
     // Why somebody comes, in their own words
@@ -83,6 +94,12 @@ const DATA_CLASSES: { readers: Permission[]; fields: string[] }[] = [
       'specialistNote',
       'findings',
       'recentResults',
+      'values',
+      'files',
+      'previousResults',
+      'explanation',
+      'alert',
+      'alerts',
     ],
   },
   {
@@ -93,6 +110,7 @@ const DATA_CLASSES: { readers: Permission[]; fields: string[] }[] = [
       'prescriptionItems',
       'dosage',
       'instructions',
+      'interactionReason',
     ],
   },
   {
@@ -122,6 +140,10 @@ const DATA_CLASSES: { readers: Permission[]; fields: string[] }[] = [
       'listPrice',
       'discount',
       'discountReason',
+      'cashGiven',
+      'discountRequests',
+      'dueAmount',
+      'refundAmount',
     ],
   },
 ];
@@ -156,6 +178,9 @@ const PATIENT_CONTACT_FIELDS = [
   'emergencyContactRelation',
   'occupation',
   'ethnicity',
+  'nationality',
+  'workplace',
+  'relatives',
 ];
 const CONTACT_READERS: Permission[] = ['patient.contact', 'care.self'];
 

@@ -100,13 +100,15 @@ export type VisitEvent =
   | { type: 'VITALS_DONE' }
   | { type: 'SET_URGENT'; urgent: boolean }
   | { type: 'MISSED_CALL' }
-  | { type: 'TAKE'; doctorId: string; doctorBusy: boolean }
+  /** `early`: with some results in while others are still being made. */
+  | { type: 'TAKE'; doctorId: string; doctorBusy: boolean; early?: boolean }
   | { type: 'PAUSE'; doctorId: string }
   | { type: 'ORDER'; doctorId: string; orders: NewOrder[] }
   | { type: 'WITHDRAW'; orderId: string }
   | { type: 'DECLINE'; orderId: string; reason: string }
   | { type: 'START_ORDER'; orderId: string }
   | { type: 'RESULT'; orderId: string }
+  | { type: 'SEND_OUT'; orderId: string }
   | { type: 'APPROVE'; orderId: string }
   | { type: 'REDO'; orderId: string; newSample: boolean }
   | { type: 'SEE_RESULT'; orderId: string; doctorId: string }
@@ -362,7 +364,24 @@ function applyEvent(s: VisitState, e: VisitEvent, config: FlowConfig): void {
         block('VISIT.ORDER_FINISHED', 'The order already has a result');
       }
       requirePaid(s, o);
-      o.progress = config.approveResults ? 'AWAITING_APPROVAL' : 'APPROVED';
+      // Nobody approves an injection or a dressing: it is done
+      o.progress =
+        config.approveResults && chargeOfOrder(s, o.id)?.kind !== 'PROCEDURE'
+          ? 'AWAITING_APPROVAL'
+          : 'APPROVED';
+      return testsDone(s);
+    }
+    case 'SEND_OUT': {
+      const o = orderOf(s, e.orderId);
+      if (!config.outsideLab) {
+        block('VISIT.OUTSIDE_LAB_OFF', 'This clinic does not send samples out');
+      }
+      if (o.progress !== 'ORDERED' && o.progress !== 'IN_PROGRESS') {
+        block('VISIT.ORDER_FINISHED', 'The order already has a result');
+      }
+      requirePaid(s, o);
+      o.progress = 'IN_PROGRESS';
+      o.sentOut = true;
       return testsDone(s);
     }
     case 'APPROVE': {
@@ -502,10 +521,15 @@ function take(
   if (s.station === 'WAITING_VITALS') {
     block('VISIT.VITALS_FIRST', 'Vital signs are not measured yet');
   }
-  if (s.station === 'DIAGNOSTICS') {
+  const isEarly = !!e.early && s.orders.some((o) => o.progress === 'APPROVED');
+  if (s.station === 'DIAGNOSTICS' && !isEarly) {
     block('EMR.RESULTS_FIRST', 'Some orders are not finished');
   }
-  if (s.station !== 'WAITING_DOCTOR' && s.station !== 'AWAITING_CONCLUSION') {
+  if (
+    s.station !== 'WAITING_DOCTOR' &&
+    s.station !== 'AWAITING_CONCLUSION' &&
+    s.station !== 'DIAGNOSTICS'
+  ) {
     block('VISIT.NOT_WAITING', 'The patient is not waiting');
   }
   if (heldForFee(s, config)) {

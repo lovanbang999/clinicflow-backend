@@ -19,9 +19,12 @@ import { RequirePermission } from 'src/common/permissions/require-permission.dec
 import { CreatePrescriptionDto } from 'src/modules/medical-records/dto/create-prescription.dto';
 import {
   AddendumDto,
+  AnswerDto,
   ChargeDto,
   DiscountDto,
+  DiscountRequestDto,
   DoctorDto,
+  MedicineQuestionDto,
   MedicineStepDto,
   NotesDto,
   OpenVisitDto,
@@ -30,11 +33,11 @@ import {
   QueueQueryDto,
   ReasonDto,
   ReceiptDto,
-  RedoDto,
   ReferralDto,
   ReplacePrescriptionDto,
   SaveRecordDto,
   SignDto,
+  TakeDto,
   VitalsDto,
 } from './dto/visit.dto';
 import { VisitsService } from './visits.service';
@@ -116,9 +119,10 @@ export class VisitsController {
   @ApiOperation({ summary: 'Call the patient in' })
   take(
     @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: TakeDto,
     @CurrentUser() user: Express.User,
   ) {
-    return this.visits.take(id, user);
+    return this.visits.take(id, dto?.early ?? false, user);
   }
 
   @Post(':id/pause')
@@ -189,6 +193,17 @@ export class VisitsController {
     return this.visits.withdrawReferral(id, doctorId, user);
   }
 
+  @Put(':id/part')
+  @RequirePermission('visit.examine')
+  @ApiOperation({ summary: 'Notes of the invited doctor, not finished yet' })
+  savePart(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: NotesDto,
+    @CurrentUser() user: Express.User,
+  ) {
+    return this.visits.savePart(id, dto.notes, user);
+  }
+
   @Post(':id/finish-part')
   @HttpCode(HttpStatus.OK)
   @RequirePermission('visit.examine')
@@ -226,7 +241,7 @@ export class VisitsController {
 
   @Post('orders/:orderId/decline')
   @HttpCode(HttpStatus.OK)
-  @RequirePermission('order.create', 'visit.checkin')
+  @RequirePermission('order.create', 'visit.checkin', 'payment.collect')
   @ApiOperation({ summary: 'The patient does not want it' })
   declineOrder(
     @Param('orderId', ParseUUIDPipe) orderId: string,
@@ -234,29 +249,6 @@ export class VisitsController {
     @CurrentUser() user: Express.User,
   ) {
     return this.visits.declineOrder(orderId, dto.reason, user);
-  }
-
-  @Post('orders/:orderId/approve')
-  @HttpCode(HttpStatus.OK)
-  @RequirePermission('result.write')
-  @ApiOperation({ summary: 'Release a result to the doctor' })
-  approveResult(
-    @Param('orderId', ParseUUIDPipe) orderId: string,
-    @CurrentUser() user: Express.User,
-  ) {
-    return this.visits.approveResult(orderId, user);
-  }
-
-  @Post('orders/:orderId/redo')
-  @HttpCode(HttpStatus.OK)
-  @RequirePermission('result.write')
-  @ApiOperation({ summary: 'Do it again, free of charge' })
-  redoOrder(
-    @Param('orderId', ParseUUIDPipe) orderId: string,
-    @Body() dto: RedoDto,
-    @CurrentUser() user: Express.User,
-  ) {
-    return this.visits.redoOrder(orderId, dto.newSample, user);
   }
 
   @Post('orders/:orderId/seen')
@@ -373,6 +365,95 @@ export class VisitsController {
     return this.visits.discount(id, chargeId, dto, user);
   }
 
+  @Put(':id/discount')
+  @RequirePermission('payment.collect')
+  @ApiOperation({ summary: 'Discount on everything but medicine' })
+  discountAll(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: DiscountDto,
+    @CurrentUser() user: Express.User,
+  ) {
+    return this.visits.discountAll(id, dto, user);
+  }
+
+  @Post(':id/discount-requests')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermission('payment.collect')
+  @ApiOperation({ summary: 'Ask the owner for a larger discount' })
+  askDiscount(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: DiscountRequestDto,
+    @CurrentUser() user: Express.User,
+  ) {
+    return this.visits.askDiscount(id, dto, user);
+  }
+
+  @Get('discount-requests/waiting')
+  @RequirePermission('discount.approve')
+  @ApiOperation({ summary: 'Discounts that wait for the owner' })
+  discountRequests() {
+    return this.visits.discountRequests();
+  }
+
+  @Post('discount-requests/:requestId/approve')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermission('discount.approve')
+  @ApiOperation({ summary: 'The owner agrees' })
+  approveDiscount(
+    @Param('requestId', ParseUUIDPipe) requestId: string,
+    @CurrentUser() user: Express.User,
+  ) {
+    return this.visits.decideDiscount(requestId, 'APPROVED', user);
+  }
+
+  @Post('discount-requests/:requestId/refuse')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermission('discount.approve')
+  @ApiOperation({ summary: 'The owner does not agree' })
+  refuseDiscount(
+    @Param('requestId', ParseUUIDPipe) requestId: string,
+    @CurrentUser() user: Express.User,
+  ) {
+    return this.visits.decideDiscount(requestId, 'REFUSED', user);
+  }
+
+  @Delete('discount-requests/:requestId')
+  @RequirePermission('payment.collect')
+  @ApiOperation({ summary: 'Collect without waiting for the owner' })
+  dropDiscount(
+    @Param('requestId', ParseUUIDPipe) requestId: string,
+    @CurrentUser() user: Express.User,
+  ) {
+    return this.visits.dropDiscount(requestId, user);
+  }
+
+  @Post(':id/medicine-questions')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermission('prescription.dispense')
+  @ApiOperation({
+    summary: 'The pharmacy asks the doctor for another medicine',
+  })
+  askDoctor(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: MedicineQuestionDto,
+    @CurrentUser() user: Express.User,
+  ) {
+    return this.visits.askDoctor(id, dto, user);
+  }
+
+  @Post(':id/medicine-questions/:questionId/answer')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermission('prescription.write')
+  @ApiOperation({ summary: 'The doctor answers the pharmacy' })
+  answerPharmacy(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('questionId', ParseUUIDPipe) questionId: string,
+    @Body() dto: AnswerDto,
+    @CurrentUser() user: Express.User,
+  ) {
+    return this.visits.answerPharmacy(id, questionId, dto.answer, user);
+  }
+
   @Post(':id/receipts')
   @HttpCode(HttpStatus.OK)
   @RequirePermission('payment.collect')
@@ -411,8 +492,11 @@ export class VisitsController {
   @Get('receipts/:receiptId/print')
   @RequirePermission('invoice.read')
   @ApiOperation({ summary: 'The receipt as a page for the 80 mm printer' })
-  async printReceipt(@Param('receiptId', ParseUUIDPipe) receiptId: string) {
-    const html = await this.visits.printReceipt(receiptId);
+  async printReceipt(
+    @Param('receiptId', ParseUUIDPipe) receiptId: string,
+    @CurrentUser() user: Express.User,
+  ) {
+    const html = await this.visits.printReceipt(receiptId, user);
     return new StreamableFile(Buffer.from(html), {
       type: 'text/html; charset=utf-8',
     });

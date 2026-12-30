@@ -5,12 +5,16 @@ import {
   Prisma,
   RecordRetention,
   VisitOutcome,
+  MedicineQuestion,
 } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import { ApiException } from 'src/common/exceptions/api.exception';
 import { getClinicTodayUtc } from 'src/common/utils/date.util';
+import { takeFromStock } from '../stock/stock';
 import {
+  Interaction,
   PrescribedItem,
+  interactionsOf,
   isSmallChild,
   newPrescriptionCode,
   problemOf,
@@ -19,13 +23,17 @@ import { checkRecord } from './record-check';
 import { keepUntil, sealOf, toPlainJson } from './record-seal';
 import type { NewCharge } from './visit-flow';
 import { ageInMonths } from './visit-queue';
+import { needsWeight, readPressure, unusualVitals } from './vitals-check';
 import { PrismaService } from '../database/prisma/prisma.service';
 import { VisitStore } from './visit-store';
 
 type Tx = Prisma.TransactionClient;
 
 export interface VitalsInput {
+  /** "120/80": screens and papers that show text. Follows the two numbers. */
   bloodPressure?: string;
+  systolic?: number;
+  diastolic?: number;
   heartRate?: number;
   respiratoryRate?: number;
   temperature?: number;
@@ -57,6 +65,9 @@ export interface RecordInput extends VitalsInput {
   transferTo?: string;
   transferReason?: string;
   retention?: RecordRetention;
+  transferLetter?: Prisma.InputJsonObject;
+  /** The version the doctor was looking at. Refused when somebody saved since. */
+  version?: number;
 }
 
 export interface PrescriptionItemInput {
@@ -75,6 +86,7 @@ export interface PrescriptionItemInput {
   visitServiceOrderId?: string;
   labOrderId?: string;
   allergyReason?: string;
+  interactionReason?: string;
 }
 
 export interface PrescriptionInput {
@@ -95,7 +107,13 @@ const recordRows = {
       items: { include: { medicine: true }, orderBy: { sortOrder: 'asc' } },
     },
   },
-  visitServiceOrders: { orderBy: { createdAt: 'asc' } },
+  visitServiceOrders: {
+    include: {
+      values: { orderBy: { sortOrder: 'asc' } },
+      procedure: { include: { medicines: true } },
+    },
+    orderBy: { createdAt: 'asc' },
+  },
 } as const satisfies Prisma.MedicalRecordInclude;
 
 type RecordRow = Prisma.MedicalRecordGetPayload<{ include: typeof recordRows }>;
@@ -138,14 +156,50 @@ export class VisitRecords {
     visitId: string,
     vitals: VitalsInput,
     actorId: string,
+    confirmed = true,
   ): Promise<void> {
     return this.store.transaction(async (tx) => {
+      const { row } = await this.store.read(tx, visitId);
+      await this.checkVitals(tx, row, vitals, confirmed);
       await this.store.move(tx, visitId, { type: 'VITALS_DONE' }, actorId);
       await tx.medicalRecord.update({
         where: { visitId },
         data: this.vitalsData(vitals),
       });
     });
+  }
+
+  /** Unusual numbers are often typing errors: somebody has to say they are right. */
+  private async checkVitals(
+    tx: Tx,
+    visit: { patientProfileId: string; visitDate: Date },
+    vitals: VitalsInput,
+    confirmed: boolean,
+  ): Promise<void> {
+    const { dateOfBirth } = await tx.patientProfile.findUniqueOrThrow({
+      where: { id: visit.patientProfileId },
+      select: { dateOfBirth: true },
+    });
+    const months = dateOfBirth
+      ? ageInMonths(dateOfBirth, visit.visitDate)
+      : null;
+    if (needsWeight(months) && !vitals.weightKg) {
+      throw new ApiException(
+        'VITALS.WEIGHT_NEEDED',
+        'A child under 6 has to be weighed',
+        HttpStatus.UNPROCESSABLE_ENTITY,
+      );
+    }
+    const unusual = confirmed ? [] : unusualVitals(vitals, months);
+    if (unusual.length > 0) {
+      throw new ApiException(
+        'VITALS.CONFIRM',
+        `Unusual: ${unusual.join(', ')}`,
+        HttpStatus.UNPROCESSABLE_ENTITY,
+        'Measure again or confirm',
+        { fields: unusual.join(',') },
+      );
+    }
   }
 
   /** Only the fields that are given change. */
@@ -167,6 +221,20 @@ export class VisitRecords {
   ): Promise<void> {
     const { state } = await this.store.read(tx, visitId);
     if (state.status !== 'OPEN') this.refuseEnded();
+    if (input.version !== undefined) {
+      const { version } = await tx.medicalRecord.findUniqueOrThrow({
+        where: { visitId },
+        select: { version: true },
+      });
+      if (version !== input.version) {
+        throw new ApiException(
+          'EMR.VERSION_CONFLICT',
+          'Somebody else changed this record',
+          HttpStatus.CONFLICT,
+          'Load the record again',
+        );
+      }
+    }
     const { followUpDate, organExam, secondaryDiagnoses } = input;
     const concludes = !!(input.diagnosisName ?? input.diagnosisCode);
     await tx.medicalRecord.update({
@@ -194,6 +262,7 @@ export class VisitRecords {
         transferTo: input.transferTo,
         transferReason: input.transferReason,
         retention: input.retention,
+        transferLetter: input.transferLetter,
         ...(concludes && { diagnosedAt: new Date() }),
         ...(input.chiefComplaint && { symptomsAt: new Date() }),
         version: { increment: 1 },
@@ -204,8 +273,15 @@ export class VisitRecords {
 
   private vitalsData(v: VitalsInput) {
     const { weightKg, heightCm } = v;
+    const pressure =
+      v.systolic && v.diastolic
+        ? { systolic: v.systolic, diastolic: v.diastolic }
+        : readPressure(v.bloodPressure);
     return {
-      bloodPressure: v.bloodPressure,
+      ...pressure,
+      bloodPressure: pressure
+        ? `${pressure.systolic}/${pressure.diastolic}`
+        : v.bloodPressure,
       heartRate: v.heartRate,
       respiratoryRate: v.respiratoryRate,
       temperature: v.temperature,
@@ -233,10 +309,22 @@ export class VisitRecords {
         HttpStatus.BAD_REQUEST,
       );
     }
-    await tx.visitDoctor.update({
-      where: { visitId_doctorId: { visitId, doctorId } },
+    const { count } = await tx.visitDoctor.updateMany({
+      where: {
+        visitId,
+        doctorId,
+        role: 'INVITED',
+        status: { in: ['WAITING', 'EXAMINING'] },
+      },
       data: { notes },
     });
+    if (count === 0) {
+      throw new ApiException(
+        'VISIT.PART_CLOSED',
+        'This part is not open',
+        HttpStatus.CONFLICT,
+      );
+    }
   }
 
   // ── The prescription ───────────────────────────────────────────────────
@@ -301,9 +389,10 @@ export class VisitRecords {
     inputs: PrescriptionItemInput[] = [],
   ) {
     const ids = inputs.flatMap((i) => i.medicineId ?? []);
-    const [catalogue, patient] = await Promise.all([
+    const [catalogue, patient, interactions] = await Promise.all([
       tx.medicine.findMany({ where: { id: { in: ids }, isActive: true } }),
       this.patientOf(tx, record.patientProfileId),
+      tx.drugInteraction.findMany(),
     ]);
     const medicines = new Map(catalogue.map((m) => [m.id, m]));
     const problem = problemOf(
@@ -313,6 +402,7 @@ export class VisitRecords {
       })),
       patient.allergyList.map((a) => a.substance),
       this.diagnosisCodes(record),
+      interactions,
     );
     if (problem) {
       throw new ApiException(
@@ -343,6 +433,7 @@ export class VisitRecords {
         visitServiceOrderId: input.visitServiceOrderId ?? input.labOrderId,
         unitPrice: medicine.defaultPrice,
         allergyReason: input.allergyReason?.trim() || null,
+        interactionReason: input.interactionReason?.trim() || null,
       };
     });
   }
@@ -358,7 +449,21 @@ export class VisitRecords {
   async missing(visitId: string) {
     const record = await this.recordOf(this.prisma, visitId);
     const patient = await this.patientOf(this.prisma, record.patientProfileId);
-    return this.check(record, patient);
+    const interactions = await this.prisma.drugInteraction.findMany();
+    const codes = this.diagnosisCodes(record).flatMap((code) => code ?? []);
+    return {
+      ...this.check(record, patient, interactions),
+      interactions: interactionsOf(
+        record.prescription?.items ?? [],
+        interactions,
+      ),
+      notifiable: await this.notifiable(this.prisma, codes),
+    };
+  }
+
+  /** Diseases the commune health station has to hear about within 24 hours. */
+  private notifiable(tx: Tx, codes: string[]) {
+    return tx.notifiableDisease.findMany({ where: { code: { in: codes } } });
   }
 
   /**
@@ -375,7 +480,11 @@ export class VisitRecords {
       await this.store.read(tx, visitId); // Locks: nobody edits while it is signed
       const record = await this.recordOf(tx, visitId);
       const patient = await this.patientOf(tx, record.patientProfileId);
-      const { required } = this.check(record, patient);
+      const { required } = this.check(
+        record,
+        patient,
+        await tx.drugInteraction.findMany(),
+      );
       const { prescription } = record;
 
       await this.store.move(
@@ -414,6 +523,20 @@ export class VisitRecords {
           ),
         },
       });
+      const diseases = await this.notifiable(
+        tx,
+        this.diagnosisCodes(record).flatMap((code) => code ?? []),
+      );
+      await tx.diseaseReport.createMany({
+        data: diseases.map(({ code, name }) => ({
+          visitId,
+          code,
+          name,
+          detectedAt: signedAt,
+          detectedById: doctorId,
+        })),
+        skipDuplicates: true,
+      });
       const content = await this.contentToSeal(tx, visitId);
       await tx.medicalRecordSnapshot.create({
         data: {
@@ -427,7 +550,11 @@ export class VisitRecords {
     });
   }
 
-  private check(record: RecordRow, patient: PatientRow) {
+  private check(
+    record: RecordRow,
+    patient: PatientRow,
+    interactions: Interaction[],
+  ) {
     const items = record.prescription?.items ?? [];
     const result = checkRecord({
       ...record,
@@ -443,6 +570,7 @@ export class VisitRecords {
       items,
       patient.allergyList.map((a) => a.substance),
       this.diagnosisCodes(record),
+      interactions,
     );
     if (problem) result.required.push('prescriptionProblem');
     return result;
@@ -517,6 +645,9 @@ export class VisitRecords {
         abnormalNote: o.abnormalNote,
         specialistNote: o.specialistNote,
         completedAt: o.completedAt,
+        values: o.values.map((v) => ({ ...v, id: undefined })),
+        explanation: o.explanation,
+        procedure: o.procedure,
       })),
       prescription: prescription && {
         code: prescription.code,
@@ -581,6 +712,14 @@ export class VisitRecords {
         throw new ApiException(
           'PRESCRIPTION.NOT_SIGNED',
           'There is no signed prescription to replace',
+          HttpStatus.CONFLICT,
+        );
+      }
+      const days = Math.max(5, ...old.items.map((i) => i.durationDays ?? 0));
+      if (Date.now() > old.signedAt.getTime() + days * 86_400_000) {
+        throw new ApiException(
+          'PRESCRIPTION.TOO_OLD',
+          'The prescription is used up: the patient needs a new visit',
           HttpStatus.CONFLICT,
         );
       }
@@ -669,19 +808,17 @@ export class VisitRecords {
       const { prescription } = await this.recordOf(tx, visitId);
       for (const item of prescription?.items ?? []) {
         if (!item.medicineId) continue; // Written before the catalogue was required
-        const { count } = await tx.medicine.updateMany({
-          where: { id: item.medicineId, stockQuantity: { gte: item.quantity } },
-          data: { stockQuantity: { decrement: item.quantity } },
-        });
-        if (count === 0) {
-          throw new ApiException(
-            'MEDICINE.OUT_OF_STOCK',
-            `Not enough ${item.medicineName} in stock`,
-            HttpStatus.CONFLICT,
-            'The medicine cannot be handed out',
-            { medicine: item.medicineName },
-          );
-        }
+        await takeFromStock(
+          tx,
+          {
+            medicineId: item.medicineId,
+            medicineName: item.medicineName,
+            quantity: item.quantity,
+            prescriptionItemId: item.id,
+            visitId,
+          },
+          actorId,
+        );
       }
       if (prescription && pharmacyInvoiceId) {
         await tx.prescription.update({
@@ -741,6 +878,54 @@ export class VisitRecords {
         },
       });
     });
+  }
+
+  // ── Between the pharmacy and the doctor ────────────────────────────────
+
+  askDoctor(
+    visitId: string,
+    input: { medicineName: string; question: string },
+    actorId: string,
+  ): Promise<MedicineQuestion> {
+    return this.store.transaction(async (tx) => {
+      await this.store.read(tx, visitId);
+      const { prescription } = await this.recordOf(tx, visitId);
+      if (prescription?.dispenseStatus !== 'WAITING') {
+        throw new ApiException(
+          'PRESCRIPTION.NOT_WAITING',
+          'No prescription is waiting at the pharmacy',
+          HttpStatus.CONFLICT,
+        );
+      }
+      return tx.medicineQuestion.create({
+        data: {
+          visitId,
+          prescriptionId: prescription.id,
+          askedById: actorId,
+          ...input,
+        },
+      });
+    });
+  }
+
+  async answerPharmacy(
+    visitId: string,
+    id: string,
+    answer: string,
+    actorId: string,
+  ): Promise<MedicineQuestion> {
+    const { count } = await this.prisma.medicineQuestion.updateMany({
+      where: { id, visitId, answeredAt: null },
+      data: { answer, answeredById: actorId, answeredAt: new Date() },
+    });
+    if (count === 0) {
+      throw new ApiException(
+        'PRESCRIPTION.ANSWERED',
+        'This question is already answered',
+        HttpStatus.CONFLICT,
+      );
+    }
+    return this.prisma.medicineQuestion.findUniqueOrThrow({ where: { id } });
   }
 
   allergiesOf(patientProfileId: string) {

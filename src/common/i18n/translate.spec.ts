@@ -43,6 +43,15 @@ describe('formats', () => {
     expect(formatDate('vi', '2026-12-08T00:00:00Z')).toBe('08/12/2026');
   });
 
+  it('writes out the days of a leave', () => {
+    const { content } = renderNotification('en', 'LEAVE_APPROVED', {
+      from: '2027-01-04T00:00:00.000Z',
+      to: '2027-01-05T00:00:00.000Z',
+    });
+    expect(content).toContain('04 Jan 2027');
+    expect(content).toContain('05 Jan 2027');
+  });
+
   it('uses the day of the clinic, not of the server', () => {
     expect(formatDate('en', '2026-12-07T18:00:00Z')).toBe('08 Dec 2026');
   });

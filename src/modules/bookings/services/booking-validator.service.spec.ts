@@ -44,6 +44,8 @@ describe('BookingValidatorService', () => {
       findActiveBookingForPatient: jest.fn(),
       countActiveBookingsForDoctorInSlot: jest.fn(),
       findSlotReservations: jest.fn(),
+      findDoctorOffDay: jest.fn().mockResolvedValue(null),
+      findDoctorBreakTimes: jest.fn().mockResolvedValue([]),
     };
 
     userRepository = {
@@ -320,6 +322,36 @@ describe('BookingValidatorService', () => {
       bookingRepository.findActiveBookingForPatient!.mockResolvedValue(null);
 
       await expect(service.validateBooking(mockDto)).resolves.toBeUndefined();
+    });
+
+    it('refuses a day on which the doctor is away', async () => {
+      profileRepository.findPatientProfileById!.mockResolvedValue({
+        id: 'patient-1',
+      });
+      userRepository.findById!.mockResolvedValue({
+        id: 'doctor-1',
+        accountType: 'STAFF',
+        roles: ['DOCTOR'],
+        isActive: true,
+      });
+      catalogRepository.findServiceById!.mockResolvedValue({
+        id: 'service-1',
+        isActive: true,
+      });
+      bookingRepository.findDoctorWorkingHours!.mockResolvedValue({
+        startTime: '08:00',
+        endTime: '17:00',
+      });
+      bookingRepository.findActiveBookingForPatient!.mockResolvedValue(null);
+
+      bookingRepository.findDoctorOffDay!.mockResolvedValue({
+        status: 'APPROVED',
+      });
+      await expect(service.validateBooking(mockDto)).rejects.toMatchObject({
+        response: expect.objectContaining({
+          messageCode: MessageCodes.BOOKING_DOCTOR_OFF,
+        }) as unknown,
+      });
     });
   });
 

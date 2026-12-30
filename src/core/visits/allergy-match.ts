@@ -24,6 +24,16 @@ const FAMILIES: { names: string[]; members: string[] }[] = [
     ],
   },
   {
+    names: ['macrolid', 'macrolide'],
+    members: [
+      'erythromycin',
+      'clarithromycin',
+      'azithromycin',
+      'roxithromycin',
+      'spiramycin',
+    ],
+  },
+  {
     names: ['cephalosporin', 'cephalosporine'],
     members: ['cef', 'ceph'],
   },
@@ -64,6 +74,7 @@ export interface AllergyMedicine {
 export function findAllergy(
   medicine: AllergyMedicine,
   substances: string[],
+  withFamilies = true,
 ): string | null {
   const contents = toSearchTerm(
     [medicine.genericName, medicine.brandName, medicine.ingredients]
@@ -72,13 +83,13 @@ export function findAllergy(
   );
   return (
     substances.find((substance) =>
-      termsOf(substance).some((term) => contents.includes(term)),
+      termsOf(substance, withFamilies).some((term) => contents.includes(term)),
     ) ?? null
   );
 }
 
 /** "Penicillin (nổi mẩn), tôm" is two substances; a family stands for its members. */
-function termsOf(substance: string): string[] {
+function termsOf(substance: string, withFamilies: boolean): string[] {
   const words = toSearchTerm(substance.replace(/\([^)]*\)/g, ' '))
     .split(/[,;/+\n]| va | and /)
     .map((part) =>
@@ -87,6 +98,7 @@ function termsOf(substance: string): string[] {
         .trim(),
     )
     .filter((part) => part.length > 2);
+  if (!withFamilies) return words;
   const families = FAMILIES.filter(({ names, members }) =>
     words.some((word) =>
       [...names, ...members.filter((m) => m.length > 4)].some((name) =>

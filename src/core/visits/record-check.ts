@@ -30,6 +30,7 @@ export interface RecordToCheck {
   outcome: VisitOutcome | null;
   transferTo: string | null;
   transferReason: string | null;
+  transferLetter: unknown;
   allergyStatus: AllergyStatus;
   ageMonths: number | null;
   weightKg: number | null;
@@ -71,7 +72,8 @@ export function checkRecord(r: RecordToCheck): {
       ['outcome', !r.outcome],
       [
         'transfer',
-        transferred && !(has(r.transferTo) && has(r.transferReason)),
+        transferred &&
+          !(has(r.transferTo) && has(r.transferReason) && r.transferLetter),
       ],
     ]),
     advised: missing([

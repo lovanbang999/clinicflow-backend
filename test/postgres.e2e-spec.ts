@@ -40,6 +40,7 @@ describe('PostgreSQL (e2e)', () => {
   let orders: PrismaVisitServiceOrderRepository;
   let sequence: SequenceService;
   let store: VisitStore;
+  let visitOrders: VisitOrders;
   let doctorId: string;
   let service: { id: string; name: string };
   let patientIds: string[];
@@ -99,6 +100,7 @@ describe('PostgreSQL (e2e)', () => {
     profiles = module.get(PrismaProfileRepository);
     orders = module.get(PrismaVisitServiceOrderRepository);
     store = module.get(VisitStore);
+    visitOrders = module.get(VisitOrders);
 
     const doctor = await prisma.user.create({
       data: {
@@ -111,6 +113,14 @@ describe('PostgreSQL (e2e)', () => {
       },
     });
     doctorId = doctor.id;
+    await prisma.cashShift.create({
+      data: {
+        number: RUN,
+        cashierId: doctorId,
+        openingCash: 0,
+        expectedOpening: 0,
+      },
+    });
     service = await prisma.service.create({
       data: {
         name: `Khám ${RUN}`,
@@ -337,7 +347,18 @@ describe('PostgreSQL (e2e)', () => {
         ),
       );
       expect(errors).toEqual([]);
-      expect(done.filter((result) => result.advanced)).toHaveLength(1);
+      // Nobody goes back to the doctor before the results are approved
+      expect(done.filter((result) => result.advanced)).toHaveLength(0);
+
+      const approvals = await race(
+        orderIds.map((id) => () => visitOrders.approve(id, doctorId)),
+      );
+      expect(approvals.errors).toEqual([]);
+      const { visit } = await prisma.visitServiceOrder.findUniqueOrThrow({
+        where: { id: orderIds[0] },
+        select: { visit: { select: { station: true } } },
+      });
+      expect(visit?.station).toBe('AWAITING_CONCLUSION');
     });
   });
 
@@ -468,6 +489,7 @@ describe('PostgreSQL (e2e)', () => {
     });
     await pay(feeInvoiceId);
     const placed = await store.transaction(async (tx) => {
+      await store.move(tx, visitId, { type: 'VITALS_DONE' }, doctorId);
       await store.take(tx, visitId, doctorId);
       return store.order(
         tx,

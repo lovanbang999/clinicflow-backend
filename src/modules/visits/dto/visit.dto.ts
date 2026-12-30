@@ -34,6 +34,7 @@ import {
   ValidatorConstraintInterface,
 } from 'class-validator';
 import { TEXT_LIMIT } from 'src/common/constants/text-limit.const';
+import { Id, OneOf, Text, Whole, Yes } from 'src/common/dto/fields';
 import { ORGAN_SYSTEMS } from 'src/core/visits/record-check';
 import { CreatePrescriptionDto } from 'src/modules/medical-records/dto/create-prescription.dto';
 import { SaveDiagnosisDto } from 'src/modules/medical-records/dto/save-diagnosis.dto';
@@ -72,6 +73,9 @@ export class OpenVisitDto {
   @IsBoolean()
   pregnant?: boolean;
 
+  @Text({ optional: true, description: 'Why the patient came' })
+  patientNotes?: string;
+
   @ApiPropertyOptional({
     description: 'Services the patient came for, instead of a consultation',
   })
@@ -100,6 +104,12 @@ export class VitalsDto {
   @IsString()
   @MaxLength(20)
   bloodPressure?: string;
+
+  @Whole({ min: 50, max: 260, optional: true })
+  systolic?: number;
+
+  @Whole({ min: 20, max: 160, optional: true })
+  diastolic?: number;
 
   @ApiPropertyOptional()
   @IsOptional()
@@ -142,6 +152,39 @@ export class VitalsDto {
   @Min(20)
   @Max(260)
   heightCm?: number;
+
+  @Yes({ optional: true, description: 'Unusual numbers were measured again' })
+  confirmed?: boolean;
+}
+
+/** What goes with the patient to another hospital. */
+export const TRANSFER_REASONS = [
+  'BEYOND_CAPABILITY',
+  'TECHNICAL_LEVEL',
+  'PATIENT_REQUEST',
+] as const;
+
+export class TransferLetterDto {
+  @Text({ max: TEXT_LIMIT.LONG })
+  condition: string;
+
+  @Text({ max: TEXT_LIMIT.LONG })
+  treatment: string;
+
+  @Text({ max: TEXT_LIMIT.LONG, optional: true })
+  plan?: string;
+
+  @OneOf(['AMBULANCE_115', 'RECEIVER_AMBULANCE', 'ON_OWN'])
+  transport: string;
+
+  @Yes({ optional: true })
+  emergency?: boolean;
+
+  @Text({ max: TEXT_LIMIT.SHORT, optional: true })
+  companion?: string;
+
+  @Text({ max: TEXT_LIMIT.SHORT, optional: true })
+  contact?: string;
 }
 
 @ValidatorConstraint({ name: 'organExam' })
@@ -231,6 +274,18 @@ export class SaveRecordDto extends IntersectionType(
   @IsOptional()
   @IsEnum(VisitOutcome)
   outcome?: VisitOutcome;
+
+  @OneOf(TRANSFER_REASONS, { optional: true })
+  transferReason?: string;
+
+  @ApiPropertyOptional({ type: TransferLetterDto })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => TransferLetterDto)
+  transferLetter?: TransferLetterDto;
+
+  @Whole({ optional: true, description: 'The version that was on the screen' })
+  version?: number;
 }
 
 export class OrderDto {
@@ -259,6 +314,12 @@ export class OrderDto {
   @IsOptional()
   @IsDateString()
   expectedAt?: string;
+
+  @Text({ optional: true, description: 'Already ordered in this visit: why' })
+  repeatReason?: string;
+
+  @Text({ optional: true, description: 'An X-ray although pregnant: why' })
+  radiationReason?: string;
 }
 
 export class OrdersDto {
@@ -271,18 +332,21 @@ export class OrdersDto {
   items: OrderDto[];
 }
 
+export class TakeDto {
+  @ApiPropertyOptional({
+    description: 'Before every result is in, when one has arrived',
+  })
+  @IsOptional()
+  @IsBoolean()
+  early?: boolean;
+}
+
 export class ReasonDto {
   @ApiProperty()
   @IsString()
   @IsNotEmpty()
   @MaxLength(TEXT_LIMIT.NOTE)
   reason: string;
-}
-
-export class RedoDto {
-  @ApiProperty({ description: 'The patient has to give another sample' })
-  @IsBoolean()
-  newSample: boolean;
 }
 
 export class ReferralDto {
@@ -348,6 +412,12 @@ export class MedicineStepDto {
   @ApiProperty({ enum: MEDICINE_STEPS })
   @IsIn(MEDICINE_STEPS)
   status: (typeof MEDICINE_STEPS)[number];
+
+  @Yes({
+    optional: true,
+    description: 'With DISPENSED: the patient said their own name and birthday',
+  })
+  identityChecked?: boolean;
 }
 
 export class ChargeDto {
@@ -392,6 +462,24 @@ export class DiscountDto {
   reason: (typeof DISCOUNT_REASONS)[number];
 }
 
+export class DiscountRequestDto extends DiscountDto {
+  @Text({ optional: true })
+  note?: string;
+}
+
+export class MedicineQuestionDto {
+  @Text({ max: TEXT_LIMIT.SHORT })
+  medicineName: string;
+
+  @Text({ min: 5 })
+  question: string;
+}
+
+export class AnswerDto {
+  @Text()
+  answer: string;
+}
+
 /** Insurance is not offered: this clinic has no contract with the fund. */
 const METHODS = [
   PaymentMethod.CASH,
@@ -417,6 +505,12 @@ export class ReceiptDto {
   @ApiProperty({ enum: METHODS })
   @IsIn(METHODS)
   method: PaymentMethod;
+
+  @Whole({ optional: true, description: 'Cash the patient handed over' })
+  cashGiven?: number;
+
+  @Id({ optional: true, description: 'Makes sending twice harmless' })
+  idempotencyKey?: string;
 
   @ApiPropertyOptional()
   @IsOptional()

@@ -3,6 +3,7 @@ import {
   NestInterceptor,
   ExecutionContext,
   CallHandler,
+  StreamableFile,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { Observable } from 'rxjs';
@@ -59,6 +60,10 @@ export class TransformInterceptor<T> implements NestInterceptor<
 
     return next.handle().pipe(
       map((data: unknown): ApiResponse<unknown> => {
+        // A page or a file is sent as it is, not inside JSON
+        if (data instanceof StreamableFile) {
+          return data as unknown as ApiResponse<unknown>;
+        }
         // If data is already in our standard ApiResponse format (backward-compatibility), pass it through directly
         const isApiResponse = (val: unknown): val is ExpectedApiResponse => {
           return (

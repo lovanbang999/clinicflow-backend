@@ -23,6 +23,7 @@ export const PERMISSIONS = [
   'patient.edit',
   'patient.health.edit', // allergies and long-term conditions on the profile
   'patient.export',
+  'patient.merge', // two profiles of one person
   // Medical records
   'emr.read', // for doctors: only patients in their care, see PatientAccessService
   'emr.read.all',
@@ -38,6 +39,10 @@ export const PERMISSIONS = [
   'prescription.read',
   'prescription.write',
   'prescription.dispense',
+  'stock.manage', // batches: receive, count, recall
+  'procedure.do', // injections, dressings and the like
+  'incident.report',
+  'disease.report', // to the commune health station
   'emergency.open',
   'emergency.review',
   'audit.read',
@@ -45,6 +50,7 @@ export const PERMISSIONS = [
   'invoice.read',
   'invoice.edit',
   'payment.collect',
+  'cash.receive', // the drawer of somebody who ends a shift
   'discount.approve', // more than the cashier may give, see FlowConfig
   // Running the clinic
   'catalog.edit', // services, medicines, rooms and what they cost
@@ -81,6 +87,7 @@ export const ROLE_PERMISSIONS: Record<StaffRole, readonly Permission[]> = {
     'patient.edit',
     'order.read',
     'schedule.read',
+    'incident.report',
     'report.frontdesk',
   ],
   CASHIER: [
@@ -90,8 +97,8 @@ export const ROLE_PERMISSIONS: Record<StaffRole, readonly Permission[]> = {
     'invoice.read',
     'invoice.edit',
     'payment.collect',
-    // Until the pharmacy has its own screen, paying for medicine also hands it out
-    'prescription.dispense',
+    'cash.receive',
+    'incident.report',
     'report.cashdesk',
   ],
   NURSE: [
@@ -102,6 +109,8 @@ export const ROLE_PERMISSIONS: Record<StaffRole, readonly Permission[]> = {
     'vitals.write',
     'allergy.read',
     'order.read',
+    'procedure.do',
+    'incident.report',
     'schedule.read',
   ],
   DOCTOR: [
@@ -122,17 +131,28 @@ export const ROLE_PERMISSIONS: Record<StaffRole, readonly Permission[]> = {
     'result.write',
     'prescription.read',
     'prescription.write',
+    'procedure.do',
+    'incident.report',
+    'disease.report',
     'emergency.open',
     'schedule.read',
     'schedule.own',
     'report.own',
   ],
-  TECHNICIAN: ['account.self', 'order.read', 'result.read', 'result.write'],
+  TECHNICIAN: [
+    'account.self',
+    'order.read',
+    'result.read',
+    'result.write',
+    'incident.report',
+  ],
   PHARMACIST: [
     'account.self',
     'allergy.read',
     'prescription.read',
     'prescription.dispense',
+    'stock.manage',
+    'incident.report',
   ],
   CLINICAL_LEAD: [
     'account.self',
@@ -142,6 +162,7 @@ export const ROLE_PERMISSIONS: Record<StaffRole, readonly Permission[]> = {
     'patient.edit',
     'patient.health.edit',
     'patient.export',
+    'patient.merge',
     'emr.read',
     'emr.read.all',
     'vitals.read',
@@ -149,6 +170,8 @@ export const ROLE_PERMISSIONS: Record<StaffRole, readonly Permission[]> = {
     'order.read',
     'result.read',
     'prescription.read',
+    'incident.report',
+    'disease.report',
     'emergency.review',
     'audit.read',
   ],
@@ -161,6 +184,8 @@ export const ROLE_PERMISSIONS: Record<StaffRole, readonly Permission[]> = {
     'schedule.manage',
     'timeoff.approve',
     'discount.approve',
+    'cash.receive',
+    'incident.report',
     'report.revenue',
   ],
 };

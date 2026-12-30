@@ -37,6 +37,15 @@ export function translateResponse<T>(
     for (const [key, content] of Object.entries(value)) {
       result[key] = copy(content);
     }
+    // An order names its service itself. Screens show the translated name;
+    // printed records are made elsewhere, from the name that was ordered.
+    if (
+      typeof value.serviceId === 'string' &&
+      typeof value.serviceName === 'string'
+    ) {
+      const name = texts.get(value.serviceId)?.[locale]?.name;
+      if (name) result.serviceName = name;
+    }
     const own = typeof value.id === 'string' ? texts.get(value.id) : undefined;
     if (!own) return result;
 

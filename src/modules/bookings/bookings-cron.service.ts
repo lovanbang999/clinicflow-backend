@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { Cron, CronExpression } from '@nestjs/schedule';
+import { Cron } from '@nestjs/schedule';
 import { BookingsService } from './bookings.service';
 import { QueueService } from 'src/modules/queue/queue.service';
 import {
@@ -7,6 +7,11 @@ import {
   IBookingRepository,
 } from 'src/core/database/interfaces/booking.repository.interface';
 import { Inject } from '@nestjs/common';
+import {
+  CLINIC_TIMEZONE,
+  getClinicTimeString,
+  getClinicTodayUtc,
+} from 'src/common/utils/date.util';
 
 @Injectable()
 export class BookingsCronService {
@@ -20,30 +25,16 @@ export class BookingsCronService {
   ) {}
 
   /**
-   * No-show timeout: Auto-mark pre-bookings as NO_SHOW if the patient
-   * hasn't checked in within 15 minutes AFTER their scheduled appointment time.
-   *
-   * Walk-in bookings are excluded — they have no fixed scheduled time.
-   * Runs every 5 minutes.
+   * Whoever has not come when the clinic closes did not come. During the day
+   * the front desk decides: a late patient is on the way more often than not.
    */
-  @Cron(CronExpression.EVERY_5_MINUTES)
+  @Cron('0 22 * * *', { timeZone: CLINIC_TIMEZONE })
   async handleAutoNoShow() {
-    this.logger.debug('Running auto-no-show check for pre-bookings...');
+    const today = getClinicTodayUtc();
+    const cutoffTimeStr = getClinicTimeString();
 
-    const now = new Date();
-    const today = now.toISOString().split('T')[0];
-    const currentTimeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-
-    // Calculate the cutoff time: 15 minutes ago (HH:mm string)
-    const cutoffDate = new Date(now.getTime() - 15 * 60 * 1000);
-    const cutoffTimeStr = `${String(cutoffDate.getHours()).padStart(2, '0')}:${String(cutoffDate.getMinutes()).padStart(2, '0')}`;
-
-    void currentTimeStr;
-
-    // Find pre-bookings that are PENDING/CONFIRMED today, where
-    // their startTime was more than 15 minutes ago and patient hasn't checked in.
     const overdueBookings = await this.bookingRepository.findOverduePreBookings(
-      new Date(today),
+      today,
       cutoffTimeStr,
     );
 
@@ -59,7 +50,7 @@ export class BookingsCronService {
       try {
         await this.bookingsService.markNoShow(booking.id, null);
         this.logger.log(
-          `Pre-booking ${booking.bookingCode} auto-marked as NO_SHOW (15-min timeout)`,
+          `Pre-booking ${booking.bookingCode} auto-marked as NO_SHOW`,
         );
 
         // After freeing the slot, recalculate estimated times for walk-ins

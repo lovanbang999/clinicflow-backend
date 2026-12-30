@@ -7,6 +7,9 @@ import { PatientFilterInput } from '../types/user.repository.types';
 import { getSkip } from 'src/common/utils/pagination.util';
 import { containsText, matchesSearch } from 'src/common/utils/search-text.util';
 
+/** A profile joined into another one is kept for its old code only. */
+const NOT_MERGED = { mergedIntoId: null };
+
 @Injectable()
 export class PrismaProfileRepository implements IProfileRepository {
   constructor(private readonly prisma: PrismaService) {}
@@ -136,7 +139,7 @@ export class PrismaProfileRepository implements IProfileRepository {
     const pLimit = parseInt(String(limit), 10) || 10;
     const skip = (pPage - 1) * pLimit;
 
-    const where: Prisma.PatientProfileWhereInput = {};
+    const where: Prisma.PatientProfileWhereInput = { ...NOT_MERGED };
 
     if (search) {
       where.OR = [matchesSearch(search), { nationalId: containsText(search) }];
@@ -199,18 +202,19 @@ export class PrismaProfileRepository implements IProfileRepository {
   }
 
   countTotalPatients(): Promise<number> {
-    return this.prisma.patientProfile.count();
+    return this.prisma.patientProfile.count({ where: NOT_MERGED });
   }
 
   countPatientsCreatedAfter(date: Date): Promise<number> {
     return this.prisma.patientProfile.count({
-      where: { createdAt: { gte: date } },
+      where: { ...NOT_MERGED, createdAt: { gte: date } },
     });
   }
 
   countPatientsByDateRange(gte: Date, lte?: Date): Promise<number> {
     return this.prisma.patientProfile.count({
       where: {
+        ...NOT_MERGED,
         createdAt: {
           gte,
           ...(lte ? { lte } : {}),
@@ -283,7 +287,7 @@ export class PrismaProfileRepository implements IProfileRepository {
     const { search, gender, status, bloodType, patientCode, isGuest } = filters;
     const skip = getSkip(page, limit);
 
-    const where: Prisma.PatientProfileWhereInput = {};
+    const where: Prisma.PatientProfileWhereInput = { ...NOT_MERGED };
 
     if (isGuest !== undefined) {
       where.isGuest = isGuest;
@@ -498,15 +502,18 @@ export class PrismaProfileRepository implements IProfileRepository {
       newThisMonth,
       newLastMonth,
     ] = await Promise.all([
-      this.prisma.patientProfile.count({}),
+      this.prisma.patientProfile.count({ where: NOT_MERGED }),
       this.prisma.patientProfile.count({
-        where: { createdAt: { lt: startOfMonth } },
+        where: { ...NOT_MERGED, createdAt: { lt: startOfMonth } },
       }),
       this.prisma.patientProfile.count({
-        where: { createdAt: { gte: startOfMonth } },
+        where: { ...NOT_MERGED, createdAt: { gte: startOfMonth } },
       }),
       this.prisma.patientProfile.count({
-        where: { createdAt: { gte: startOfLastMonth, lt: startOfMonth } },
+        where: {
+          ...NOT_MERGED,
+          createdAt: { gte: startOfLastMonth, lt: startOfMonth },
+        },
       }),
     ]);
 

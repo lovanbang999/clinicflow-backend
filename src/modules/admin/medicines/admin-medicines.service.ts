@@ -150,9 +150,6 @@ export class AdminMedicinesService {
         defaultPrice: dto.defaultPrice,
       }),
       ...(dto.isActive !== undefined && { isActive: dto.isActive }),
-      ...(dto.stockQuantity !== undefined && {
-        stockQuantity: dto.stockQuantity,
-      }),
       ...(dto.notes !== undefined && { notes: dto.notes }),
       ...(dto.registrationNumber !== undefined && {
         registrationNumber: dto.registrationNumber,

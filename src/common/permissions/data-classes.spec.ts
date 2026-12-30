@@ -56,6 +56,9 @@ const OPEN_FIELDS: Record<string, string[]> = {
     'patientCode',
     'isGuest',
     'allergiesAskedAt',
+    'dataNoticeAt',
+    'allowsReminders',
+    'allowsStatistics',
   ],
   Booking: [
     'bookingCode',
@@ -118,6 +121,11 @@ const OPEN_FIELDS: Record<string, string[]> = {
     'sentOutTo',
     'notDoneReason',
     'redoReason',
+    'repeatReason',
+    'sampleCode',
+    'sampledAt',
+    'sentOutAt',
+    'carrier',
     'note', // sent as orderNote, see VisitReader
   ],
   LabOrder: [
@@ -204,7 +212,15 @@ const OPEN_FIELDS: Record<string, string[]> = {
   VisitDoctor: ['role', 'status', 'seen', 'question', 'notes', 'signedAt'],
   // Only ever sent inside `charges`, `receipts` and `allergyList`
   ChargeItem: ['kind', 'name', 'quantity', 'amount', 'status', 'refundDue'],
-  Receipt: ['number', 'kind', 'method', 'amount', 'transactionRef', 'note'],
+  Receipt: [
+    'idempotencyKey',
+    'number',
+    'kind',
+    'method',
+    'amount',
+    'transactionRef',
+    'note',
+  ],
   ReceiptLine: ['name', 'quantity', 'amount'],
   PatientAllergy: [
     'substance',

@@ -1,4 +1,5 @@
 import {
+  interactionsOf,
   isComplete,
   isSmallChild,
   maxDays,
@@ -67,5 +68,47 @@ describe('prescription rules', () => {
     const code = newPrescriptionCode();
     expect(code).toMatch(/^[0-9a-z]{12}-C$/);
     expect(newPrescriptionCode()).not.toBe(code);
+  });
+
+  describe('two medicines that do not go together', () => {
+    const list = [
+      {
+        one: 'simvastatin',
+        other: 'clarithromycin',
+        level: 'BLOCK' as const,
+        effect: 'RHABDOMYOLYSIS',
+      },
+    ];
+    const of = (name: string, more = {}) =>
+      item({
+        medicineName: name,
+        medicine: { genericName: name, brandName: null, ingredients: null },
+        ...more,
+      });
+
+    it('finds the pair whichever comes first', () => {
+      const pair = [of('Clarithromycin'), of('Simvastatin')];
+      expect(interactionsOf(pair, list)).toMatchObject([
+        { effect: 'RHABDOMYOLYSIS', explained: false },
+      ]);
+      expect(interactionsOf(pair.reverse(), list)).toHaveLength(1);
+    });
+
+    it('does not suspect the relatives of a medicine', () => {
+      expect(
+        interactionsOf([of('Azithromycin'), of('Simvastatin')], list),
+      ).toEqual([]);
+    });
+
+    it('knows when the doctor has explained it', () => {
+      const [found] = interactionsOf(
+        [
+          of('Clarithromycin', { interactionReason: 'Tạm ngưng statin' }),
+          of('Simvastatin'),
+        ],
+        list,
+      );
+      expect(found.explained).toBe(true);
+    });
   });
 });

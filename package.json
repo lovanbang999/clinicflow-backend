@@ -27,6 +27,7 @@
     "prisma:studio": "prisma studio",
     "lab-files:migrate": "node dist/src/scripts/migrate-lab-files",
     "db:translations": "tsx prisma/translations.ts",
+    "db:reference": "tsx prisma/reference.ts",
     "db:move-from-mysql": "tsx src/scripts/migrate-mysql-to-postgres.ts"
   },
   "dependencies": {
