@@ -772,6 +772,27 @@ async function main() {
     prisma.$executeRawUnsafe(`TRUNCATE TABLE ${tableList} CASCADE`),
     prisma.$executeRaw`ALTER TABLE audit_logs ENABLE TRIGGER append_only_truncate`,
   ]);
+
+  // Clearing also removes the two rows the visit_core migration wrote. Without
+  // them every patient waits for vital signs, which no screen has before Phase 6.
+  await prisma.systemConfig.createMany({
+    data: [
+      {
+        key: 'flow.vitals',
+        description: 'Turn on when the vital signs screen is live (Phase 6)',
+      },
+      {
+        key: 'flow.approveResults',
+        description:
+          'Turn on when the screen to approve results is live (Phase 6)',
+      },
+    ].map((row) => ({
+      ...row,
+      value: 'false',
+      dataType: 'boolean',
+      category: 'FLOW',
+    })),
+  });
   console.log(`  ✅ Cleared ${tables.length} tables`);
 
   // 1.5. CLEAR REDIS CACHE
