@@ -102,6 +102,8 @@ export class PrismaBookingRepository implements IBookingRepository {
         isPreBooked: true,
         startTime: { not: null },
         status: { in: [BookingStatus.CONFIRMED, BookingStatus.CHECKED_IN] },
+        // Only people who said yes to reminders
+        patientProfile: { allowsReminders: true },
       },
       include: {
         patientProfile: {

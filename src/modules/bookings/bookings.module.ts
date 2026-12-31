@@ -27,6 +27,10 @@ import { BookingValidatorService } from './services/booking-validator.service';
     BookingValidatorService,
     BookingNotificationService,
   ],
-  exports: [BookingsService, BookingCreationService],
+  exports: [
+    BookingNotificationService,
+    BookingsService,
+    BookingCreationService,
+  ],
 })
 export class BookingsModule {}

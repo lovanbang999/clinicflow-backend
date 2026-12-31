@@ -31,7 +31,8 @@ export interface Signer {
 }
 
 export interface PrintedDocument {
-  kind: DocumentKind;
+  /** An addendum is only made to be signed: on paper it is part of the record. */
+  kind: DocumentKind | 'ADDENDUM';
   visit: PrintedVisit;
   record: PatientRecord;
   clinic: PrintedClinic;
@@ -39,6 +40,7 @@ export interface PrintedDocument {
   signers: Map<string, Signer>;
   /** An older version of the prescription. Empty: the one in use. */
   prescriptionId?: string;
+  addendumId?: string;
 }
 
 interface Diagnosis {
@@ -98,6 +100,44 @@ export function ageInMonths(born: Date, on: Date): number {
   return on.getUTCDate() < born.getUTCDate() ? months - 1 : months;
 }
 
+function codedWords(
+  locale: Locale,
+  group: string,
+  code: string | null | undefined,
+): string {
+  if (!code) return '';
+  const key = `${group}.${code}`;
+  const words = translate(locale, key as MessageKey);
+  return words === key ? code : words;
+}
+
+/** "By mouth, 1 each time, twice a day, after a meal, for 5 days." */
+export function howToTake(
+  item: Pick<
+    Prescription['items'][number],
+    | 'routeCode'
+    | 'dosage'
+    | 'frequency'
+    | 'frequencyCode'
+    | 'timingCode'
+    | 'durationDays'
+    | 'instructions'
+  >,
+  locale: Locale,
+): string {
+  const how = [
+    codedWords(locale, 'document.routes', item.routeCode),
+    translate(locale, 'document.dose', { dose: item.dosage }),
+    item.frequencyCode
+      ? codedWords(locale, 'document.frequencies', item.frequencyCode)
+      : item.frequency,
+    codedWords(locale, 'document.timings', item.timingCode),
+    item.durationDays &&
+      translate(locale, 'document.days', { number: item.durationDays }),
+  ].filter(Boolean);
+  return how.join(', ') + (item.instructions ? `. ${item.instructions}` : '');
+}
+
 /**
  * The papers a patient takes home, on the form the ministry gives
  * (15/BV-01 and the prescription of circular 26/2025). A page of real text:
@@ -129,6 +169,7 @@ class DocumentPage {
       PRESCRIPTION: () => this.prescriptionBody(rx),
       SUMMARY: () => this.summaryBody(),
       TRANSFER: () => this.transferBody(),
+      ADDENDUM: () => this.addendumBody(),
     }[kind]();
     const title = this.t(`document.titles.${titleKind}`);
     return `<!doctype html>
@@ -149,7 +190,7 @@ ${body}
 </html>`;
   }
 
-  // ── The four papers ────────────────────────────────────────────────────
+  // ── The papers ────────────────────────────────────────────────────
 
   private recordBody(): string {
     const { record: r, visit: v } = this;
@@ -241,6 +282,20 @@ ${this.addenda()}
 ${this.signature('document.doctor', r.signedById, r.signedAt)}`;
   }
 
+  /** A paper of its own, so it says which record it belongs to. */
+  private addendumBody(): string {
+    const { record: r, doc } = this;
+    const added = r.addenda.find(({ id }) => id === doc.addendumId)!;
+    return `
+<div class="two">${this.personLines(true)}</div>
+${this.line('document.addedTo', this.visit.code)}
+${this.line('document.recordSignedAt', r.signedAt && formatDateTime(this.locale, r.signedAt))}
+${this.line('document.mainDiagnosis', this.mainDiagnosis())}
+${this.part('addendumReason')}<p>${text(added.reason)}</p>
+${this.part('addendumContent')}<p>${text(added.content)}</p>
+${this.signature('document.doctor', added.signedById, added.signedAt)}`;
+  }
+
   /** Read by another hospital: no abbreviations (circular 32/2023). */
   private transferBody(): string {
     const { record: r, visit: v, doc } = this;
@@ -285,7 +340,10 @@ ${this.signature('document.representative', r.signedById, r.signedAt)}`;
 
   // ── Pieces ─────────────────────────────────────────────────────────────
 
-  private numbers(kind: DocumentKind, rx: Prescription | null): string {
+  private numbers(
+    kind: PrintedDocument['kind'],
+    rx: Prescription | null,
+  ): string {
     const row = (key: MessageKey, value: string) =>
       `<p>${this.t(key)} <b>${text(value)}</b></p>`;
     return [
@@ -433,19 +491,8 @@ ${this.signature('document.representative', r.signedById, r.signedAt)}`;
 
   private medicines(rx: Prescription): string {
     const items = rx.items.map((item) => {
-      const how = [
-        item.routeCode && this.coded('document.routes', item.routeCode),
-        this.word('document.dose', { dose: item.dosage }),
-        item.frequencyCode
-          ? this.coded('document.frequencies', item.frequencyCode)
-          : item.frequency,
-        item.timingCode && this.coded('document.timings', item.timingCode),
-        item.durationDays &&
-          this.word('document.days', { number: item.durationDays }),
-      ].filter(Boolean);
-      const words = item.instructions ? `. ${item.instructions}` : '';
       const quantity = String(item.quantity).padStart(2, '0');
-      return `<li><div><b>${text(item.medicineName)}</b><span>${quantity} ${text(item.unit)}</span></div><p>${text(how.join(', ') + words)}</p></li>`;
+      return `<li><div><b>${text(item.medicineName)}</b><span>${quantity} ${text(item.unit)}</span></div><p>${text(howToTake(item, this.locale))}</p></li>`;
     });
     return `<ol class="medicines">${items.join('')}</ol>`;
   }
@@ -572,10 +619,7 @@ ${this.signature('document.representative', r.signedById, r.signedAt)}`;
 
   /** Words for a code. Older records hold plain text: that prints as it is. */
   private coded(group: string, code: string | null | undefined): string {
-    if (!code) return '';
-    const key = `${group}.${code}`;
-    const words = translate(this.locale, key as MessageKey);
-    return words === key ? code : words;
+    return codedWords(this.locale, group, code);
   }
 
   private part(name: string): string {

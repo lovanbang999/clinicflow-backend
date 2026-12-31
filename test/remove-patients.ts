@@ -22,6 +22,12 @@ export async function removePatients(
     const bookingId = idsOf(await tx.booking.findMany({ where: mine, select }));
 
     await tx.payment.deleteMany({ where: { invoice: mine } });
+    await tx.connectionJob.deleteMany({ where: { visitId } });
+    await tx.connectionJob.deleteMany({
+      where: { label: { startsWith: codePrefix } },
+    });
+    await tx.signedDocument.deleteMany({ where: { visitId } });
+    await tx.qrPayment.deleteMany({ where: { visitId } });
     await tx.receiptLine.deleteMany({ where: { receipt: { visitId } } });
     await tx.receipt.deleteMany({ where: { visitId } });
     await tx.chargeItem.deleteMany({ where: { visitId } });

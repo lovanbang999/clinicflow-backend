@@ -67,6 +67,7 @@ type EmailTexts =
   | 'bookingConfirmation'
   | 'queuePromotion'
   | 'bookingCancellation'
+  | 'bookingMoved'
   | 'bookingReminder'
   | 'postVisit'
   | 'invoice';
@@ -74,6 +75,7 @@ type EmailTexts =
 const TEMPLATE_NAMES = [
   'booking-confirmation',
   'booking-cancellation',
+  'booking-moved',
   'booking-reminder',
   'post-visit',
   'invoice',
@@ -242,6 +244,16 @@ export class NotificationsService {
       }),
       code: 'BOOKING_CANCELLED',
       type: NotificationType.BOOKING_CANCELLED,
+    });
+  }
+
+  /** The desk moved it. Told in any case: the patient would come at the wrong time. */
+  async sendBookingMoved(data: BookingEmailData): Promise<void> {
+    await this.sendAboutBooking('booking moved', data, {
+      template: 'booking-moved',
+      texts: 'bookingMoved',
+      code: 'BOOKING_MOVED',
+      type: NotificationType.BOOKING_CONFIRMED,
     });
   }
 

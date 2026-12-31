@@ -120,3 +120,39 @@ export class AdjustInvoiceDto {
   @Text({ min: 5 })
   reason: string;
 }
+
+// ── QR payments ──────────────────────────────────────────────────────────
+
+export class QrPaymentDto {
+  @ApiProperty()
+  @IsArray()
+  @ArrayNotEmpty()
+  @ArrayMaxSize(200)
+  @IsUUID('4', { each: true })
+  chargeIds: string[];
+
+  @Whole({ min: 1, description: 'The total the cashier saw' })
+  amount: number;
+}
+
+export class SimulatePaymentDto {
+  @Whole({ optional: true, min: 1, description: 'Another amount than asked' })
+  amount?: number;
+}
+
+export class SettleDto {
+  @Text({ description: 'What was done with the money' })
+  note: string;
+}
+
+/** Sent by the payment provider, signed in the headers. */
+export class PaymentNoticeDto {
+  @Text({ max: TEXT_LIMIT.SHORT })
+  code: string;
+
+  @Whole({ min: 1 })
+  amount: number;
+
+  @Text({ max: TEXT_LIMIT.SHORT, description: 'Number of the transfer' })
+  bankRef: string;
+}

@@ -4,6 +4,7 @@ import {
   I_BOOKING_REPOSITORY,
   IBookingRepository,
 } from 'src/core/database/interfaces/booking.repository.interface';
+import { AppointmentTextsService } from './appointment-texts.service';
 import { NotificationsService } from './notifications.service';
 import { BookingStatus } from '@prisma/client';
 
@@ -44,8 +45,10 @@ describe('BookingReminderService', () => {
   let service: BookingReminderService;
   let bookingRepository: MockBookingRepo;
   let notificationsService: { sendBookingReminder: jest.Mock };
+  const texts = { send: jest.fn().mockResolvedValue(undefined) };
 
   beforeEach(async () => {
+    texts.send.mockClear();
     bookingRepository = {
       findConfirmedBookingsInTimeRange: jest.fn(),
     };
@@ -59,6 +62,7 @@ describe('BookingReminderService', () => {
         BookingReminderService,
         { provide: I_BOOKING_REPOSITORY, useValue: bookingRepository },
         { provide: NotificationsService, useValue: notificationsService },
+        { provide: AppointmentTextsService, useValue: texts },
       ],
     }).compile();
 
@@ -107,7 +111,7 @@ describe('BookingReminderService', () => {
       );
     });
 
-    it('should skip bookings without a patient email', async () => {
+    it('should text patients without an email', async () => {
       // Arrange
       const bookingNoEmail = buildBooking({
         patientProfile: {
@@ -125,6 +129,7 @@ describe('BookingReminderService', () => {
 
       // Assert
       expect(notificationsService.sendBookingReminder).not.toHaveBeenCalled();
+      expect(texts.send).toHaveBeenCalledWith('REMINDER', 'booking-1');
     });
 
     it('should skip bookings where patientProfile is null', async () => {

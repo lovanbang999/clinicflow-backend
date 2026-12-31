@@ -217,6 +217,11 @@ export const en: Messages = {
       title: 'Appointment cancelled',
       content: 'The appointment of {patientName} on {date} was cancelled.',
     },
+    BOOKING_MOVED: {
+      title: 'Appointment moved',
+      content:
+        'The appointment of {patientName} is now on {date} at {time}, with {doctorName}.',
+    },
     BOOKING_REMINDER: {
       title: 'Appointment reminder',
       content: '{patientName}: with {doctorName} on {date} at {time}.',
@@ -371,6 +376,14 @@ export const en: Messages = {
         'If you did not ask to cancel it, please contact the clinic right away.',
       action: 'Book a new appointment',
     },
+    bookingMoved: {
+      subject: 'Your appointment was moved - {brandName}',
+      heading: 'Appointment moved',
+      statusTitle: 'New time',
+      status:
+        'The front desk of {brandName} moved your appointment. This is the new time.',
+      problem: 'If this does not suit you, please call the clinic.',
+    },
     bookingReminder: {
       subject: 'Reminder of your appointment - {brandName}',
       heading: 'Appointment reminder',
@@ -410,6 +423,7 @@ export const en: Messages = {
       REPLACEMENT: 'Replacement prescription',
       SUMMARY: 'Medical record summary',
       TRANSFER: 'Letter of transfer to another facility',
+      ADDENDUM: 'Addition to a medical record',
     },
     form: 'Form 15/BV-01',
     visitCode: 'Visit number',
@@ -427,6 +441,8 @@ export const en: Messages = {
       specialties: 'Other specialties in the same visit',
       summary: 'Summary',
       addenda: 'Additions and corrections after signing',
+      addendumReason: 'Reason for the addition or correction',
+      addendumContent: 'What is added or corrected',
       medicines: 'Medicines',
       advice: 'Advice',
       course: 'Course and examination',
@@ -449,6 +465,8 @@ export const en: Messages = {
     nationality: 'Nationality',
     address: 'Address',
     arrivedAt: 'Arrived at',
+    addedTo: 'Added to record number',
+    recordSignedAt: 'Record signed at',
     illness: 'Present illness',
     ownHistory: 'Past history',
     allergies: 'Allergies',
@@ -644,6 +662,24 @@ export const en: Messages = {
   messages: {
     loginCode:
       '{clinic}: your sign-in code is {code}, valid for {minutes} minutes. Give it to nobody, not even to our staff.',
+    reminder:
+      '{clinic}: you have an appointment on {date} at {time}. Code {code}. To change it, sign in or call {phone}.',
+    moved:
+      '{clinic}: your appointment {code} was moved to {date} at {time}. If this does not suit you, call {phone}.',
+  },
+
+  signedPdf: {
+    seal: 'Hash of the record (SHA-256): {hash}',
+    addendumSeal:
+      'Hash of the addition, chained to the record (SHA-256): {hash}',
+    simulated:
+      'Simulated signature, for trying out only. It has no legal value.',
+    page: 'Page {page} of {total}',
+  },
+
+  nationalPrescription: {
+    outpatient: 'Outpatient',
+    unknownAddress: 'Not recorded',
   },
 
   taxInvoice: {
@@ -655,6 +691,10 @@ export const en: Messages = {
     },
     waiting:
       'This invoice is waiting to be sent. This page is a preview and not valid for taxes yet.',
+    sample: 'Sample invoice, not valid for tax. It was made by a simulator.',
+    official: 'Official number',
+    authority: 'Code of the tax authority',
+    lookup: 'Lookup code',
     taxCode: 'Tax code',
     buyer: 'Buyer',
     address: 'Address',

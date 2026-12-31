@@ -50,6 +50,7 @@ const accountRow = {
   bloodType: true,
   dataNoticeAt: true,
   allowsReminders: true,
+  messageChannel: true,
   allowsStatistics: true,
   user: { select: { loginPhone: true } },
 } as const;

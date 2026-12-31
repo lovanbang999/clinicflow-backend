@@ -36,6 +36,7 @@ const OPEN_FIELDS: Record<string, string[]> = {
     'accountType',
     'roles',
     'licenseNumber',
+    'prescriberCode',
     'licenseIssuedAt',
     'fullName',
     'avatar',
@@ -59,6 +60,7 @@ const OPEN_FIELDS: Record<string, string[]> = {
     'dataNoticeAt',
     'phoneCheckedAt',
     'allowsReminders',
+    'messageChannel',
     'allowsStatistics',
   ],
   Booking: [

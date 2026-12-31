@@ -39,6 +39,8 @@ model User {
   /// Practising certificate. Required for doctors, nurses, technicians and clinical leads.
   licenseNumber                 String?
   licenseIssuedAt               DateTime?                  @db.Date
+  /// Doctors: their code on the national prescription system
+  prescriberCode                String?
   fullName                      String
   phone                         String?
   avatar                        String?
@@ -334,6 +336,8 @@ model PatientProfile {
   /// Told how the clinic uses their data
   dataNoticeAt             DateTime?
   allowsReminders          Boolean           @default(false)
+  /// How reminders are sent. SMS follows when Zalo says no
+  messageChannel           MessageChannel    @default(SMS)
   allowsStatistics         Boolean           @default(false)
   /// The same person has another profile, which is the one in use
   mergedIntoId             String?
@@ -2181,25 +2185,30 @@ enum TaxInvoiceStatus {
 
 /// The legal invoice. Sent to the provider in Phase 9, INT-03; until then it waits.
 model TaxInvoice {
-  id           String           @id @default(uuid())
-  number       String           @unique
-  kind         TaxInvoiceKind
-  status       TaxInvoiceStatus @default(WAITING)
-  day          DateTime         @db.Date
-  visitId      String?
-  buyerName    String?
-  buyerTaxCode String?
-  buyerAddress String?
-  buyerEmail   String?
+  id             String           @id @default(uuid())
+  number         String           @unique
+  kind           TaxInvoiceKind
+  status         TaxInvoiceStatus @default(WAITING)
+  day            DateTime         @db.Date
+  visitId        String?
+  buyerName      String?
+  buyerTaxCode   String?
+  buyerAddress   String?
+  buyerEmail     String?
   /// Negative on an adjustment for money given back
-  amount       Int
-  reason       String?
-  originalId   String?
-  createdById  String
-  createdAt    DateTime         @default(now())
-  original     TaxInvoice?      @relation("Correction", fields: [originalId], references: [id])
-  corrections  TaxInvoice[]     @relation("Correction")
-  lines        TaxInvoiceLine[]
+  amount         Int
+  reason         String?
+  originalId     String?
+  createdById    String
+  createdAt      DateTime         @default(now())
+  /// Given by the provider once it has the invoice
+  officialNumber String?
+  authorityCode  String?
+  lookupCode     String?
+  issuedAt       DateTime?
+  original       TaxInvoice?      @relation("Correction", fields: [originalId], references: [id])
+  corrections    TaxInvoice[]     @relation("Correction")
+  lines          TaxInvoiceLine[]
 
   @@index([day])
   @@index([visitId])
@@ -2541,10 +2550,16 @@ model PhoneCode {
   @@map("phone_codes")
 }
 
+enum MessageChannel {
+  SMS
+  ZALO
+}
+
 /// What the message simulator would have sent. Read at /dev/messages, never in production.
 model SimulatedMessage {
-  id        String   @id @default(uuid())
+  id        String         @id @default(uuid())
   phone     String
+  channel   MessageChannel @default(SMS)
   kind      String
   text      String
   createdAt DateTime @default(now())
@@ -2581,4 +2596,121 @@ model DisplayScreen {
   createdAt     DateTime  @default(now())
 
   @@map("display_screens")
+}
+
+// ── Connections to other systems, see docs/adr/0002 ──────────────────────
+
+enum JobKind {
+  SIGN_RECORD
+  SIGN_PRESCRIPTION
+  SEND_PRESCRIPTION
+  SEND_INVOICE
+  SEND_MESSAGE
+  SIGN_ADDENDUM
+}
+
+enum JobStatus {
+  /// Not sent yet, or the last try failed and another follows
+  WAITING
+  DONE
+  /// The other side said no. Somebody has to put something right first
+  REFUSED
+}
+
+/// Something another system has to hear about. Written in the same transaction
+/// as what happened in the clinic, sent afterwards by ConnectionWorker.
+model ConnectionJob {
+  id          String    @id @default(uuid())
+  kind        JobKind
+  /// What it is about: a prescription, an invoice, …
+  refId       String
+  visitId     String?
+  /// A code people know it by. Never a name.
+  label       String
+  status      JobStatus @default(WAITING)
+  attempts    Int       @default(0)
+  nextTryAt   DateTime  @default(now())
+  /// Code of the last problem, see CONNECTION.* in the translations
+  problem     String?
+  /// What the other side said, as it said it
+  answer      String?
+  /// Only what cannot be read again later. Emptied when it is done.
+  payload     Json?
+  /// The number the other side gave
+  externalRef String?
+  createdAt   DateTime  @default(now())
+  doneAt      DateTime?
+
+  @@unique([kind, refId])
+  @@index([status, nextTryAt])
+  @@index([visitId])
+  @@map("connection_jobs")
+}
+
+enum SignedDocumentKind {
+  RECORD
+  PRESCRIPTION
+  /// Something the doctor added to a record after signing it
+  ADDENDUM
+}
+
+/// A PDF with an electronic signature inside. Written once.
+model SignedDocument {
+  id          String             @id @default(uuid())
+  kind        SignedDocumentKind
+  /// The medical record, the prescription or the addendum
+  refId       String
+  visitId     String
+  content     Bytes
+  signerId    String
+  signerName  String
+  /// SHA-256 of the certificate that signed it
+  certificate String
+  /// From the timestamp, not from the clock of this server
+  signedAt    DateTime
+  createdAt   DateTime           @default(now())
+
+  @@unique([kind, refId])
+  @@index([visitId])
+  @@index([certificate])
+  @@map("signed_documents")
+}
+
+enum QrPaymentStatus {
+  WAITING
+  PAID
+  CANCELLED
+  /// Money came in that could not be booked: a person looks at it
+  NEEDS_CHECK
+  /// Somebody has looked at it
+  SETTLED
+}
+
+/// A QR code for one payment. The receipt is made when the money arrives.
+model QrPayment {
+  id             String          @id @default(uuid())
+  /// The only text on the transfer. Says nothing about the patient.
+  code           String          @unique
+  visitId        String
+  chargeIds      String[]
+  amount         Int
+  status         QrPaymentStatus @default(WAITING)
+  qrText         String
+  providerRef    String
+  expiresAt      DateTime
+  /// Reference of the bank: the same one twice is one payment
+  bankRef        String?         @unique
+  receivedAmount Int?
+  receivedAt     DateTime?
+  receiptId      String?
+  problem        String?
+  settledNote    String?
+  settledById    String?
+  settledAt      DateTime?
+  createdById    String
+  createdAt      DateTime        @default(now())
+
+  @@index([visitId])
+  @@index([status])
+  @@map("qr_payments")
 }

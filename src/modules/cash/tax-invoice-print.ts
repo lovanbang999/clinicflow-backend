@@ -12,13 +12,17 @@ import type { PrintedClinic } from 'src/modules/visits/receipt-print';
 
 export type PrintedTaxInvoice = Prisma.TaxInvoiceGetPayload<{
   include: { lines: true; original: { select: { number: true } } };
-}> & { visitCode: string };
+}> & { visitCode?: string };
 
-/** The electronic invoice to read and to print. The signed file comes from the provider, INT-03. */
+/**
+ * The electronic invoice to read and to print. `isSample`: the provider is a
+ * simulator, so the page says that it is not valid.
+ */
 export function taxInvoiceHtml(
   invoice: PrintedTaxInvoice,
   clinic: PrintedClinic,
   locale: Locale,
+  isSample: boolean,
 ): string {
   const t = (key: MessageKey) => text(translate(locale, key));
   const money = (amount: number) => text(formatMoney(locale, amount));
@@ -61,8 +65,12 @@ ${clinic.taxId ? `<p>${t('taxInvoice.taxCode')}: ${text(clinic.taxId)}</p>` : ''
 <h1>${t(`taxInvoice.kinds.${invoice.kind}`)}</h1>
 <p class="mid">${text(invoice.number)}</p>
 <p class="mid">${text(formatDate(locale, invoice.day))}</p>
+${isSample ? `<p class="note"><b>${t('taxInvoice.sample')}</b></p>` : ''}
 ${invoice.status === 'WAITING' ? `<p class="note">${t('taxInvoice.waiting')}</p>` : ''}
 <dl>
+${fact('taxInvoice.official', invoice.officialNumber)}
+${fact('taxInvoice.authority', invoice.authorityCode)}
+${fact('taxInvoice.lookup', invoice.lookupCode)}
 ${fact('taxInvoice.buyer', invoice.buyerName)}
 ${fact('taxInvoice.taxCode', invoice.buyerTaxCode)}
 ${fact('taxInvoice.address', invoice.buyerAddress)}

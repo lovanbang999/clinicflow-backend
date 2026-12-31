@@ -119,6 +119,15 @@ export class CreateStaffDto {
   @IsDateString()
   licenseIssuedAt?: string;
 
+  @ApiPropertyOptional({
+    description: 'Doctors: their code on the national prescription system',
+  })
+  @EmptyToUndefined()
+  @IsOptional()
+  @IsString()
+  @MaxLength(TEXT_LIMIT.SHORT)
+  prescriberCode?: string;
+
   @ApiPropertyOptional({ default: true })
   @IsOptional()
   @IsBoolean()

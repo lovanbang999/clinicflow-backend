@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
-import { Gender } from '@prisma/client';
+import { Gender, MessageChannel } from '@prisma/client';
 import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
@@ -110,6 +110,9 @@ export class PatientDetailsDto extends PartialType(NewPatientDto) {
 
   @Yes({ optional: true })
   allowsReminders?: boolean;
+
+  @OneOf(Object.values(MessageChannel), { optional: true })
+  messageChannel?: MessageChannel;
 
   @Yes({ optional: true })
   allowsStatistics?: boolean;

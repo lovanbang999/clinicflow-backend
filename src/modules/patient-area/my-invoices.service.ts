@@ -1,13 +1,15 @@
-import { HttpStatus, Injectable } from '@nestjs/common';
+import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import { ApiException } from 'src/common/exceptions/api.exception';
 import { currentLocale, DEFAULT_LOCALE } from 'src/common/i18n/locale';
 import { translate } from 'src/common/i18n/translate';
 import type { AuthUser } from 'src/common/types/express';
+import { I_INVOICE_PROVIDER } from 'src/core/connections/providers';
+import type { InvoiceProvider } from 'src/core/connections/providers';
 import { PrismaService } from 'src/core/database/prisma/prisma.service';
 import { FamilyService } from 'src/modules/access/family.service';
 import { AdminSettingsService } from 'src/modules/admin/settings/admin-settings.service';
 import { VisitsService } from 'src/modules/visits/visits.service';
-import { taxInvoiceHtml } from './tax-invoice-print';
+import { taxInvoiceHtml } from 'src/modules/cash/tax-invoice-print';
 
 /** What a family paid, still owes, and the papers for it. */
 @Injectable()
@@ -17,6 +19,8 @@ export class MyInvoicesService {
     private readonly family: FamilyService,
     private readonly visits: VisitsService,
     private readonly settings: AdminSettingsService,
+    @Inject(I_INVOICE_PROVIDER)
+    private readonly provider: InvoiceProvider | null,
   ) {}
 
   async list(user: AuthUser) {
@@ -132,6 +136,7 @@ export class MyInvoicesService {
       { ...invoice, visitCode: visit.code },
       await this.settings.getPrintedClinicProfile(),
       currentLocale(),
+      !!this.provider && !this.provider.isReal,
     );
   }
 

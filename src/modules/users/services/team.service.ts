@@ -24,6 +24,7 @@ export class TeamService {
           roles: true,
           licenseNumber: true,
           licenseIssuedAt: true,
+          prescriberCode: true,
           isActive: true,
           lockReason: true,
           isPasswordTemp: true,

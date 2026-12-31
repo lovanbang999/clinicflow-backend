@@ -4,7 +4,8 @@ import { join } from 'path';
 /**
  * What people read comes from messages/. These files write Vietnamese on
  * purpose: instructions for the AI model, words it may not receive, names stored
- * in the database, and the letters a search has to fold.
+ * in the database, and the letters a search has to fold. The simulator answers
+ * in the words of the systems it stands for.
  */
 const ALLOWED = [
   /common\/i18n\/messages\//,
@@ -14,6 +15,7 @@ const ALLOWED = [
   /repositories\/prisma-booking\.repository\.ts$/,
   /services\/off-days\.service\.ts$/,
   /src\/scripts\//,
+  /src\/simulator\//,
   /\.spec\.ts$/,
 ];
 const VIETNAMESE = /[ăđơưạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ]/i;

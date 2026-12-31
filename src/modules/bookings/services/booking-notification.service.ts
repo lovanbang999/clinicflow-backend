@@ -1,6 +1,11 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { PrismaService } from 'src/core/database/prisma/prisma.service';
+import { AppointmentTextsService } from 'src/modules/notifications/appointment-texts.service';
 import { NotificationsService } from 'src/modules/notifications/notifications.service';
-import { BookingWithRelations } from 'src/core/database/types/prisma-payload.types';
+import {
+  BookingInclude,
+  BookingWithRelations,
+} from 'src/core/database/types/prisma-payload.types';
 import { BookingStatus, NotificationType, StaffRole } from '@prisma/client';
 import { buildBookingEmailData } from 'src/modules/notifications/utils/booking-email.util';
 
@@ -8,7 +13,11 @@ import { buildBookingEmailData } from 'src/modules/notifications/utils/booking-e
 export class BookingNotificationService {
   private readonly logger = new Logger(BookingNotificationService.name);
 
-  constructor(private readonly notificationsService: NotificationsService) {}
+  constructor(
+    private readonly notificationsService: NotificationsService,
+    private readonly texts: AppointmentTextsService,
+    private readonly prisma: PrismaService,
+  ) {}
 
   /**
    * Send booking creation notification
@@ -41,6 +50,25 @@ export class BookingNotificationService {
     } catch (error) {
       this.logger.error(
         'Failed to send cancellation notification',
+        error instanceof Error ? error.stack : String(error),
+      );
+    }
+  }
+
+  /** The desk gave the appointment another time. A failure here stops nothing. */
+  async sendMovedNotification(bookingId: string): Promise<void> {
+    try {
+      const booking = await this.prisma.booking.findUniqueOrThrow({
+        where: { id: bookingId },
+        include: BookingInclude,
+      });
+      await this.texts.send('MOVED', bookingId);
+      await this.notificationsService.sendBookingMoved(
+        buildBookingEmailData(booking, booking.patientProfile.email),
+      );
+    } catch (error) {
+      this.logger.error(
+        'Failed to tell the patient about a moved appointment',
         error instanceof Error ? error.stack : String(error),
       );
     }

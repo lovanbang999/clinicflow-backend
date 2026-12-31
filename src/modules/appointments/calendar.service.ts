@@ -14,6 +14,7 @@ import { PrismaService } from 'src/core/database/prisma/prisma.service';
 import { lockDoctor } from 'src/core/database/row-lock';
 import { RedisService } from 'src/core/redis/redis.service';
 import { BookingsService } from 'src/modules/bookings/bookings.service';
+import { BookingNotificationService } from 'src/modules/bookings/services/booking-notification.service';
 import { BookingCreationService } from 'src/modules/bookings/services/booking-creation.service';
 import { SlotsService } from 'src/modules/schedules/services/slots.service';
 import { invalidateDoctorSlotsCache } from 'src/modules/schedules/utils/slots-cache.util';
@@ -58,6 +59,7 @@ export class CalendarService {
     private readonly creation: BookingCreationService,
     private readonly bookings: BookingsService,
     private readonly redis: RedisService,
+    private readonly notices: BookingNotificationService,
   ) {}
 
   /** Doctors with their hours and absences, and every appointment between two days. */
@@ -202,6 +204,13 @@ export class CalendarService {
         invalidateDoctorSlotsCache(this.redis, doctorId),
       ),
     );
+    const isSameTime =
+      before.startTime === dto.startTime &&
+      before.bookingDate.getTime() === dayOf(dto.date).getTime();
+    // Another doctor at the same time matters to the patient too
+    if (!isSameTime || before.doctorId !== dto.doctorId) {
+      await this.notices.sendMovedNotification(id);
+    }
     return this.booking(id);
   }
 

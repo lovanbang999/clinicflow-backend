@@ -8,6 +8,7 @@ import { translate } from 'src/common/i18n/translate';
 import { startOfClinicDay } from 'src/common/utils/date.util';
 import { maskPhone, toPhone } from 'src/common/utils/phone.util';
 import { getBrandName } from 'src/config/brand.config';
+import { demoLogin } from 'src/config/connections.config';
 import { secretHash } from 'src/common/utils/secret-hash.util';
 import { PrismaService } from 'src/core/database/prisma/prisma.service';
 import {
@@ -38,7 +39,11 @@ export class PhoneCodeService {
 
   async send(text: string, ipAddress?: string) {
     const phone = this.phoneOf(text);
-    const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
+    const demo = demoLogin();
+    const isDemo = demo.phones.some((one) => toPhone(one) === phone);
+    const code = isDemo
+      ? demo.code
+      : String(randomInt(0, 1_000_000)).padStart(6, '0');
     await this.prisma.$transaction(async (tx) => {
       // Two requests at the same moment count one after the other
       await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${phone}))::text`;
@@ -61,20 +66,23 @@ export class PhoneCodeService {
           : 0,
       ]);
       const waited = last ? Date.now() - last.createdAt.getTime() : Infinity;
-      if (waited < RESEND_SECONDS * 1000) {
+      // Everybody who looks at the demo shares these numbers
+      if (!isDemo && waited < RESEND_SECONDS * 1000) {
         this.refuseMore('AUTH.PHONE.WAIT', { seconds: RESEND_SECONDS });
       }
-      if (today >= CODES_PER_DAY) {
+      if (!isDemo && today >= CODES_PER_DAY) {
         this.refuseMore('AUTH.PHONE.DAY_LIMIT', { max: CODES_PER_DAY });
       }
       if (fromAddress >= CODES_PER_ADDRESS) {
         this.refuseMore('AUTH.PHONE.ADDRESS_LIMIT');
       }
       // Only the newest code works
-      await tx.phoneCode.updateMany({
-        where: { phone, usedAt: null },
-        data: { usedAt: new Date() },
-      });
+      if (!isDemo) {
+        await tx.phoneCode.updateMany({
+          where: { phone, usedAt: null },
+          data: { usedAt: new Date() },
+        });
+      }
       await tx.phoneCode.create({
         data: {
           phone,
@@ -84,21 +92,26 @@ export class PhoneCodeService {
         },
       });
     });
-    await this.sender.send({
-      phone,
-      kind: 'LOGIN_CODE',
-      text: translate(currentLocale(), 'messages.loginCode', {
-        code,
-        minutes: CODE_MINUTES,
-        clinic: getBrandName(),
-      }),
-    });
+    if (!isDemo) {
+      await this.sender.send({
+        channel: 'SMS',
+        phone,
+        kind: 'LOGIN_CODE',
+        text: translate(currentLocale(), 'messages.loginCode', {
+          code,
+          minutes: CODE_MINUTES,
+          clinic: getBrandName(),
+        }),
+      });
+    }
     return {
       sentTo: maskPhone(phone),
       minutes: CODE_MINUTES,
       resendSeconds: RESEND_SECONDS,
       /** No message was sent: the interface says so. */
       isSimulated: !this.sender.isReal,
+      /** A number for trying out: the screen shows the code. */
+      demoCode: isDemo ? code : undefined,
     };
   }
 
