@@ -1,6 +1,7 @@
 import type { MedicineKind } from '@prisma/client';
 import { randomInt } from 'crypto';
 import type { ErrorParams } from 'src/common/exceptions/coded';
+import { facilityAccount } from 'src/config/connections.config';
 import { AllergyMedicine, findAllergy } from './allergy-match';
 import { MONTHS_UNDER_6 } from './visit-queue';
 
@@ -136,15 +137,13 @@ export const isComplete = (item: PrescribedItem): boolean =>
 export const isSmallChild = (ageMonths: number | null) =>
   ageMonths !== null && ageMonths < MONTHS_UNDER_6;
 
-/** Five characters the health authority gives a clinic; made up in this project. */
-const CLINIC_CODE = '00001';
 const ALPHABET = '0123456789abcdefghijklmnopqrstuvwxyz';
 
-/** 14 characters: the clinic, 7 random ones, "-C" for ordinary medicine. */
+/** 14 characters: 5 of the clinic, the account it sends with, 7 random ones, "-C" for ordinary medicine. */
 export function newPrescriptionCode(): string {
   const random = Array.from(
     { length: 7 },
     () => ALPHABET[randomInt(ALPHABET.length)],
   ).join('');
-  return `${CLINIC_CODE}${random}-C`;
+  return `${facilityAccount().code}${random}-C`;
 }

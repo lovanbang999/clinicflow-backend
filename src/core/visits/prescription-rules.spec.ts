@@ -68,6 +68,9 @@ describe('prescription rules', () => {
     const code = newPrescriptionCode();
     expect(code).toMatch(/^[0-9a-z]{12}-C$/);
     expect(newPrescriptionCode()).not.toBe(code);
+    process.env.PRESCRIPTION_FACILITY_CODE = '79A12';
+    expect(newPrescriptionCode()).toMatch(/^79A12/);
+    delete process.env.PRESCRIPTION_FACILITY_CODE;
   });
 
   describe('two medicines that do not go together', () => {

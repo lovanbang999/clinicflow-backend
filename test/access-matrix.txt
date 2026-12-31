@@ -134,7 +134,12 @@ RCNDTPLO + GET    /clinic-profile
 ......L. . GET    /compliance/requests
 ......L. . POST   /compliance/requests
 ......L. . POST   /compliance/requests/:id/done
+.......O . GET    /connections
+...D..L. . POST   /connections/check-document
+.C.D...O . POST   /connections/jobs/:id/retry
 public     GET    /dev/messages
+public     GET    /dev/simulator
+public     PUT    /dev/simulator
 R......O . GET    /displays
 R......O . POST   /displays
 R......O . DELETE /displays/:id
@@ -228,6 +233,7 @@ R.....L. . POST   /patients/family-links/:linkId/verify
 ......L. . POST   /patients/merges/:mergeId/undo
 ......L. . POST   /patients/not-duplicates
 R.....L. . GET    /patients/online
+public     POST   /payments/notices
 .......O . GET    /price-list/doctors
 .......O . GET    /price-list/medicines
 .......O . POST   /price-list/medicines
@@ -241,6 +247,12 @@ R.....L. . GET    /patients/online
 public     GET    /public/booking-options
 public     GET    /public/clinic
 public     GET    /public/practitioners
+.C...... . GET    /qr-payments/:id
+.C...... . POST   /qr-payments/:id/cancel
+.C...... . POST   /qr-payments/:id/settle
+.C...... . POST   /qr-payments/:id/simulate
+.C...... . GET    /qr-payments/options
+.C...... . GET    /qr-payments/problems
 R.ND.... . GET    /queue
 R.ND.... . GET    /queue/booking/:bookingId
 R....... . POST   /queue/promote
@@ -304,6 +316,8 @@ public     GET    /services/:id
 R....... + GET    /suggestions/smart
 .C...... . GET    /tax-invoices
 .C...... . POST   /tax-invoices/:id/adjust
+.C...... . GET    /tax-invoices/:id/document
+.C...... . GET    /tax-invoices/:id/file
 .C...... . POST   /tax-invoices/:id/replace
 .C...... . POST   /tax-invoices/daily
 .C...... . POST   /tax-invoices/single
@@ -336,11 +350,13 @@ RCND.PL. . GET    /visits/:id
 .C...... . DELETE /visits/:id/charges/:chargeId
 .C.....O . PUT    /visits/:id/charges/:chargeId/discount
 .C...... . POST   /visits/:id/close-with-debt
+...D..L. . GET    /visits/:id/connections
 .C...... . PUT    /visits/:id/discount
 .C...... . POST   /visits/:id/discount-requests
 R....... . PUT    /visits/:id/doctor
 ...D..L. + GET    /visits/:id/document
 ...D..L. . GET    /visits/:id/export
+...D..L. . GET    /visits/:id/fhir
 ...D.... . POST   /visits/:id/finish-part
 R..D.... . POST   /visits/:id/leave
 .....P.. . PATCH  /visits/:id/medicine
@@ -354,12 +370,14 @@ R..D.... . POST   /visits/:id/missed-call
 ...D.... . PUT    /visits/:id/prescription
 ...D.... . POST   /visits/:id/prescription/replace
 R.ND.... . PATCH  /visits/:id/priority
+.C...... . POST   /visits/:id/qr-payments
 .C...... . POST   /visits/:id/receipts
 ...D.... . PUT    /visits/:id/record
 R..D.... . POST   /visits/:id/referrals
 R..D.... . DELETE /visits/:id/referrals/:doctorId
 .C...... . POST   /visits/:id/refunds
 ...D.... . POST   /visits/:id/sign
+...D..L. . GET    /visits/:id/signed-documents/:documentId
 ...D.... . POST   /visits/:id/take
 ..ND.... . PUT    /visits/:id/vitals
 .C...... . DELETE /visits/discount-requests/:requestId

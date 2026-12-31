@@ -95,6 +95,7 @@ export class PatientsDeskService {
         emergencyContactRelation: true,
         dataNoticeAt: true,
         allowsReminders: true,
+        messageChannel: true,
         allowsStatistics: true,
         mergedIntoId: true,
         relatives: { orderBy: { createdAt: 'asc' } },

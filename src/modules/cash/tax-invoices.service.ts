@@ -1,7 +1,8 @@
-import { HttpStatus, Injectable } from '@nestjs/common';
+import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { dayOf } from 'src/common/dto/fields';
 import { ApiException } from 'src/common/exceptions/api.exception';
+import { currentLocale } from 'src/common/i18n/locale';
 import type { AuthUser } from 'src/common/types/express';
 import { formatSequenceCode } from 'src/common/utils/code.util';
 import {
@@ -9,8 +10,13 @@ import {
   getClinicTodayUtc,
 } from 'src/common/utils/date.util';
 import { PrismaService } from 'src/core/database/prisma/prisma.service';
+import { enqueueJobs, jobRow } from 'src/core/connections/connection-jobs';
+import { I_INVOICE_PROVIDER } from 'src/core/connections/providers';
+import type { InvoiceProvider } from 'src/core/connections/providers';
 import { SequenceService } from 'src/core/database/sequence.service';
 import { VisitReader } from 'src/core/visits/visit-reader';
+import { AdminSettingsService } from 'src/modules/admin/settings/admin-settings.service';
+import { taxInvoiceHtml } from './tax-invoice-print';
 import {
   AdjustInvoiceDto,
   BuyerDto,
@@ -34,8 +40,8 @@ const buyerOf = (dto: BuyerDto) => ({
 });
 
 /**
- * Electronic invoices for money that was received. They wait here until the
- * provider of INT-03 sends them. A line of a receipt is on one invoice only.
+ * Electronic invoices for money that was received. SEND_INVOICE gives them to
+ * the provider. A line of a receipt is on one invoice only.
  */
 @Injectable()
 export class TaxInvoicesService {
@@ -43,6 +49,9 @@ export class TaxInvoicesService {
     private readonly prisma: PrismaService,
     private readonly sequence: SequenceService,
     private readonly reader: VisitReader,
+    private readonly settings: AdminSettingsService,
+    @Inject(I_INVOICE_PROVIDER)
+    private readonly provider: InvoiceProvider | null,
   ) {}
 
   async list(day?: string) {
@@ -52,10 +61,68 @@ export class TaxInvoicesService {
       orderBy: { createdAt: 'desc' },
     });
     const names = await this.reader.names(invoices.map((i) => i.createdById));
+    const jobs = await this.prisma.connectionJob.findMany({
+      where: { kind: 'SEND_INVOICE', refId: { in: invoices.map((i) => i.id) } },
+      select: jobRow,
+    });
+    const jobOf = new Map(jobs.map((job) => [job.refId, job]));
     return invoices.map((invoice) => ({
       ...invoice,
       createdBy: names.get(invoice.createdById) ?? null,
+      job: jobOf.get(invoice.id) ?? null,
+      isSimulated: !!this.provider && !this.provider.isReal,
     }));
+  }
+
+  /** To read and to print. */
+  async page(id: string): Promise<string> {
+    const invoice = await this.find(id);
+    const visit =
+      invoice.visitId &&
+      (await this.prisma.visit.findUnique({
+        where: { id: invoice.visitId },
+        select: { code: true },
+      }));
+    return taxInvoiceHtml(
+      { ...invoice, visitCode: visit ? visit.code : undefined },
+      await this.settings.getPrintedClinicProfile(),
+      currentLocale(),
+      !!this.provider && !this.provider.isReal,
+    );
+  }
+
+  /** The file of the provider: this one is the invoice, the page is a copy. */
+  async file(id: string): Promise<{ name: string; xml: string }> {
+    const { lookupCode, number } = await this.find(id);
+    if (!lookupCode) {
+      throw new ApiException(
+        'INVOICE.NOT_SENT',
+        'The provider does not have this invoice yet',
+        HttpStatus.CONFLICT,
+      );
+    }
+    try {
+      return { name: number, xml: await this.provider!.file(lookupCode) };
+    } catch {
+      throw new ApiException(
+        'INVOICE.NO_ANSWER',
+        'The invoice provider does not answer',
+        HttpStatus.SERVICE_UNAVAILABLE,
+      );
+    }
+  }
+
+  private async find(id: string) {
+    const invoice = await this.prisma.taxInvoice.findUnique({
+      where: { id },
+      include: { lines: true, original: { select: { number: true } } },
+    });
+    if (invoice) return invoice;
+    throw new ApiException(
+      'INVOICE.NOT_FOUND',
+      'There is no such invoice',
+      HttpStatus.NOT_FOUND,
+    );
   }
 
   /** For patients who want an invoice of their own. */
@@ -112,6 +179,14 @@ export class TaxInvoicesService {
       await tx.taxInvoice.update({
         where: { id },
         data: { status: 'REPLACED' },
+      });
+      // Refused, or never tried: nobody outside has to hear about the old one
+      await tx.connectionJob.deleteMany({
+        where: {
+          kind: 'SEND_INVOICE',
+          refId: id,
+          OR: [{ status: 'REFUSED' }, { status: 'WAITING', attempts: 0 }],
+        },
       });
       // The new invoice holds the receipt lines from now on
       await tx.taxInvoiceLine.updateMany({
@@ -196,7 +271,7 @@ export class TaxInvoicesService {
     const prefix = `HD${getClinicDateString().slice(2, 4)}-`;
     return this.prisma.$transaction(async (tx) => {
       const data = await prepare(tx);
-      return tx.taxInvoice.create({
+      const invoice = await tx.taxInvoice.create({
         data: {
           ...data,
           number: formatSequenceCode(
@@ -207,6 +282,13 @@ export class TaxInvoicesService {
         },
         include: invoiceRow,
       });
+      await enqueueJobs(tx, {
+        kind: 'SEND_INVOICE',
+        refId: invoice.id,
+        visitId: invoice.visitId,
+        label: invoice.number,
+      });
+      return invoice;
     });
   }
 

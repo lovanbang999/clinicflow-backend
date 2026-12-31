@@ -124,7 +124,9 @@ export class AdminSettingsService {
   /** Only the details that appear on printed documents. */
   async getPrintedClinicProfile() {
     const { name, address, phone, taxId, licenseNumber } =
-      await this.getSettingsByCategory('CLINIC');
+      (await this.getSettingsByCategory(
+        'CLINIC',
+      )) as Partial<UpdateClinicProfileDto>;
     return { name, address, phone, taxId, licenseNumber };
   }
 

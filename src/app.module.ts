@@ -46,6 +46,8 @@ import { PriceListModule } from './modules/price-list/price-list.module';
 import { PatientAreaModule } from './modules/patient-area/patient-area.module';
 import { DisplaysModule } from './modules/displays/displays.module';
 import { DevMessagesModule } from './modules/dev-messages/dev-messages.module';
+import { ConnectionsModule } from './modules/connections/connections.module';
+import { ConnectionProvidersModule } from './core/connections/connections.module';
 import { MessagesModule } from './core/messages/messages.module';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
@@ -68,6 +70,7 @@ import { throttlerConfig } from './config/throttler.config';
     PrismaModule,
     CatalogueModule,
     MessagesModule,
+    ConnectionProvidersModule,
 
     // Feature modules
     AuthModule,
@@ -90,6 +93,7 @@ import { throttlerConfig } from './config/throttler.config';
     PatientsModule,
     AppointmentsModule,
     CashModule,
+    ConnectionsModule,
     PharmacyModule,
     SafetyModule,
     VisitServiceOrdersModule,

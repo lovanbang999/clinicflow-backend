@@ -25,6 +25,7 @@ import { keepUntil, sealOf, toPlainJson } from './record-seal';
 import type { NewCharge } from './visit-flow';
 import { ageInMonths } from './visit-queue';
 import { needsWeight, readPressure, unusualVitals } from './vitals-check';
+import { enqueueJobs } from '../connections/connection-jobs';
 import { PrismaService } from '../database/prisma/prisma.service';
 import { VisitStore } from './visit-store';
 
@@ -516,7 +517,7 @@ export class VisitRecords {
       if (prescription) {
         await this.signPrescription(
           tx,
-          prescription.id,
+          { id: prescription.id, visitId },
           this.particulars(record, patient),
           doctorId,
           signedAt,
@@ -559,6 +560,16 @@ export class VisitRecords {
           signedAt,
         },
       });
+      const { code } = await tx.visit.findUniqueOrThrow({
+        where: { id: visitId },
+        select: { code: true },
+      });
+      await enqueueJobs(tx, {
+        kind: 'SIGN_RECORD',
+        refId: record.id,
+        visitId,
+        label: code,
+      });
     });
   }
 
@@ -600,7 +611,7 @@ export class VisitRecords {
 
   private async signPrescription(
     tx: Tx,
-    id: string,
+    { id, visitId }: { id: string; visitId: string },
     {
       ageMonths,
       weightKg,
@@ -608,16 +619,23 @@ export class VisitRecords {
     doctorId: string,
     signedAt: Date,
   ): Promise<void> {
+    const label = newPrescriptionCode();
     await tx.prescription.update({
       where: { id },
       data: {
-        code: newPrescriptionCode(),
+        code: label,
         ...(isSmallChild(ageMonths) && { ageMonths }),
         weightKg,
         signedAt,
         signedById: doctorId,
       },
     });
+    const job = { refId: id, visitId, label };
+    await enqueueJobs(
+      tx,
+      { ...job, kind: 'SEND_PRESCRIPTION' },
+      { ...job, kind: 'SIGN_PRESCRIPTION' },
+    );
   }
 
   /** Everything somebody needs to read the visit in ten years, as it was. */
@@ -699,12 +717,23 @@ export class VisitRecords {
         signedById: doctorId,
         signedAt: new Date(),
       };
-      await tx.medicalRecordAddendum.create({
+      const { id } = await tx.medicalRecordAddendum.create({
         data: {
           ...addendum,
           medicalRecordId: record.id,
           hash: sealOf(toPlainJson({ record: snapshot.hash, ...addendum })),
         },
+        select: { id: true },
+      });
+      const { code } = await tx.visit.findUniqueOrThrow({
+        where: { id: visitId },
+        select: { code: true },
+      });
+      await enqueueJobs(tx, {
+        kind: 'SIGN_ADDENDUM',
+        refId: id,
+        visitId,
+        label: code,
       });
     });
   }
@@ -801,7 +830,7 @@ export class VisitRecords {
       });
       await this.signPrescription(
         tx,
-        id,
+        { id, visitId },
         this.particulars(record, patient),
         doctorId,
         signedAt,

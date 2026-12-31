@@ -264,6 +264,18 @@ yarn start:dev
 ```
 Server API sẽ được khởi chạy tại địa chỉ: **[http://localhost:8080](http://localhost:8080)**.
 
+### Hệ thống bên ngoài (đơn thuốc quốc gia, chữ ký số, hóa đơn, thanh toán QR)
+
+Không có hệ thống thật nào được nối. Một máy chủ giả lập nhỏ đóng vai tất cả:
+
+```bash
+yarn simulator
+```
+
+Trang `/dev/connections` của frontend cho từng hệ thống chạy chậm, báo lỗi, trả
+lời trùng hoặc từ chối. Không chạy giả lập thì phòng khám vẫn làm việc bình
+thường, các việc cần gửi nằm chờ. Lý do: [docs/adr/0002](docs/adr/0002-connect-through-a-queue-and-a-simulator.md).
+
 ### Biên dịch dự án sang Production
 ```bash
 # Build dự án

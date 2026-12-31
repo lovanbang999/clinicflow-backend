@@ -3,6 +3,7 @@ import { PrismaModule } from 'src/core/database/prisma/prisma.module';
 import { AuthModule } from 'src/modules/auth/auth.module';
 import { NotificationsService } from './notifications.service';
 import { MailService } from './mail.service';
+import { AppointmentTextsService } from './appointment-texts.service';
 import { BookingReminderService } from './booking-reminder.service';
 import { NotificationsController } from './notifications.controller';
 
@@ -17,9 +18,10 @@ import { NotificationsCleanupService } from './notifications-cleanup.service';
     NotificationsService,
     MailService,
     BookingReminderService,
+    AppointmentTextsService,
     NotificationsGateway,
     NotificationsCleanupService,
   ],
-  exports: [NotificationsService, MailService],
+  exports: [NotificationsService, MailService, AppointmentTextsService],
 })
 export class NotificationsModule {}

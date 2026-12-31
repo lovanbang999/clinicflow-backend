@@ -10,6 +10,7 @@ function makeMockNotificationsService(): MockNotificationsService {
   return {
     sendBookingConfirmation: jest.fn().mockResolvedValue(undefined),
     sendBookingCancellation: jest.fn().mockResolvedValue(undefined),
+    sendBookingMoved: jest.fn().mockResolvedValue(undefined),
     notifyRole: jest.fn().mockResolvedValue(undefined),
   } as unknown as MockNotificationsService;
 }
@@ -56,10 +57,35 @@ function makeBooking(
 describe('BookingNotificationService', () => {
   let service: BookingNotificationService;
   let mockNotifications: MockNotificationsService;
+  const texts = { send: jest.fn() };
+  const prisma = { booking: { findUniqueOrThrow: jest.fn() } };
 
   beforeEach(() => {
     mockNotifications = makeMockNotificationsService();
-    service = new BookingNotificationService(mockNotifications as never);
+    service = new BookingNotificationService(
+      mockNotifications as never,
+      texts as never,
+      prisma as never,
+    );
+  });
+
+  describe('sendMovedNotification', () => {
+    it('sends a text message, and an email with the new time', async () => {
+      const booking = makeBooking({ startTime: '15:30' });
+      prisma.booking.findUniqueOrThrow.mockResolvedValue(booking);
+      await service.sendMovedNotification('booking-1');
+      expect(texts.send).toHaveBeenCalledWith('MOVED', 'booking-1');
+      expect(mockNotifications.sendBookingMoved).toHaveBeenCalledWith(
+        expect.objectContaining({ startTime: '15:30' }),
+      );
+    });
+
+    it('does not undo the move when nobody could be told', async () => {
+      texts.send.mockRejectedValueOnce(new Error('No database'));
+      await expect(
+        service.sendMovedNotification('booking-1'),
+      ).resolves.toBeUndefined();
+    });
   });
 
   describe('sendBookingNotification', () => {

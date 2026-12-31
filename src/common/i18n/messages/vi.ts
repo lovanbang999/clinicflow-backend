@@ -210,6 +210,11 @@ export const vi = {
       title: 'Lịch hẹn đã bị hủy',
       content: 'Lịch hẹn của {patientName} ngày {date} đã bị hủy.',
     },
+    BOOKING_MOVED: {
+      title: 'Lịch hẹn đã đổi giờ',
+      content:
+        'Lịch hẹn của {patientName} chuyển sang ngày {date} lúc {time}, với {doctorName}.',
+    },
     BOOKING_REMINDER: {
       title: 'Nhắc lịch khám',
       content: '{patientName}: hẹn {doctorName} ngày {date} lúc {time}.',
@@ -364,6 +369,13 @@ export const vi = {
         'Nếu bạn không yêu cầu hủy lịch này, vui lòng liên hệ phòng khám ngay.',
       action: 'Đặt lịch hẹn mới',
     },
+    bookingMoved: {
+      subject: 'Lịch hẹn của bạn đã đổi giờ - {brandName}',
+      heading: 'Đổi giờ hẹn',
+      statusTitle: 'Giờ mới',
+      status: 'Lễ tân {brandName} đã chuyển lịch hẹn của bạn. Đây là giờ mới.',
+      problem: 'Nếu giờ này không tiện, hãy gọi cho phòng khám.',
+    },
     bookingReminder: {
       subject: 'Nhắc lịch khám của bạn - {brandName}',
       heading: 'Nhắc lịch khám',
@@ -403,6 +415,7 @@ export const vi = {
       REPLACEMENT: 'Đơn thuốc thay thế',
       SUMMARY: 'Tóm tắt hồ sơ bệnh án',
       TRANSFER: 'Phiếu chuyển cơ sở khám bệnh, chữa bệnh',
+      ADDENDUM: 'Bổ sung hồ sơ bệnh án',
     },
     form: 'Mẫu 15/BV-01',
     visitCode: 'Số ngoại trú',
@@ -420,6 +433,8 @@ export const vi = {
       specialties: 'Khám chuyên khoa trong cùng lần khám',
       summary: 'Tổng kết bệnh án',
       addenda: 'Bổ sung, đính chính sau khi ký',
+      addendumReason: 'Lý do bổ sung, đính chính',
+      addendumContent: 'Nội dung bổ sung, đính chính',
       medicines: 'Thuốc điều trị',
       advice: 'Lời dặn',
       course: 'Diễn biến và khám bệnh',
@@ -442,6 +457,8 @@ export const vi = {
     nationality: 'Quốc tịch',
     address: 'Địa chỉ',
     arrivedAt: 'Đến khám lúc',
+    addedTo: 'Bổ sung cho bệnh án số',
+    recordSignedAt: 'Bệnh án ký lúc',
     illness: 'Quá trình bệnh lý',
     ownHistory: 'Tiền sử bản thân',
     allergies: 'Dị ứng',
@@ -636,6 +653,22 @@ export const vi = {
   messages: {
     loginCode:
       '{clinic}: mã đăng nhập của bạn là {code}, dùng trong {minutes} phút. Không đưa mã cho ai, kể cả nhân viên phòng khám.',
+    reminder:
+      '{clinic}: bạn có lịch hẹn ngày {date} lúc {time}. Mã {code}. Cần đổi lịch, hãy đăng nhập hoặc gọi {phone}.',
+    moved:
+      '{clinic}: lịch hẹn {code} của bạn đã chuyển sang ngày {date} lúc {time}. Nếu không tiện, hãy gọi {phone}.',
+  },
+
+  signedPdf: {
+    seal: 'Mã băm của bệnh án (SHA-256): {hash}',
+    addendumSeal: 'Mã băm của phần bổ sung, nối với bệnh án (SHA-256): {hash}',
+    simulated: 'Chữ ký mô phỏng, chỉ để dùng thử. Không có giá trị pháp lý.',
+    page: 'Trang {page}/{total}',
+  },
+
+  nationalPrescription: {
+    outpatient: 'Ngoại trú',
+    unknownAddress: 'Chưa ghi nhận',
   },
 
   taxInvoice: {
@@ -647,6 +680,11 @@ export const vi = {
     },
     waiting:
       'Hóa đơn đang chờ gửi đi. Bản này để xem trước, chưa có giá trị kê khai thuế.',
+    sample:
+      'Hóa đơn mẫu, không có giá trị kê khai thuế. Do hệ thống mô phỏng tạo ra.',
+    official: 'Số hóa đơn',
+    authority: 'Mã của cơ quan thuế',
+    lookup: 'Mã tra cứu',
     taxCode: 'Mã số thuế',
     buyer: 'Người mua',
     address: 'Địa chỉ',

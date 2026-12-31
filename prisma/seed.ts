@@ -605,6 +605,10 @@ function staffAccount(email: string, roles: StaffRole[]) {
       ? `${String(lastLicense).padStart(6, '0')}/MAU-GPHN`
       : null,
     licenseIssuedAt: licensed ? new Date('2024-01-15') : null,
+    // Invented too: the code of a doctor on the national prescription system
+    prescriberCode: roles.includes(StaffRole.DOCTOR)
+      ? `MAU-${String(lastLicense).padStart(6, '0')}`
+      : null,
   };
 }
 
@@ -1408,7 +1412,13 @@ async function main() {
             gender: p.gender,
             bloodType: p.bloodType,
             dataNoticeAt: new Date(),
-            consents: { create: { purpose: 'DATA_NOTICE', given: true } },
+            allowsReminders: true,
+            consents: {
+              create: [
+                { purpose: 'DATA_NOTICE', given: true },
+                { purpose: 'REMINDERS', given: true },
+              ],
+            },
             patientCode: generatePatientCode(),
           },
         },

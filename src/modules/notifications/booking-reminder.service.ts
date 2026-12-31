@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
+import { AppointmentTextsService } from './appointment-texts.service';
 import { NotificationsService } from './notifications.service';
 import { format, addDays, startOfDay, endOfDay } from 'date-fns';
 import {
@@ -18,6 +19,7 @@ export class BookingReminderService {
     @Inject(I_BOOKING_REPOSITORY)
     private readonly bookingRepository: IBookingRepository,
     private readonly notificationsService: NotificationsService,
+    private readonly texts: AppointmentTextsService,
   ) {}
 
   /**
@@ -97,11 +99,15 @@ export class BookingReminderService {
     }
   }
 
-  /** Returns the address the reminder went to, or null when the patient has none. */
+  /**
+   * A text message and an email, whichever the patient has. Returns the address
+   * of the email.
+   */
   private async sendReminder(
     booking: ConfirmedBookingReminder,
     date: Date,
   ): Promise<string | null> {
+    await this.texts.send('REMINDER', booking.id);
     const email = booking.patientProfile?.user?.email;
     if (!email) return null;
 

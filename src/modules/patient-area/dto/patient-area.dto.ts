@@ -1,5 +1,5 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { Gender } from '@prisma/client';
+import { Gender, MessageChannel } from '@prisma/client';
 import { IsOptional, Matches } from 'class-validator';
 import { RELATIONS } from 'src/common/constants/relations.const';
 import { TEXT_LIMIT } from 'src/common/constants/text-limit.const';
@@ -72,6 +72,9 @@ export class ReportAllergyDto {
 export class ConsentsDto {
   @Yes()
   allowsReminders: boolean;
+
+  @OneOf(Object.values(MessageChannel), { optional: true })
+  messageChannel?: MessageChannel;
 
   @Yes()
   allowsStatistics: boolean;

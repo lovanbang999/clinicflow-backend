@@ -1,0 +1,17 @@
+<div class='status-alert pending'>
+  <div class='status-alert-title'>{{t 'bookingMoved.statusTitle'}}</div>
+  <div class='status-alert-body'>{{t 'bookingMoved.status'}}</div>
+</div>
+
+<div class='section-card'>
+  <div class='section-title'>{{t 'booking.details'}}</div>
+  {{field 'bookingId'}}
+  {{field 'bookingDate'}}
+  {{field 'time'}}
+</div>
+
+<p>{{t 'bookingMoved.problem'}}</p>
+
+<div class='cta-container'>
+  <a href='{{myBookingsUrl}}' class='button'>{{t 'booking.action'}}</a>
+</div>

@@ -6,6 +6,7 @@ import {
   ParseUUIDPipe,
   Post,
   Query,
+  StreamableFile,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from 'src/common/decorators/current-user.decorator';
@@ -30,6 +31,26 @@ export class TaxInvoicesController {
   @ApiOperation({ summary: 'Invoices of one day' })
   list(@Query() query: DayQueryDto) {
     return this.service.list(query.day);
+  }
+
+  @Get(':id/document')
+  @RequirePermission('invoice.edit')
+  @ApiOperation({ summary: 'A page to read and to print' })
+  async page(@Param('id', ParseUUIDPipe) id: string) {
+    return new StreamableFile(Buffer.from(await this.service.page(id)), {
+      type: 'text/html; charset=utf-8',
+    });
+  }
+
+  @Get(':id/file')
+  @RequirePermission('invoice.edit')
+  @ApiOperation({ summary: 'The XML file of the provider' })
+  async file(@Param('id', ParseUUIDPipe) id: string) {
+    const { name, xml } = await this.service.file(id);
+    return new StreamableFile(Buffer.from(xml), {
+      type: 'application/xml; charset=utf-8',
+      disposition: `attachment; filename="${name}.xml"`,
+    });
   }
 
   @Post('single')
