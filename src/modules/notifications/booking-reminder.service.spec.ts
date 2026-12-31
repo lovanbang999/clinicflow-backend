@@ -28,6 +28,7 @@ const buildBooking = (
 ) => ({
   id: 'booking-1',
   bookingCode: 'BK001',
+  bookingDate: new Date('2026-05-12T00:00:00Z'),
   startTime: '08:00',
   endTime: '08:30',
   status: BookingStatus.CONFIRMED,
@@ -50,7 +51,7 @@ describe('BookingReminderService', () => {
   beforeEach(async () => {
     texts.send.mockClear();
     bookingRepository = {
-      findConfirmedBookingsInTimeRange: jest.fn(),
+      findConfirmedBookingsOn: jest.fn(),
     };
 
     notificationsService = {
@@ -69,31 +70,40 @@ describe('BookingReminderService', () => {
     service = module.get<BookingReminderService>(BookingReminderService);
   });
 
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
   describe('sendTomorrowReminders', () => {
-    it('should find confirmed bookings in tomorrow date range and send reminders', async () => {
+    it.each([
+      ['2026-05-11T01:00:00Z', '2026-05-12'],
+      // 03:00 on 12 May in Vietnam, still 11 May in UTC
+      ['2026-05-11T20:00:00Z', '2026-05-13'],
+    ])('at %s looks at %s only', async (now, tomorrow) => {
+      jest.useFakeTimers({ now: new Date(now) });
+      bookingRepository.findConfirmedBookingsOn!.mockResolvedValue([]);
+
+      await service.sendTomorrowReminders();
+
+      expect(bookingRepository.findConfirmedBookingsOn!.mock.calls).toEqual([
+        [new Date(`${tomorrow}T00:00:00Z`)],
+      ]);
+    });
+
+    it('should remind patients with a confirmed booking tomorrow', async () => {
       // Arrange
       const booking = buildBooking();
       (
-        bookingRepository.findConfirmedBookingsInTimeRange as jest.Mock
+        bookingRepository.findConfirmedBookingsOn as jest.Mock
       ).mockResolvedValue([booking]);
 
       // Act
       await service.sendTomorrowReminders();
 
       // Assert
-      expect(
-        bookingRepository.findConfirmedBookingsInTimeRange,
-      ).toHaveBeenCalledTimes(1);
-      const [start, end]: [Date, Date] = (
-        bookingRepository.findConfirmedBookingsInTimeRange as jest.Mock
-      ).mock.calls[0] as [Date, Date];
-      // start and end should span tomorrow
-      expect(end.getTime()).toBeGreaterThan(start.getTime());
-      // Roughly 24 hours apart
-      expect(end.getTime() - start.getTime()).toBeGreaterThan(
-        23 * 60 * 60 * 1000,
+      expect(bookingRepository.findConfirmedBookingsOn).toHaveBeenCalledTimes(
+        1,
       );
-
       expect(notificationsService.sendBookingReminder).toHaveBeenCalledTimes(1);
       expect(notificationsService.sendBookingReminder).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -121,7 +131,7 @@ describe('BookingReminderService', () => {
         },
       });
       (
-        bookingRepository.findConfirmedBookingsInTimeRange as jest.Mock
+        bookingRepository.findConfirmedBookingsOn as jest.Mock
       ).mockResolvedValue([bookingNoEmail]);
 
       // Act
@@ -136,7 +146,7 @@ describe('BookingReminderService', () => {
       // Arrange
       const bookingNoProfile = buildBooking({ patientProfile: null });
       (
-        bookingRepository.findConfirmedBookingsInTimeRange as jest.Mock
+        bookingRepository.findConfirmedBookingsOn as jest.Mock
       ).mockResolvedValue([bookingNoProfile]);
 
       // Act
@@ -149,7 +159,7 @@ describe('BookingReminderService', () => {
     it('should handle an empty bookings list without sending any reminders', async () => {
       // Arrange
       (
-        bookingRepository.findConfirmedBookingsInTimeRange as jest.Mock
+        bookingRepository.findConfirmedBookingsOn as jest.Mock
       ).mockResolvedValue([]);
 
       // Act
@@ -180,7 +190,7 @@ describe('BookingReminderService', () => {
         },
       });
       (
-        bookingRepository.findConfirmedBookingsInTimeRange as jest.Mock
+        bookingRepository.findConfirmedBookingsOn as jest.Mock
       ).mockResolvedValue([booking1, booking2]);
 
       // Act
@@ -201,7 +211,7 @@ describe('BookingReminderService', () => {
         service: null,
       });
       (
-        bookingRepository.findConfirmedBookingsInTimeRange as jest.Mock
+        bookingRepository.findConfirmedBookingsOn as jest.Mock
       ).mockResolvedValue([bookingMinimal]);
 
       // Act
@@ -223,7 +233,7 @@ describe('BookingReminderService', () => {
     it('should not throw and log error if repository throws', async () => {
       // Arrange
       (
-        bookingRepository.findConfirmedBookingsInTimeRange as jest.Mock
+        bookingRepository.findConfirmedBookingsOn as jest.Mock
       ).mockRejectedValue(new Error('DB connection lost'));
 
       // Act & Assert: should NOT throw — error is caught internally
@@ -233,36 +243,37 @@ describe('BookingReminderService', () => {
   });
 
   describe('sendOneHourReminders', () => {
-    it('should only send reminders for bookings whose startTime matches the target hour', async () => {
-      // Arrange — mock the "1 hour from now" scenario
-      const now = new Date();
-      const oneHourLater = new Date(now.getTime() + 60 * 60 * 1000);
-      const targetHour = oneHourLater.getHours().toString().padStart(2, '0');
-      const otherHour =
-        oneHourLater.getHours() === 23
-          ? '00'
-          : String(oneHourLater.getHours() + 1).padStart(2, '0');
+    it.each([
+      // At 06:00 in Vietnam it is 23:00 of the day before in UTC
+      ['2026-05-11T23:00:00Z', '2026-05-12', '07:30', '00:00'],
+      ['2026-05-12T01:00:00Z', '2026-05-12', '09:00', '02:00'],
+      // The hour that follows is already tomorrow
+      ['2026-05-12T16:00:00Z', '2026-05-13', '00:15', '17:00'],
+    ])(
+      'at %s looks at %s and reminds who comes at %s, not at %s',
+      async (now, day, startTime, otherTime) => {
+        jest.useFakeTimers({ now: new Date(now) });
+        bookingRepository.findConfirmedBookingsOn!.mockResolvedValue([
+          buildBooking({ startTime }),
+          buildBooking({ id: 'b2', startTime: otherTime }),
+        ]);
 
-      const matchingBooking = buildBooking({ startTime: `${targetHour}:00` });
-      const nonMatchingBooking = buildBooking({
-        id: 'b2',
-        bookingCode: 'BK002',
-        startTime: `${otherHour}:00`,
-      });
+        await service.sendOneHourReminders();
 
-      (
-        bookingRepository.findConfirmedBookingsInTimeRange as jest.Mock
-      ).mockResolvedValue([matchingBooking, nonMatchingBooking]);
-
-      // Act
-      await service.sendOneHourReminders();
-
-      // Assert — only the matching booking should get a reminder
-      expect(notificationsService.sendBookingReminder).toHaveBeenCalledTimes(1);
-      expect(notificationsService.sendBookingReminder).toHaveBeenCalledWith(
-        expect.objectContaining({ startTime: `${targetHour}:00` }),
-      );
-    });
+        expect(bookingRepository.findConfirmedBookingsOn).toHaveBeenCalledWith(
+          new Date(`${day}T00:00:00Z`),
+        );
+        expect(notificationsService.sendBookingReminder).toHaveBeenCalledTimes(
+          1,
+        );
+        expect(notificationsService.sendBookingReminder).toHaveBeenCalledWith(
+          expect.objectContaining({
+            startTime,
+            bookingDate: new Date('2026-05-12T00:00:00Z'),
+          }),
+        );
+      },
+    );
 
     it('should skip bookings without startTime during 1-hour reminder', async () => {
       // Arrange
@@ -270,7 +281,7 @@ describe('BookingReminderService', () => {
         startTime: undefined as unknown as string,
       });
       (
-        bookingRepository.findConfirmedBookingsInTimeRange as jest.Mock
+        bookingRepository.findConfirmedBookingsOn as jest.Mock
       ).mockResolvedValue([bookingNoTime]);
 
       // Act
@@ -283,7 +294,7 @@ describe('BookingReminderService', () => {
     it('should not throw if 1h reminder repository call fails', async () => {
       // Arrange
       (
-        bookingRepository.findConfirmedBookingsInTimeRange as jest.Mock
+        bookingRepository.findConfirmedBookingsOn as jest.Mock
       ).mockRejectedValue(new Error('Timeout'));
 
       // Act & Assert

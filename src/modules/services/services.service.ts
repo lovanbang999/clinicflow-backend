@@ -2,11 +2,8 @@ import { Injectable, Inject } from '@nestjs/common';
 import {
   ICatalogRepository,
   I_CATALOG_REPOSITORY,
-  ServiceDetailResult,
   ServiceWithFiltersResult,
 } from 'src/core/database/interfaces/catalog.repository.interface';
-import { MessageCodes } from 'src/common/constants/message-codes.const';
-import { ApiException } from 'src/common/exceptions/api.exception';
 import { RedisService } from 'src/core/redis/redis.service';
 
 @Injectable()
@@ -48,23 +45,5 @@ export class ServicesService {
     }
 
     return services;
-  }
-
-  /**
-   * Get service by ID
-   */
-  async findOne(id: string): Promise<ServiceDetailResult> {
-    const service = await this.catalogRepository.findServiceDetailById(id);
-
-    if (!service) {
-      throw new ApiException(
-        MessageCodes.SERVICE_NOT_FOUND,
-        'Service not found',
-        404,
-        'Service retrieval failed',
-      );
-    }
-
-    return service;
   }
 }

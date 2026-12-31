@@ -1,7 +1,6 @@
 import { FamilyService } from 'src/modules/access/family.service';
-import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { OffDayStatus, AccountType } from '@prisma/client';
-import { MessageCodes } from 'src/common/constants/message-codes.const';
 import { ApiException } from 'src/common/exceptions/api.exception';
 import {
   getClinicDateString,
@@ -71,12 +70,7 @@ export class SlotsService {
     if (serviceId) {
       const service = await this.catalogRepository.findServiceById(serviceId);
       if (!service) {
-        throw new ApiException(
-          MessageCodes.SERVICE_NOT_FOUND,
-          'Service not found',
-          404,
-          'Available slots retrieval failed',
-        );
+        throw new ApiException('SERVICE.NOT_FOUND');
       }
       durationMinutes = service.durationMinutes;
       maxSlotsPerHour = service.maxSlotsPerHour;
@@ -317,12 +311,7 @@ export class SlotsService {
     const todayStr = getClinicDateString(now);
     const currentTimeStr = getClinicTimeString(now);
     if (date < todayStr || (date === todayStr && startTime < currentTimeStr)) {
-      throw new ApiException(
-        'SCHEDULE.PAST_TIME_SLOT',
-        'Cannot reserve a time slot that has already passed',
-        HttpStatus.BAD_REQUEST,
-        'SchedulesService.reserveSlot',
-      );
+      throw new ApiException('SCHEDULE.PAST_TIME_SLOT');
     }
 
     // Purge stale expired reservations so unique constraint does not falsely reject valid requests
@@ -341,11 +330,7 @@ export class SlotsService {
       existingReservation &&
       existingReservation.patientProfileId !== patientProfileId
     ) {
-      throw new ApiException(
-        'SCHEDULE.SLOT_LOCKED',
-        'Slot is temporarily locked by another user',
-        409,
-      );
+      throw new ApiException('SCHEDULE.SLOT_LOCKED');
     }
 
     // 2. Create reservation (expires in 5 minutes)
@@ -384,11 +369,7 @@ export class SlotsService {
         'code' in error &&
         (error as { code: string }).code === 'P2002'
       ) {
-        throw new ApiException(
-          'SCHEDULE.SLOT_LOCKED',
-          'Slot is temporarily locked by another user',
-          409,
-        );
+        throw new ApiException('SCHEDULE.SLOT_LOCKED');
       }
       throw error;
     }
@@ -424,11 +405,7 @@ export class SlotsService {
       user.accountType === AccountType.PATIENT &&
       !(await this.family.mayBookFor(user.id, patientProfileId))
     ) {
-      throw new ApiException(
-        'SCHEDULE.FORBIDDEN',
-        'You can only hold a time for yourself and your relatives',
-        HttpStatus.FORBIDDEN,
-      );
+      throw new ApiException('SCHEDULE.FORBIDDEN');
     }
   }
 }

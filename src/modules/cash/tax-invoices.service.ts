@@ -1,4 +1,4 @@
-import { HttpStatus, Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { dayOf } from 'src/common/dto/fields';
 import { ApiException } from 'src/common/exceptions/api.exception';
@@ -95,20 +95,12 @@ export class TaxInvoicesService {
   async file(id: string): Promise<{ name: string; xml: string }> {
     const { lookupCode, number } = await this.find(id);
     if (!lookupCode) {
-      throw new ApiException(
-        'INVOICE.NOT_SENT',
-        'The provider does not have this invoice yet',
-        HttpStatus.CONFLICT,
-      );
+      throw new ApiException('INVOICE.NOT_SENT');
     }
     try {
       return { name: number, xml: await this.provider!.file(lookupCode) };
     } catch {
-      throw new ApiException(
-        'INVOICE.NO_ANSWER',
-        'The invoice provider does not answer',
-        HttpStatus.SERVICE_UNAVAILABLE,
-      );
+      throw new ApiException('INVOICE.NO_ANSWER');
     }
   }
 
@@ -118,11 +110,7 @@ export class TaxInvoicesService {
       include: { lines: true, original: { select: { number: true } } },
     });
     if (invoice) return invoice;
-    throw new ApiException(
-      'INVOICE.NOT_FOUND',
-      'There is no such invoice',
-      HttpStatus.NOT_FOUND,
-    );
+    throw new ApiException('INVOICE.NOT_FOUND');
   }
 
   /** For patients who want an invoice of their own. */
@@ -133,11 +121,7 @@ export class TaxInvoicesService {
       });
       const visits = new Set(lines.map((l) => l.receipt.visitId));
       if (visits.size > 1) {
-        throw new ApiException(
-          'INVOICE.ONE_PATIENT',
-          'One invoice is for one visit',
-          HttpStatus.UNPROCESSABLE_ENTITY,
-        );
+        throw new ApiException('INVOICE.ONE_PATIENT');
       }
       return {
         kind: 'SINGLE' as const,
@@ -170,11 +154,7 @@ export class TaxInvoicesService {
     return this.create(user, async (tx) => {
       const original = await this.lock(tx, id);
       if (original.kind === 'DAILY' || original.kind === 'ADJUSTMENT') {
-        throw new ApiException(
-          'INVOICE.CANNOT_REPLACE',
-          'Only an invoice for one patient can be replaced',
-          HttpStatus.CONFLICT,
-        );
+        throw new ApiException('INVOICE.CANNOT_REPLACE');
       }
       await tx.taxInvoice.update({
         where: { id },
@@ -329,20 +309,12 @@ export class TaxInvoicesService {
       include: { lines: true },
     });
     if (!invoice || invoice.status === 'REPLACED') {
-      throw new ApiException(
-        'INVOICE.NOT_IN_USE',
-        'This invoice is not in use',
-        HttpStatus.CONFLICT,
-      );
+      throw new ApiException('INVOICE.NOT_IN_USE');
     }
     return invoice;
   }
 
   private refuseNothing(): never {
-    throw new ApiException(
-      'INVOICE.NOTHING_LEFT',
-      'There is nothing left to put on an invoice',
-      HttpStatus.CONFLICT,
-    );
+    throw new ApiException('INVOICE.NOTHING_LEFT');
   }
 }

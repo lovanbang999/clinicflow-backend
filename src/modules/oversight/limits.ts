@@ -1,3 +1,5 @@
+import type { ErrorCode } from 'src/common/exceptions/errors';
+
 export interface LimitRange {
   code: string;
   low: number | null;
@@ -12,7 +14,10 @@ export interface Limits {
  * A limit inside the normal range would raise an alarm for healthy people, and
  * one on the wrong side would never raise any. Null: they can be used.
  */
-export function limitProblem(range: LimitRange, limits: Limits): string | null {
+export function limitProblem(
+  range: LimitRange,
+  limits: Limits,
+): ErrorCode | null {
   const { low, high } = limits;
   if ((low !== null && low < 0) || (high !== null && high < 0)) {
     return 'LIMITS.NEGATIVE';

@@ -3,7 +3,6 @@ import {
   ActiveWalkInQueueForRecalculation,
   BookingForQueue,
   BookingWithRelations,
-  QueueRecordDetail,
   QueueRecordWithRelations,
 } from '../types/prisma-payload.types';
 
@@ -16,13 +15,6 @@ export interface IQueueRepository {
   ): Promise<{ booking: BookingWithRelations; queue: BookingQueue }>;
 
   findBookingForQueue(bookingId: string): Promise<BookingForQueue | null>;
-  findQueueRecordsPaginated(
-    doctorId?: string,
-    date?: string,
-    timeSlot?: string,
-    page?: number,
-    limit?: number,
-  ): Promise<[QueueRecordDetail[], number]>;
   findActivePreBookingsForRecalculation(
     doctorId: string,
     bookingDate: Date,
@@ -36,19 +28,5 @@ export interface IQueueRepository {
   findQueueByBookingId(
     bookingId: string,
   ): Promise<QueueRecordWithRelations | null>;
-  getQueueStatistics(
-    doctorId?: string,
-    date?: Date,
-  ): Promise<{
-    totalQueued: number;
-    avgWaitTime: number | null;
-    longestQueue: number | null;
-  }>;
-
-  markUrgent(
-    bookingId: string,
-    actorId: string,
-    reason?: string,
-  ): Promise<BookingWithRelations>;
   removeFromQueueAndShiftTransaction(bookingId: string): Promise<void>;
 }

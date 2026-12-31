@@ -1,6 +1,5 @@
-import { HttpStatus, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { FamilyLink, Gender, Prisma } from '@prisma/client';
-import { MessageCodes } from 'src/common/constants/message-codes.const';
 import { ApiException } from 'src/common/exceptions/api.exception';
 import type { AuthUser } from 'src/common/types/express';
 import { ageOn } from 'src/common/utils/age.util';
@@ -135,10 +134,6 @@ export class FamilyService {
     return (await this.bookableIds(userId)).includes(patientProfileId);
   }
 
-  async requireBookable(user: AuthUser, id: string): Promise<void> {
-    if (!(await this.mayBookFor(user.id, id))) this.refuse();
-  }
-
   async requireOpen(user: AuthUser, id: string): Promise<void> {
     if (!(await this.openIds(user.id)).includes(id)) this.refuse();
   }
@@ -158,13 +153,7 @@ export class FamilyService {
         where: { userId: user.id, status: { not: 'REFUSED' } },
       });
       if (count >= MAX_RELATIVES) {
-        throw new ApiException(
-          'FAMILY.TOO_MANY',
-          `At most ${MAX_RELATIVES} relatives`,
-          HttpStatus.UNPROCESSABLE_ENTITY,
-          'The relative was not added',
-          { max: MAX_RELATIVES },
-        );
+        throw new ApiException('FAMILY.TOO_MANY', { max: MAX_RELATIVES });
       }
       return tx.familyLink.create({
         data: {
@@ -204,10 +193,6 @@ export class FamilyService {
   }
 
   private refuse(): never {
-    throw new ApiException(
-      MessageCodes.BOOKING_ACCESS_FORBIDDEN,
-      'This person is not in your family list',
-      HttpStatus.FORBIDDEN,
-    );
+    throw new ApiException('BOOKING.ACCESS_FORBIDDEN');
   }
 }

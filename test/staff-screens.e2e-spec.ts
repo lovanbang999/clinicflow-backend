@@ -322,6 +322,52 @@ describe('Staff screens (e2e)', () => {
     );
   });
 
+  it('checks in a patient whose online request nobody confirmed', async () => {
+    const asked = await call<{ id: string }>(
+      'PATIENT',
+      'post',
+      '/service-requests',
+      {
+        doctorId: users.DOCTOR,
+        date: dayFromNow(3),
+        startTime: '15:00',
+        serviceIds: [await serviceId('Tổng phân tích tế bào máu')],
+        hasSymptoms: false,
+      },
+    );
+    expect(asked).toHaveProperty('id');
+    const { bookingId } = await prisma.serviceRequest.findUniqueOrThrow({
+      where: { id: asked.id },
+    });
+    const booking = () =>
+      prisma.booking.findUniqueOrThrow({
+        where: { id: bookingId },
+        include: { visit: { include: { orders: true } } },
+      });
+    expect(await booking()).toMatchObject({ status: 'PENDING', visit: null });
+
+    const checkIn = `/bookings/${bookingId}/check-in`;
+    await call('RECEPTIONIST', 'post', checkIn);
+    // The tests still wait for the desk and the doctor
+    expect(await booking()).toMatchObject({
+      status: 'CHECKED_IN',
+      appointment: 'ARRIVED',
+      visit: { orders: [] },
+    });
+    expect(await call('RECEPTIONIST', 'post', checkIn)).toBe(
+      'BOOKING.UPDATE.INVALID_STATUS',
+    );
+
+    await call('RECEPTIONIST', 'post', `/service-requests/${asked.id}/confirm`);
+    const forDoctor = await call<{ id: string }[]>(
+      'DOCTOR',
+      'get',
+      '/service-requests/to-review',
+    );
+    expect(forDoctor.map((r) => r.id)).toContain(asked.id);
+    expect(await booking()).toMatchObject({ appointment: 'ARRIVED' });
+  });
+
   it('calls the doctor about a dangerous result before it is approved', async () => {
     const visit = await inTheRoom();
     const ordered = await call<Visit>(
@@ -337,6 +383,10 @@ describe('Staff screens (e2e)', () => {
         values: [{ code: 'GLU', value }],
       });
     await call('TECHNICIAN', 'post', `${path}/sample`);
+    // Nothing entered is not a result
+    expect(
+      await call('TECHNICIAN', 'put', `${path}/result`, { resultText: ' ' }),
+    ).toBe('RESULT.EMPTY');
     await enter(1.9);
     expect(await call('TECHNICIAN', 'post', `${path}/approve`)).toBe(
       'RESULT.CALL_DOCTOR_FIRST',

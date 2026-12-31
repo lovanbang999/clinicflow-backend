@@ -1,4 +1,4 @@
-import { BookingSource, BookingPriority, PerformerType } from '@prisma/client';
+import { BookingSource, BookingPriority } from '@prisma/client';
 
 export interface CreateOnlinePreBookingInput {
   patientProfileId: string;
@@ -32,32 +32,4 @@ export interface CreateReceptionistBookingInput {
   maxSlotsPerHour: number;
   /** Most walk-in patients for this doctor on this day */
   maxWalkIns: number;
-}
-
-export interface CreateDirectServiceBookingInput {
-  patientProfileId: string;
-  doctorId: string;
-  bookingCode: string;
-  bookingDate: Date;
-  startTime?: string;
-  endTime?: string;
-  isPreBooked: boolean;
-  priority: BookingPriority;
-  patientNotes?: string;
-  createdById: string;
-  roomId?: string;
-  maxSlotsPerHour: number;
-  /** Most walk-in patients for this doctor on this day */
-  maxWalkIns: number;
-  services: Array<{
-    id: string;
-    name: string;
-    price: number;
-    performerType: PerformerType;
-    isProcedure: boolean;
-  }>;
-  serviceAssignments?: Array<{
-    serviceId: string;
-    performingDoctorId?: string | null;
-  }>;
 }

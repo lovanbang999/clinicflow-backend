@@ -1,4 +1,4 @@
-import { HttpStatus, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import {
   AppointmentStatus,
   BookingSource,
@@ -138,11 +138,7 @@ export class CalendarService {
       include: { service: { select: { durationMinutes: true } } },
     });
     if (!before) {
-      throw new ApiException(
-        'BOOKING.NOT_FOUND',
-        'Booking not found',
-        HttpStatus.NOT_FOUND,
-      );
+      throw new ApiException('BOOKING.NOT_FOUND');
     }
     await this.requireFree(
       dto,
@@ -183,11 +179,7 @@ export class CalendarService {
         },
       });
       if (count === 0) {
-        throw new ApiException(
-          'BOOKING.INVALID_STATUS',
-          'This appointment is over or cancelled',
-          HttpStatus.CONFLICT,
-        );
+        throw new ApiException('BOOKING.INVALID_STATUS');
       }
       await tx.bookingStatusHistory.create({
         data: {
@@ -239,10 +231,6 @@ export class CalendarService {
   }
 
   private refuseTaken(): never {
-    throw new ApiException(
-      'BOOKING.SLOT_TAKEN',
-      'The doctor is not free at this time',
-      HttpStatus.CONFLICT,
-    );
+    throw new ApiException('BOOKING.SLOT_TAKEN');
   }
 }

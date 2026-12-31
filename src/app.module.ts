@@ -12,7 +12,6 @@ import { ServicesModule } from './modules/services/services.module';
 import { SchedulesModule } from './modules/schedules/schedules.module';
 import { BookingsModule } from './modules/bookings/bookings.module';
 import { QueueModule } from './modules/queue/queue.module';
-import { SuggestionsModule } from './modules/suggestions/suggestions.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
 import { JwtAuthGuard } from './core/guards/jwt-auth.guard';
 import { RateLimitGuard } from './core/guards/rate-limit.guard';
@@ -26,16 +25,12 @@ import { UploadModule } from './modules/upload/upload.module';
 import { AdminModule } from './modules/admin/admin.module';
 import { MedicalRecordsModule } from './modules/medical-records/medical-records.module';
 import { LabFilesModule } from './modules/lab-files/lab-files.module';
-import { LabOrdersModule } from './modules/lab-orders/lab-orders.module';
-import { BillingModule } from './modules/billing/billing.module';
-import { ReceptionistAnalyticsModule } from './modules/receptionist/analytics/receptionist-analytics.module';
 import { AppointmentsModule } from './modules/appointments/appointments.module';
 import { CashModule } from './modules/cash/cash.module';
 import { PharmacyModule } from './modules/pharmacy/pharmacy.module';
 import { SafetyModule } from './modules/safety/safety.module';
 import { PatientsModule } from './modules/patients/patients.module';
 import { VisitsModule } from './modules/visits/visits.module';
-import { VisitServiceOrdersModule } from './modules/visit-service-orders/visit-service-orders.module';
 import { CategoriesModule } from './modules/categories/categories.module';
 import { AnalyticsModule } from './modules/analytics/analytics.module';
 import { AiModule } from './modules/ai/ai.module';
@@ -81,14 +76,10 @@ import { throttlerConfig } from './config/throttler.config';
     SchedulesModule,
     BookingsModule,
     QueueModule,
-    SuggestionsModule,
     NotificationsModule,
     AdminModule,
     MedicalRecordsModule,
-    LabOrdersModule,
     LabFilesModule,
-    BillingModule,
-    ReceptionistAnalyticsModule,
     VisitsModule,
     PatientsModule,
     AppointmentsModule,
@@ -96,7 +87,6 @@ import { throttlerConfig } from './config/throttler.config';
     ConnectionsModule,
     PharmacyModule,
     SafetyModule,
-    VisitServiceOrdersModule,
     CategoriesModule,
     AnalyticsModule,
     AiModule,

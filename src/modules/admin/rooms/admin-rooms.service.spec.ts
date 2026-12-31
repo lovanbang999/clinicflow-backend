@@ -61,28 +61,6 @@ describe('AdminRoomsService', () => {
     });
   });
 
-  describe('findOne', () => {
-    it('should return room detail if exists', async () => {
-      catalogRepositoryMock.findAdminRoomDetailById.mockResolvedValue({
-        id: 'room-1',
-        name: 'Room 101',
-      });
-
-      const result = await service.findOne('room-1');
-
-      expect(
-        catalogRepositoryMock.findAdminRoomDetailById,
-      ).toHaveBeenCalledWith('room-1');
-      expect(result.name).toBe('Room 101');
-    });
-
-    it('should throw ROOM_NOT_FOUND if room not found', async () => {
-      catalogRepositoryMock.findAdminRoomDetailById.mockResolvedValue(null);
-
-      await expect(service.findOne('room-1')).rejects.toThrow(ApiException);
-    });
-  });
-
   describe('create', () => {
     const dto = {
       name: 'Room 101',
@@ -192,41 +170,6 @@ describe('AdminRoomsService', () => {
         isActive: false,
       });
       expect(result.isActive).toBe(false);
-    });
-  });
-
-  describe('restore', () => {
-    it('should throw ROOM_NOT_FOUND if room does not exist', async () => {
-      catalogRepositoryMock.findAdminRoomDetailById.mockResolvedValue(null);
-
-      await expect(service.restore('room-1')).rejects.toThrow(ApiException);
-    });
-
-    it('should throw ROOM_ALREADY_ACTIVE if room is already active', async () => {
-      catalogRepositoryMock.findAdminRoomDetailById.mockResolvedValue({
-        id: 'room-1',
-        isActive: true,
-      });
-
-      await expect(service.restore('room-1')).rejects.toThrow(ApiException);
-    });
-
-    it('should activate room by setting isActive to true', async () => {
-      catalogRepositoryMock.findAdminRoomDetailById.mockResolvedValue({
-        id: 'room-1',
-        isActive: false,
-      });
-      catalogRepositoryMock.updateRoom.mockResolvedValue({
-        id: 'room-1',
-        isActive: true,
-      });
-
-      const result = await service.restore('room-1');
-
-      expect(catalogRepositoryMock.updateRoom).toHaveBeenCalledWith('room-1', {
-        isActive: true,
-      });
-      expect(result.isActive).toBe(true);
     });
   });
 });

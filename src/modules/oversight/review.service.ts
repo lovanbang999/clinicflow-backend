@@ -1,4 +1,4 @@
-import { HttpStatus, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { ApiException } from 'src/common/exceptions/api.exception';
 import type { AuthUser } from 'src/common/types/express';
@@ -110,11 +110,7 @@ export class ReviewService {
   async reviewed(key: string, user: AuthUser) {
     const finding = (await this.findings()).find((f) => f.key === key);
     if (!finding) {
-      throw new ApiException(
-        'REVIEW.GONE',
-        'Somebody has looked at this already',
-        HttpStatus.CONFLICT,
-      );
+      throw new ApiException('REVIEW.GONE');
     }
     if (key.startsWith(EMERGENCY)) {
       await this.emergencies.review(user, key.slice(EMERGENCY.length));
@@ -201,11 +197,7 @@ export class ReviewService {
     const known = (await this.limits()).limits;
     const wanted = new Map(limits.map((l) => [l.id, l]));
     if (known.length !== wanted.size || known.some((p) => !wanted.has(p.id))) {
-      throw new ApiException(
-        'LIMITS.CHANGED',
-        'The tests have changed. Open the list again and check it',
-        HttpStatus.CONFLICT,
-      );
+      throw new ApiException('LIMITS.CHANGED');
     }
     const content = known.map(({ id, code, name, unit, low, high }) => {
       const limit = {
@@ -214,13 +206,7 @@ export class ReviewService {
       };
       const problem = limitProblem({ code, low, high }, limit);
       if (problem) {
-        throw new ApiException(
-          problem,
-          `${name}: these limits cannot be used`,
-          HttpStatus.UNPROCESSABLE_ENTITY,
-          undefined,
-          { name },
-        );
+        throw new ApiException(problem, { name });
       }
       return { id, code, name, unit, ...limit };
     });

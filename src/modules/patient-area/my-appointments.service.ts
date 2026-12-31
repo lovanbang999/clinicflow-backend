@@ -1,6 +1,5 @@
-import { HttpStatus, Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { BookingSource, Prisma, StaffRole } from '@prisma/client';
-import { MessageCodes } from 'src/common/constants/message-codes.const';
 import { ApiException } from 'src/common/exceptions/api.exception';
 import type { AuthUser } from 'src/common/types/express';
 import { clinicDateTime, getClinicTodayUtc } from 'src/common/utils/date.util';
@@ -208,13 +207,7 @@ export class MyAppointmentsService {
       if (
         !mayStartAt(dto.startTime, wanted, serviceRequest.hasDiabetes ?? false)
       ) {
-        throw new ApiException(
-          'REQUEST.MORNING_ONLY',
-          'Tests on an empty stomach are done in the morning',
-          HttpStatus.UNPROCESSABLE_ENTITY,
-          'The appointment was not moved',
-          { time: FASTING_UNTIL },
-        );
+        throw new ApiException('REQUEST.MORNING_ONLY', { time: FASTING_UNTIL });
       }
     }
     await this.calendar.reschedule(
@@ -266,11 +259,7 @@ export class MyAppointmentsService {
       data: { decision: 'CANCELLED' },
     });
     if (count === 0) {
-      throw new ApiException(
-        'REQUEST.HANDLED',
-        'Somebody has already handled this request',
-        HttpStatus.CONFLICT,
-      );
+      throw new ApiException('REQUEST.HANDLED');
     }
     const hasMore = items.some(
       (i) =>
@@ -317,11 +306,7 @@ export class MyAppointmentsService {
   private async find(id: string, user: AuthUser): Promise<BookingRow> {
     const [booking] = await this.bookingsOf(user, { id });
     if (!booking) {
-      throw new ApiException(
-        MessageCodes.BOOKING_NOT_FOUND,
-        'Booking not found',
-        HttpStatus.NOT_FOUND,
-      );
+      throw new ApiException('BOOKING.NOT_FOUND');
     }
     return booking;
   }
@@ -337,11 +322,7 @@ export class MyAppointmentsService {
 
   private requireOpen(booking: BookingRow): void {
     if (this.isOpen(booking)) return;
-    throw new ApiException(
-      'BOOKING.TOO_LATE',
-      'This appointment has begun or is over',
-      HttpStatus.CONFLICT,
-    );
+    throw new ApiException('BOOKING.TOO_LATE');
   }
 
   private async servicesOf(bookings: BookingRow[]) {

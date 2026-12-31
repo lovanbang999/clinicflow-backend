@@ -1,4 +1,4 @@
-import { HttpStatus, Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { CriticalAlert, StaffRole } from '@prisma/client';
 import { ApiException } from 'src/common/exceptions/api.exception';
@@ -52,13 +52,6 @@ export class OrderWorkService {
 
   async saveResult(orderId: string, dto: ResultDto, user: AuthUser) {
     const { files, ...result } = dto;
-    if (!dto.values?.length && !dto.resultText && !files?.length) {
-      throw new ApiException(
-        'RESULT.EMPTY',
-        'Enter the result first',
-        HttpStatus.UNPROCESSABLE_ENTITY,
-      );
-    }
     const saved = await this.orders.saveResult(orderId, user.id, {
       ...result,
       ...(files && { files, resultFileUrl: files[0] ?? undefined }),
@@ -89,11 +82,7 @@ export class OrderWorkService {
     const { doctors } = await this.visitOf(orderId);
     const isLead = user.permissions.includes('emr.read.all');
     if (!isLead && !doctors.some((d) => d.doctorId === user.id)) {
-      throw new ApiException(
-        'VISIT.OTHER_DOCTOR',
-        'This doctor does not take part in the visit',
-        HttpStatus.FORBIDDEN,
-      );
+      throw new ApiException('VISIT.OTHER_DOCTOR');
     }
     await this.orders.acknowledge(orderId, user.id, dto);
     return this.changed(orderId);
@@ -104,11 +93,7 @@ export class OrderWorkService {
   async doProcedure(orderId: string, dto: ProcedureDto, user: AuthUser) {
     const { identityChecked, ...input } = dto;
     if (!identityChecked) {
-      throw new ApiException(
-        'PROCEDURE.IDENTITY_FIRST',
-        'Compare the name and date of birth first',
-        HttpStatus.UNPROCESSABLE_ENTITY,
-      );
+      throw new ApiException('PROCEDURE.IDENTITY_FIRST');
     }
     await this.orders.doProcedure(orderId, user.id, input);
     return this.changed(orderId);
@@ -127,11 +112,7 @@ export class OrderWorkService {
   async explain(orderId: string, explanation: string, user: AuthUser) {
     const { doctors } = await this.visitOf(orderId);
     if (!doctors.some((d) => d.doctorId === user.id)) {
-      throw new ApiException(
-        'VISIT.OTHER_DOCTOR',
-        'This doctor does not take part in the visit',
-        HttpStatus.FORBIDDEN,
-      );
+      throw new ApiException('VISIT.OTHER_DOCTOR');
     }
     await this.orders.explain(orderId, explanation);
     await this.notices.resultForPatient(orderId);
@@ -239,11 +220,7 @@ export class OrderWorkService {
   private async visitOf(orderId: string) {
     const order = await this.reader.visitOfOrder(orderId);
     if (!order?.visitId) {
-      throw new ApiException(
-        'EMR.ORDER_NOT_FOUND',
-        'Service order not found',
-        HttpStatus.NOT_FOUND,
-      );
+      throw new ApiException('EMR.ORDER_NOT_FOUND');
     }
     return this.prisma.visit.findUniqueOrThrow({
       where: { id: order.visitId },

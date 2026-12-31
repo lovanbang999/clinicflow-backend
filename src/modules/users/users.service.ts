@@ -2,7 +2,6 @@ import type { Locale } from 'src/common/i18n/locale';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { AccountType, Prisma, StaffRole } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
-import { MessageCodes } from 'src/common/constants/message-codes.const';
 import { ApiException } from 'src/common/exceptions/api.exception';
 import { buildPagination } from 'src/common/utils/pagination.util';
 import {
@@ -104,36 +103,13 @@ export class UsersService {
   }
 
   /**
-   * Find public doctor by ID
-   */
-  async findPublicDoctor(id: string) {
-    const user = await this.staffRepository.findPublicDoctorById(id);
-
-    if (!user) {
-      throw new ApiException(
-        MessageCodes.USER_NOT_FOUND,
-        'Doctor not found',
-        404,
-        'Doctor retrieval failed',
-      );
-    }
-
-    return user;
-  }
-
-  /**
    * Find one user by ID
    */
   async findOne(id: string) {
     const user = await this.userRepository.findById(id);
 
     if (!user) {
-      throw new ApiException(
-        MessageCodes.USER_NOT_FOUND,
-        'User not found',
-        404,
-        'User retrieval failed',
-      );
+      throw new ApiException('USER.NOT_FOUND');
     }
 
     return user;
@@ -160,12 +136,7 @@ export class UsersService {
     if (basics.phone && basics.phone !== existing.phone) {
       const other = await this.userRepository.findByPhone(basics.phone);
       if (other && other.id !== id) {
-        throw new ApiException(
-          MessageCodes.USER_PHONE_EXISTS,
-          'Phone number already exists',
-          409,
-          'User update failed',
-        );
+        throw new ApiException('USER.PHONE.EXISTS');
       }
     }
 
@@ -196,12 +167,7 @@ export class UsersService {
     const user = await this.userRepository.findById(id);
 
     if (!user) {
-      throw new ApiException(
-        MessageCodes.USER_NOT_FOUND,
-        'User not found',
-        404,
-        'Avatar update failed',
-      );
+      throw new ApiException('USER.NOT_FOUND');
     }
 
     const updatedUser = await this.userRepository.update(id, {
@@ -220,32 +186,17 @@ export class UsersService {
     const passwordHash = await this.userRepository.findPasswordHash(userId);
 
     if (!passwordHash) {
-      throw new ApiException(
-        MessageCodes.USER_NOT_FOUND,
-        'User not found',
-        404,
-        'Password change failed',
-      );
+      throw new ApiException('USER.NOT_FOUND');
     }
 
     const isPasswordValid = await bcrypt.compare(currentPassword, passwordHash);
 
     if (!isPasswordValid) {
-      throw new ApiException(
-        MessageCodes.CURRENT_PASSWORD_WRONG,
-        'Current password is incorrect',
-        400,
-        'Password change failed',
-      );
+      throw new ApiException('AUTH.PASSWORD.CURRENT_WRONG');
     }
 
     if (newPassword === currentPassword) {
-      throw new ApiException(
-        MessageCodes.USER_PASSWORD_SAME_AS_OLD,
-        'New password must be different from current password',
-        400,
-        'Password change failed',
-      );
+      throw new ApiException('USER.PASSWORD.SAME_AS_OLD');
     }
 
     // Hash new password

@@ -1,55 +1,46 @@
+import { execSync } from 'child_process';
 import { HttpStatus } from '@nestjs/common';
 import { ApiException } from './api.exception';
-
-interface ApiResponse {
-  success: boolean;
-  statusCode: number;
-  message: string;
-  messageCode: string;
-  errorMessage: string;
-  errorCode: string;
-  timestamp: string;
-}
+import { ERRORS } from './errors';
 
 describe('ApiException', () => {
-  it('should create an instance of ApiException with custom properties', () => {
-    const errorCode = 'AUTH_001';
-    const errorMessage = 'Invalid username or password';
-    const statusCode = HttpStatus.UNAUTHORIZED;
-    const message = 'Authentication failed';
+  it('takes the status and the English text from the list', () => {
+    const error = new ApiException('BOOKING.NOT_FOUND');
 
-    const exception = new ApiException(
-      errorCode,
-      errorMessage,
-      statusCode,
-      message,
-    );
-
-    expect(exception.getStatus()).toBe(HttpStatus.UNAUTHORIZED);
-
-    const response = exception.getResponse() as ApiResponse;
-    expect(response).toEqual(
-      expect.objectContaining({
-        success: false,
-        statusCode: HttpStatus.UNAUTHORIZED,
-        message: 'Authentication failed',
-        messageCode: 'AUTH_001',
-        errorMessage: 'Invalid username or password',
-        errorCode: 'AUTH_001',
-        timestamp: expect.any(String) as unknown as string,
-      }),
-    );
+    expect(error.getStatus()).toBe(HttpStatus.NOT_FOUND);
+    expect(error.getResponse()).toEqual({
+      messageCode: 'BOOKING.NOT_FOUND',
+      message: 'Booking not found',
+    });
   });
 
-  it('should use default status BAD_REQUEST and default message if not specified', () => {
-    const errorCode = 'ERR_001';
-    const errorMessage = 'Something went wrong';
+  it('passes the values for the translation on', () => {
+    const error = new ApiException('QUEUE.FULL', { max: 20 });
 
-    const exception = new ApiException(errorCode, errorMessage);
+    expect(error.getResponse()).toMatchObject({ params: { max: 20 } });
+  });
 
-    expect(exception.getStatus()).toBe(HttpStatus.BAD_REQUEST);
+  it('tells the log which error it was, without the values', () => {
+    const error = new ApiException('PATIENT.SAME_PHONE', {
+      fullName: 'Nguyen Van A',
+    });
 
-    const response = exception.getResponse() as ApiResponse;
-    expect(response.message).toBe('Operation failed');
+    expect(error.message).toBe(
+      'PATIENT.SAME_PHONE: This phone number is already registered',
+    );
+    expect(error.stack).toContain('PATIENT.SAME_PHONE');
+    expect(error.stack).not.toContain('Nguyen Van A');
+  });
+});
+
+describe('ERRORS', () => {
+  it('holds nothing that no code uses', () => {
+    const source = execSync(
+      'grep -rhoE "\'[A-Z][A-Z0-9_]*(\\.[A-Z0-9_]+)+\'" src --include=*.ts --exclude=*.spec.ts --exclude-dir=errors',
+      { encoding: 'utf8' },
+    );
+    const used = new Set(source.split('\n').map((code) => code.slice(1, -1)));
+
+    expect(Object.keys(ERRORS).filter((code) => !used.has(code))).toEqual([]);
   });
 });

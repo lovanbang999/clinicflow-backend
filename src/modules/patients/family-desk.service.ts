@@ -1,4 +1,4 @@
-import { HttpStatus, Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { ApiException } from 'src/common/exceptions/api.exception';
 import type { AuthUser } from 'src/common/types/express';
@@ -116,13 +116,7 @@ export class FamilyDeskService {
     const { dateOfBirth } = link.patientProfile;
     const agrees = dto.agrees ?? false;
     if (this.mustAgree(dateOfBirth, getClinicTodayUtc()) && !agrees) {
-      throw new ApiException(
-        'FAMILY.MUST_AGREE',
-        'An adult has to agree in person',
-        HttpStatus.UNPROCESSABLE_ENTITY,
-        'The record was not opened',
-        { age: ADULT_AGE },
-      );
+      throw new ApiException('FAMILY.MUST_AGREE', { age: ADULT_AGE });
     }
     await this.decide(id, user, {
       status: 'VERIFIED',
@@ -180,11 +174,7 @@ export class FamilyDeskService {
       data: { ...data, decidedById: user.id, decidedAt: new Date() },
     });
     if (count === 0) {
-      throw new ApiException(
-        'FAMILY.HANDLED',
-        'Somebody has already decided',
-        HttpStatus.CONFLICT,
-      );
+      throw new ApiException('FAMILY.HANDLED');
     }
   }
 
@@ -225,10 +215,6 @@ export class FamilyDeskService {
   }
 
   private refuseMissing(): never {
-    throw new ApiException(
-      'PATIENT.NOT_FOUND',
-      'Patient not found',
-      HttpStatus.NOT_FOUND,
-    );
+    throw new ApiException('PATIENT.NOT_FOUND');
   }
 }

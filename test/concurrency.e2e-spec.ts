@@ -90,15 +90,14 @@ describe('Concurrency (e2e)', () => {
     const responses = await Promise.all(
       patients.map((patient) =>
         request(app.getHttpServer())
-          .post('/bookings/receptionist')
+          .post('/appointments')
           .set('Authorization', `Bearer ${accessToken}`)
           .send({
             patientProfileId: patient.id,
             doctorId: slot.doctorId,
             serviceId: service.id,
-            bookingDate: slot.date.toISOString().slice(0, 10),
+            date: slot.date.toISOString().slice(0, 10),
             startTime: slot.startTime,
-            isPreBooked: true,
           }),
       ),
     );

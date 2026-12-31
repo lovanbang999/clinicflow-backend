@@ -1,6 +1,7 @@
-import { HttpStatus, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { ApiException } from 'src/common/exceptions/api.exception';
+import type { ErrorCode } from 'src/common/exceptions/errors';
 import type { AuthUser } from 'src/common/types/express';
 import { matchesSearch, toSearchTerm } from 'src/common/utils/search-text.util';
 import { dayOf } from 'src/common/dto/fields';
@@ -247,16 +248,10 @@ export class PatientsDeskService {
   }
 
   private refuseDuplicate(
-    code: string,
+    code: ErrorCode,
     { patientCode, fullName }: { patientCode: string; fullName: string },
   ): never {
-    throw new ApiException(
-      code,
-      `Already registered as ${patientCode}`,
-      HttpStatus.CONFLICT,
-      'The patient was not saved',
-      { patientCode, fullName },
-    );
+    throw new ApiException(code, { patientCode, fullName });
   }
 
   /** Pairs that look like one person, for the clinical lead. */
@@ -300,11 +295,7 @@ export class PatientsDeskService {
 
   async merge(dto: MergePatientsDto, user: AuthUser) {
     if (!dto.papersChecked) {
-      throw new ApiException(
-        'PATIENT.CHECK_PAPERS',
-        'Compare the identity papers first',
-        HttpStatus.UNPROCESSABLE_ENTITY,
-      );
+      throw new ApiException('PATIENT.CHECK_PAPERS');
     }
     const { keptId, goneId, take, reason } = dto;
     const { id } = await this.merger.merge(
@@ -347,10 +338,6 @@ export class PatientsDeskService {
   }
 
   private refuseMissing(): never {
-    throw new ApiException(
-      'PATIENT.NOT_FOUND',
-      'Patient not found',
-      HttpStatus.NOT_FOUND,
-    );
+    throw new ApiException('PATIENT.NOT_FOUND');
   }
 }

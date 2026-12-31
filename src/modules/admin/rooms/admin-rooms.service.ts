@@ -1,5 +1,4 @@
-import { HttpStatus, Inject, Injectable } from '@nestjs/common';
-import { MessageCodes } from 'src/common/constants/message-codes.const';
+import { Inject, Injectable } from '@nestjs/common';
 import { ApiException } from 'src/common/exceptions/api.exception';
 import {
   I_CATALOG_REPOSITORY,
@@ -47,30 +46,10 @@ export class AdminRoomsService {
     };
   }
 
-  async findOne(id: string) {
-    const room = await this.catalogRepository.findAdminRoomDetailById(id);
-
-    if (!room) {
-      throw new ApiException(
-        MessageCodes.ROOM_NOT_FOUND,
-        'Room not found',
-        404,
-        'Room retrieval failed',
-      );
-    }
-
-    return room;
-  }
-
   async create(dto: CreateRoomDto) {
     const existing = await this.catalogRepository.findRoomByName(dto.name);
     if (existing) {
-      throw new ApiException(
-        MessageCodes.ROOM_NAME_EXISTS,
-        'Room with this name already exists',
-        409,
-        'Room creation failed',
-      );
+      throw new ApiException('ROOM.CREATE.NAME_EXISTS');
     }
 
     const room = await this.catalogRepository.createRoom({
@@ -88,23 +67,13 @@ export class AdminRoomsService {
   async update(id: string, dto: UpdateRoomDto) {
     const existing = await this.catalogRepository.findAdminRoomDetailById(id);
     if (!existing) {
-      throw new ApiException(
-        MessageCodes.ROOM_NOT_FOUND,
-        'Room not found',
-        404,
-        'Room update failed',
-      );
+      throw new ApiException('ROOM.NOT_FOUND');
     }
 
     if (dto.name && dto.name !== existing.name) {
       const duplicate = await this.catalogRepository.findRoomByName(dto.name);
       if (duplicate) {
-        throw new ApiException(
-          MessageCodes.ROOM_NAME_EXISTS,
-          'Room with this name already exists',
-          409,
-          'Room update failed',
-        );
+        throw new ApiException('ROOM.CREATE.NAME_EXISTS');
       }
     }
 
@@ -123,12 +92,7 @@ export class AdminRoomsService {
   async remove(id: string) {
     const room = await this.catalogRepository.findAdminRoomDetailById(id);
     if (!room) {
-      throw new ApiException(
-        MessageCodes.ROOM_NOT_FOUND,
-        'Room not found',
-        404,
-        'Room deactivation failed',
-      );
+      throw new ApiException('ROOM.NOT_FOUND');
     }
 
     // Block delete if room has upcoming/active schedule slots
@@ -137,44 +101,13 @@ export class AdminRoomsService {
       await this.scheduleRepository.countActiveScheduleSlotsForRoom(id, now);
 
     if (activeSlots > 0) {
-      throw new ApiException(
-        MessageCodes.ROOM_HAS_ACTIVE_SLOTS,
-        `This room still has ${activeSlots} active schedule slots.`,
-        HttpStatus.BAD_REQUEST,
-        'Cannot deactivate room',
-        { count: activeSlots },
-      );
+      throw new ApiException('ROOM.DELETE.HAS_ACTIVE_SLOTS', {
+        count: activeSlots,
+      });
     }
 
     const updated = await this.catalogRepository.updateRoom(id, {
       isActive: false,
-    });
-
-    return updated;
-  }
-
-  async restore(id: string) {
-    const room = await this.catalogRepository.findAdminRoomDetailById(id);
-    if (!room) {
-      throw new ApiException(
-        MessageCodes.ROOM_NOT_FOUND,
-        'Room not found',
-        404,
-        'Room restore failed',
-      );
-    }
-
-    if (room.isActive) {
-      throw new ApiException(
-        MessageCodes.ROOM_ALREADY_ACTIVE,
-        'Room is already active',
-        HttpStatus.BAD_REQUEST,
-        'Room restore failed',
-      );
-    }
-
-    const updated = await this.catalogRepository.updateRoom(id, {
-      isActive: true,
     });
 
     return updated;

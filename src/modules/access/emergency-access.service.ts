@@ -1,6 +1,5 @@
-import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { NotificationType, StaffRole } from '@prisma/client';
-import { MessageCodes } from 'src/common/constants/message-codes.const';
 import { ApiException } from 'src/common/exceptions/api.exception';
 import type { AuthUser } from 'src/common/types/express';
 import { buildPagination, getSkip } from 'src/common/utils/pagination.util';
@@ -33,11 +32,7 @@ export class EmergencyAccessService {
     const patient =
       await this.accessRepository.findPatientByCodeOrPhone(codeOrPhone);
     if (!patient) {
-      throw new ApiException(
-        MessageCodes.PATIENT_NOT_FOUND,
-        'Patient not found',
-        HttpStatus.NOT_FOUND,
-      );
+      throw new ApiException('PATIENT.NOT_FOUND');
     }
     const { id, fullName, patientCode, dateOfBirth, gender } = patient;
     return {
@@ -55,18 +50,10 @@ export class EmergencyAccessService {
     const patient =
       await this.accessRepository.findPatientUserId(patientProfileId);
     if (!patient) {
-      throw new ApiException(
-        MessageCodes.PATIENT_NOT_FOUND,
-        'Patient not found',
-        HttpStatus.NOT_FOUND,
-      );
+      throw new ApiException('PATIENT.NOT_FOUND');
     }
     if (await this.patientAccess.isTreating(user.id, patientProfileId)) {
-      throw new ApiException(
-        MessageCodes.EMERGENCY_NOT_NEEDED,
-        'You can already open this record',
-        HttpStatus.CONFLICT,
-      );
+      throw new ApiException('ACCESS.EMERGENCY.NOT_NEEDED');
     }
 
     // The log first: no access without a trace
@@ -135,18 +122,10 @@ export class EmergencyAccessService {
   async review(user: AuthUser, id: string, note?: string) {
     const access = await this.accessRepository.findEmergencyAccess(id);
     if (!access) {
-      throw new ApiException(
-        MessageCodes.EMERGENCY_NOT_FOUND,
-        'Emergency access not found',
-        HttpStatus.NOT_FOUND,
-      );
+      throw new ApiException('ACCESS.EMERGENCY.NOT_FOUND');
     }
     if (access.userId === user.id) {
-      throw new ApiException(
-        MessageCodes.EMERGENCY_OWN_REVIEW,
-        'Somebody else has to review your own access',
-        HttpStatus.FORBIDDEN,
-      );
+      throw new ApiException('ACCESS.EMERGENCY.OWN_REVIEW');
     }
     const reviewed = await this.accessRepository.reviewEmergencyAccess(
       id,
@@ -154,11 +133,7 @@ export class EmergencyAccessService {
       note,
     );
     if (!reviewed) {
-      throw new ApiException(
-        MessageCodes.EMERGENCY_ALREADY_REVIEWED,
-        'This access was already reviewed',
-        HttpStatus.CONFLICT,
-      );
+      throw new ApiException('ACCESS.EMERGENCY.ALREADY_REVIEWED');
     }
     await this.auditService.record(user, {
       action: 'EMERGENCY_REVIEW',

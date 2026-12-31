@@ -9,11 +9,6 @@ export interface IVerificationRepository {
     type: VerificationType;
     expiresAt: Date;
   }): Promise<VerificationCode>;
-  findLatestValidCode(
-    userId: string,
-    code: string,
-    type: VerificationType,
-  ): Promise<VerificationCode | null>;
 
   findLatestCode(
     userId: string,

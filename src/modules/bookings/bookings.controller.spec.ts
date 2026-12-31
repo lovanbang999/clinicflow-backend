@@ -1,14 +1,9 @@
-import { patientUser, staffUser } from 'src/common/testing/auth-user';
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { patientUser } from 'src/common/testing/auth-user';
+import { BadRequestException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
-import { BookingCreationService } from 'src/modules/bookings/services/booking-creation.service';
 import { BookingsController } from './bookings.controller';
 import { BookingsService } from './bookings.service';
 import { CancelBookingDto } from './dto/cancel-booking.dto';
-import { CreateBookingDto } from './dto/create-booking.dto';
-import { CreateDirectServiceBookingDto } from './dto/create-direct-service-booking.dto';
-import { FilterBookingDto } from './dto/filter-booking.dto';
-import { UpdateBookingStatusDto } from './dto/update-booking-status.dto';
 
 describe('BookingsController', () => {
   let controller: BookingsController;
@@ -20,19 +15,14 @@ describe('BookingsController', () => {
     serviceMock = {
       create: jest.fn(),
       createByReceptionist: jest.fn(),
-      createDirectServiceBooking: jest.fn(),
       findMyPatients: jest.fn(),
       findAll: jest.fn(),
-      findMyBookings: jest.fn(),
       findOne: jest.fn(),
       checkIn: jest.fn(),
       updateStatus: jest.fn(),
-      startExamination: jest.fn(),
-      completeVisit: jest.fn(),
       markNoShow: jest.fn(),
       cancelBooking: jest.fn(),
       remove: jest.fn(),
-      getReceptionistDashboardStats: jest.fn(),
     };
 
     const module: TestingModule = await Test.createTestingModule({
@@ -42,44 +32,10 @@ describe('BookingsController', () => {
           provide: BookingsService,
           useValue: serviceMock,
         },
-        {
-          provide: BookingCreationService,
-          useValue: serviceMock,
-        },
       ],
     }).compile();
 
     controller = module.get<BookingsController>(BookingsController);
-  });
-
-  it('createByReceptionist should delegate to bookingsService.createByReceptionist', async () => {
-    const dto: CreateBookingDto = {
-      patientProfileId: 'p-1',
-      doctorId: 'd-1',
-      serviceId: 's-1',
-      bookingDate: '2028-12-01',
-      startTime: '09:00',
-    };
-    serviceMock.createByReceptionist.mockResolvedValue({ id: 'b-1' });
-    const result = await controller.createByReceptionist(dto, 'u-2');
-    expect(result).toEqual({ id: 'b-1' });
-    expect(serviceMock.createByReceptionist).toHaveBeenCalledWith(dto, 'u-2');
-  });
-
-  it('createDirectServiceBooking should delegate to bookingsService.createDirectServiceBooking', async () => {
-    const dto: CreateDirectServiceBookingDto = {
-      patientProfileId: 'p-1',
-      doctorId: 'd-1',
-      serviceIds: ['s-1'],
-      bookingDate: '2028-12-01',
-    };
-    serviceMock.createDirectServiceBooking.mockResolvedValue({ id: 'b-1' });
-    const result = await controller.createDirectServiceBooking(dto, 'u-2');
-    expect(result).toEqual({ id: 'b-1' });
-    expect(serviceMock.createDirectServiceBooking).toHaveBeenCalledWith(
-      dto,
-      'u-2',
-    );
   });
 
   it('getMyPatients should delegate to bookingsService.findMyPatients', async () => {
@@ -93,66 +49,11 @@ describe('BookingsController', () => {
     });
   });
 
-  it('findAll should delegate to bookingsService.findAll with query', async () => {
-    const query: FilterBookingDto = { page: 1, limit: 10 };
-    serviceMock.findAll.mockResolvedValue([]);
-    const result = await controller.findAll(query, mockUser);
-    expect(result).toEqual([]);
-    expect(serviceMock.findAll).toHaveBeenCalledWith(query, mockUser);
-  });
-
-  it('findOne should delegate to bookingsService.findOne with id and user', async () => {
-    serviceMock.findOne.mockResolvedValue({ id: 'b-1' });
-    const result = await controller.findOne('b-1', mockUser);
-    expect(result).toEqual({ id: 'b-1' });
-    expect(serviceMock.findOne).toHaveBeenCalledWith('b-1', mockUser);
-  });
-
   it('checkIn should delegate to bookingsService.checkIn with id and userId', async () => {
     serviceMock.checkIn.mockResolvedValue({ success: true });
     const result = await controller.checkIn('b-1', mockUser);
     expect(result).toEqual({ success: true });
     expect(serviceMock.checkIn).toHaveBeenCalledWith('b-1', 'u-1');
-  });
-
-  it('updateStatus should delegate to bookingsService.updateStatus', async () => {
-    const dto: UpdateBookingStatusDto = { status: 'CHECKED_IN' };
-    serviceMock.updateStatus.mockResolvedValue({ success: true });
-    const result = await controller.updateStatus('b-1', dto, mockUser);
-    expect(result).toEqual({ success: true });
-    expect(serviceMock.updateStatus).toHaveBeenCalledWith(
-      'b-1',
-      dto,
-      'u-1',
-      mockUser,
-    );
-  });
-
-  it('startExamination should delegate to bookingsService.startExamination', async () => {
-    serviceMock.startExamination.mockResolvedValue({ success: true });
-    const result = await controller.startExamination('b-1', mockUser);
-    expect(result).toEqual({ success: true });
-    expect(serviceMock.startExamination).toHaveBeenCalledWith(
-      'b-1',
-      'u-1',
-      mockUser,
-    );
-  });
-
-  it('completeVisit should delegate to bookingsService.completeVisit', async () => {
-    serviceMock.completeVisit.mockResolvedValue({ success: true });
-    const result = await controller.completeVisit(
-      'b-1',
-      'some notes',
-      mockUser,
-    );
-    expect(result).toEqual({ success: true });
-    expect(serviceMock.completeVisit).toHaveBeenCalledWith(
-      'b-1',
-      'u-1',
-      'some notes',
-      mockUser,
-    );
   });
 
   it('markNoShow should delegate to bookingsService.markNoShow', async () => {
@@ -172,36 +73,6 @@ describe('BookingsController', () => {
       'u-1',
       'feeling better',
       mockUser,
-    );
-  });
-
-  it('remove should delegate to bookingsService.remove', async () => {
-    serviceMock.remove.mockResolvedValue({ success: true });
-    const result = await controller.remove(
-      'b-1',
-      staffUser('DOCTOR', { id: 'u-1' }),
-    );
-    expect(result).toEqual({ success: true });
-    expect(serviceMock.remove).toHaveBeenCalledWith(
-      'b-1',
-      'u-1',
-      expect.objectContaining({ id: 'u-1' }),
-    );
-  });
-
-  it('getReceptionistDashboardStats should delegate to bookingsService.getReceptionistDashboardStats', async () => {
-    serviceMock.getReceptionistDashboardStats.mockResolvedValue({});
-    const result = await controller.getReceptionistDashboardStats();
-    expect(result).toEqual({});
-    expect(serviceMock.getReceptionistDashboardStats).toHaveBeenCalled();
-  });
-
-  it('should propagate NotFoundException from findOne service', async () => {
-    serviceMock.findOne.mockRejectedValue(
-      new NotFoundException('Booking not found'),
-    );
-    await expect(controller.findOne('non-existent', mockUser)).rejects.toThrow(
-      NotFoundException,
     );
   });
 

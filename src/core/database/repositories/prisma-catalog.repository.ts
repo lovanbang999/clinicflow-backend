@@ -2,7 +2,6 @@ import { Injectable } from '@nestjs/common';
 import {
   ICatalogRepository,
   FindCategoriesResult,
-  ServiceDetailResult,
   ServiceWithFiltersResult,
   ActiveServiceWithDoctorsResult,
 } from '../interfaces/catalog.repository.interface';
@@ -59,18 +58,6 @@ export class PrismaCatalogRepository implements ICatalogRepository {
     return { total, items };
   }
 
-  async countCategories(where: Prisma.CategoryWhereInput): Promise<number> {
-    return this.prisma.category.count({ where });
-  }
-
-  async findManyCategory<T extends Prisma.CategoryFindManyArgs>(
-    args?: Prisma.SelectSubset<T, Prisma.CategoryFindManyArgs>,
-  ): Promise<Prisma.CategoryGetPayload<T>[]> {
-    return this.prisma.category.findMany(args) as unknown as Promise<
-      Prisma.CategoryGetPayload<T>[]
-    >;
-  }
-
   async updateCategory(
     id: string,
     data: Prisma.CategoryUncheckedUpdateInput,
@@ -94,41 +81,6 @@ export class PrismaCatalogRepository implements ICatalogRepository {
       where: { id },
       include: { category: true },
     });
-  }
-
-  async findServices(
-    where: Prisma.ServiceWhereInput,
-  ): Promise<Prisma.ServiceGetPayload<{ include: { category: true } }>[]> {
-    return this.prisma.service.findMany({
-      where,
-      include: { category: true },
-      orderBy: { name: 'asc' },
-    });
-  }
-  async findUnique<T extends Prisma.ServiceFindUniqueArgs>(
-    args: Prisma.SelectSubset<T, Prisma.ServiceFindUniqueArgs>,
-  ): Promise<Prisma.ServiceGetPayload<T> | null> {
-    return this.prisma.service.findUnique(
-      args,
-    ) as unknown as Promise<Prisma.ServiceGetPayload<T> | null>;
-  }
-  async countServices(args?: Prisma.ServiceCountArgs): Promise<number> {
-    return this.prisma.service.count(args);
-  }
-  async findManyServices<T extends Prisma.ServiceFindManyArgs>(
-    args?: Prisma.SelectSubset<T, Prisma.ServiceFindManyArgs>,
-  ): Promise<Prisma.ServiceGetPayload<T>[]> {
-    return this.prisma.service.findMany(args) as unknown as Promise<
-      Prisma.ServiceGetPayload<T>[]
-    >;
-  }
-
-  async findUniqueService<T extends Prisma.ServiceFindUniqueArgs>(
-    args: Prisma.SelectSubset<T, Prisma.ServiceFindUniqueArgs>,
-  ): Promise<Prisma.ServiceGetPayload<T> | null> {
-    return this.prisma.service.findUnique(
-      args,
-    ) as unknown as Promise<Prisma.ServiceGetPayload<T> | null>;
   }
 
   async findActiveServicesWithDoctors(
@@ -197,31 +149,6 @@ export class PrismaCatalogRepository implements ICatalogRepository {
     }) as unknown as Promise<ServiceWithFiltersResult[]>;
   }
 
-  // Room implementations
-  async findUniqueRoom<T extends Prisma.RoomFindUniqueArgs>(
-    args: Prisma.SelectSubset<T, Prisma.RoomFindUniqueArgs>,
-  ): Promise<Prisma.RoomGetPayload<T> | null> {
-    return this.prisma.room.findUnique(
-      args,
-    ) as unknown as Promise<Prisma.RoomGetPayload<T> | null>;
-  }
-
-  async findFirstRoom<T extends Prisma.RoomFindFirstArgs>(
-    args: Prisma.SelectSubset<T, Prisma.RoomFindFirstArgs>,
-  ): Promise<Prisma.RoomGetPayload<T> | null> {
-    return this.prisma.room.findFirst(
-      args,
-    ) as unknown as Promise<Prisma.RoomGetPayload<T> | null>;
-  }
-
-  async findManyRooms<T extends Prisma.RoomFindManyArgs>(
-    args?: Prisma.SelectSubset<T, Prisma.RoomFindManyArgs>,
-  ): Promise<Prisma.RoomGetPayload<T>[]> {
-    return this.prisma.room.findMany(args) as unknown as Promise<
-      Prisma.RoomGetPayload<T>[]
-    >;
-  }
-
   async createRoom(data: Prisma.RoomUncheckedCreateInput): Promise<Room> {
     return this.prisma.room.create({ data });
   }
@@ -231,10 +158,6 @@ export class PrismaCatalogRepository implements ICatalogRepository {
     data: Prisma.RoomUncheckedUpdateInput,
   ): Promise<Room> {
     return this.prisma.room.update({ where: { id }, data });
-  }
-
-  async countRooms(args?: Prisma.RoomCountArgs): Promise<number> {
-    return this.prisma.room.count(args);
   }
 
   async findAdminRoomsPage(
@@ -302,43 +225,6 @@ export class PrismaCatalogRepository implements ICatalogRepository {
         _count: { select: { scheduleSlots: true; doctorProfiles: true } };
       };
     }> | null>;
-  }
-
-  async findServiceDetailById(id: string): Promise<ServiceDetailResult | null> {
-    return this.prisma.service.findUnique({
-      where: { id },
-      include: {
-        category: true,
-        doctorServices: {
-          include: {
-            doctorProfile: {
-              include: {
-                user: {
-                  select: {
-                    id: true,
-                    fullName: true,
-                    avatar: true,
-                    email: true,
-                  },
-                },
-              },
-            },
-          },
-        },
-      },
-    }) as unknown as Promise<ServiceDetailResult | null>;
-  }
-
-  async findActiveRooms(): Promise<
-    Prisma.RoomGetPayload<{
-      select: { id: true; name: true; type: true };
-    }>[]
-  > {
-    return this.prisma.room.findMany({
-      where: { isActive: true },
-      select: { id: true, name: true, type: true },
-      orderBy: { name: 'asc' },
-    });
   }
 
   async findRoomByName(name: string): Promise<Room | null> {

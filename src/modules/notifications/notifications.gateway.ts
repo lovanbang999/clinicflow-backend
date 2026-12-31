@@ -109,13 +109,4 @@ export class NotificationsGateway
     this.server.to(roomName).emit('newNotification', notification);
     this.logger.debug(`Sent real-time notification to user ${userId}`);
   }
-
-  /**
-   * Broadcast a notification to all users of a specific role
-   */
-  broadcastToRole(role: StaffRole, notification: any) {
-    const roomName = `role_${role}`;
-    this.server.to(roomName).emit('newNotification', notification);
-    this.logger.debug(`Broadcasted real-time notification to role ${role}`);
-  }
 }

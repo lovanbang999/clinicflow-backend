@@ -1,4 +1,4 @@
-import { HttpStatus, Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { DayPart, DoctorLeave, Prisma, StaffRole } from '@prisma/client';
 import { dayOf } from 'src/common/dto/fields';
 import { ApiException } from 'src/common/exceptions/api.exception';
@@ -87,11 +87,7 @@ export class LeavesService {
   async ask({ reason, ...dto }: NewLeaveDto, user: AuthUser) {
     const period = this.period(dto, user);
     if (period.fromDate < getClinicTodayUtc()) {
-      throw new ApiException(
-        'SCHEDULE.PAST_DATE',
-        'This day is over',
-        HttpStatus.UNPROCESSABLE_ENTITY,
-      );
+      throw new ApiException('SCHEDULE.PAST_DATE');
     }
     const overlap = await this.prisma.doctorLeave.findFirst({
       where: {
@@ -103,11 +99,7 @@ export class LeavesService {
       },
     });
     if (overlap) {
-      throw new ApiException(
-        'SCHEDULE.LEAVE_OVERLAP',
-        'There is already a leave on these days',
-        HttpStatus.CONFLICT,
-      );
+      throw new ApiException('SCHEDULE.LEAVE_OVERLAP');
     }
     const leave = await this.prisma.doctorLeave.create({
       data: { ...period, reason, requestedById: user.id },
@@ -181,11 +173,7 @@ export class LeavesService {
     const decides = hasPermission(user, 'timeoff.approve');
     const own = await this.prisma.doctorLeave.findUnique({ where: { id } });
     if (!decides && own?.requestedById !== user.id) {
-      throw new ApiException(
-        'SCHEDULE.FORBIDDEN',
-        'This is not your leave',
-        HttpStatus.FORBIDDEN,
-      );
+      throw new ApiException('SCHEDULE.FORBIDDEN');
     }
     const doctorIds = await this.prisma.$transaction(async (tx) => {
       await this.decide(tx, id, ['PENDING', 'APPROVED'], {
@@ -217,23 +205,13 @@ export class LeavesService {
   private period(dto: LeavePeriodDto, user: AuthUser): Period {
     const doctorId = dto.doctorId ?? null;
     if (doctorId !== user.id && !hasPermission(user, 'schedule.manage')) {
-      throw new ApiException(
-        'SCHEDULE.FORBIDDEN',
-        'Doctors can only change their own schedule',
-        HttpStatus.FORBIDDEN,
-      );
+      throw new ApiException('SCHEDULE.FORBIDDEN');
     }
     const fromDate = dayOf(dto.from);
     const toDate = dayOf(dto.to);
     const days = (toDate.getTime() - fromDate.getTime()) / DAY_MS;
     if (days < 0 || days > MAX_DAYS) {
-      throw new ApiException(
-        'SCHEDULE.WRONG_PERIOD',
-        'The last day must be after the first',
-        HttpStatus.UNPROCESSABLE_ENTITY,
-        'Leave not saved',
-        { days: MAX_DAYS },
-      );
+      throw new ApiException('SCHEDULE.WRONG_PERIOD', { days: MAX_DAYS });
     }
     return { doctorId, fromDate, toDate, part: dto.part ?? null };
   }
@@ -267,11 +245,7 @@ export class LeavesService {
       data,
     });
     if (count === 0) {
-      throw new ApiException(
-        'SCHEDULE.LEAVE_DECIDED',
-        'Somebody has already decided this',
-        HttpStatus.CONFLICT,
-      );
+      throw new ApiException('SCHEDULE.LEAVE_DECIDED');
     }
     return tx.doctorLeave.findUniqueOrThrow({ where: { id } });
   }

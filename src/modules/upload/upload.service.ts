@@ -1,10 +1,5 @@
-import { coded } from 'src/common/exceptions/coded';
-import {
-  Injectable,
-  BadRequestException,
-  Inject,
-  Logger,
-} from '@nestjs/common';
+import { ApiException } from 'src/common/exceptions/api.exception';
+import { Injectable, Inject } from '@nestjs/common';
 import { extname } from 'path';
 import * as streamifier from 'streamifier';
 import { v2 as CloudinaryType } from 'cloudinary';
@@ -54,25 +49,17 @@ export class UploadService {
     private readonly labFileStorage: LabFileStorage,
   ) {}
 
-  private readonly logger = new Logger(UploadService.name);
-
   async uploadIcon(
     file: Express.Multer.File | undefined,
   ): Promise<UploadResult> {
     this.validateFile(file, IMAGE_UPLOAD_CONFIG);
 
     if (!file) {
-      throw new BadRequestException(
-        coded('UPLOAD.NO_FILE', 'No file provided'),
-      );
+      throw new ApiException('UPLOAD.NO_FILE');
     }
 
     // Existing files use this old name: keep it until REL-03 has moved them.
     return this.uploadBufferToCloudinary(file, 'smart-clinic/icons');
-  }
-
-  async deleteIcon(publicId: string | null | undefined): Promise<void> {
-    return this.deleteFromCloudinary(publicId);
   }
 
   async uploadAvatar(
@@ -81,9 +68,7 @@ export class UploadService {
     this.validateFile(file, IMAGE_UPLOAD_CONFIG);
 
     if (!file) {
-      throw new BadRequestException(
-        coded('UPLOAD.NO_FILE', 'No file provided'),
-      );
+      throw new ApiException('UPLOAD.NO_FILE');
     }
 
     // Old name kept until REL-03, as for icons.
@@ -95,38 +80,13 @@ export class UploadService {
     file: Express.Multer.File | undefined,
   ): Promise<UploadResult> {
     this.validateFile(file, LAB_RESULT_UPLOAD_CONFIG);
-    if (!file)
-      throw new BadRequestException(
-        coded('UPLOAD.NO_FILE', 'No file provided'),
-      );
+    if (!file) throw new ApiException('UPLOAD.NO_FILE');
 
     const name = await this.labFileStorage.save(
       file.buffer,
       extname(file.originalname).toLowerCase(),
     );
     return { url: `${LAB_FILE_URL_PREFIX}${name}`, publicId: name };
-  }
-
-  async deleteAvatar(publicId: string | null | undefined): Promise<void> {
-    return this.deleteFromCloudinary(publicId);
-  }
-
-  // --- HELPER METHODS ---
-  private async deleteFromCloudinary(
-    publicId: string | null | undefined,
-  ): Promise<void> {
-    if (!publicId) return;
-
-    try {
-      await this.cloudinary.uploader.destroy(publicId, {
-        invalidate: true,
-      });
-    } catch (e) {
-      this.logger.warn(
-        `Cloudinary delete failed for publicId: ${publicId}`,
-        e instanceof Error ? e.message : String(e),
-      );
-    }
   }
 
   private async uploadBufferToCloudinary(
@@ -171,9 +131,7 @@ export class UploadService {
     config: UploadValidationConfig,
   ): void {
     if (!file) {
-      throw new BadRequestException(
-        coded('UPLOAD.NO_FILE', 'No file provided'),
-      );
+      throw new ApiException('UPLOAD.NO_FILE');
     }
 
     if (file.originalname) {
@@ -183,29 +141,16 @@ export class UploadService {
     }
 
     if (file.size > config.maxFileSize) {
-      throw new BadRequestException(
-        coded(
-          'UPLOAD.TOO_LARGE',
-          `File size exceeds ${config.maxSizeLabel} limit`,
-          { size: config.maxSizeLabel },
-        ),
-      );
+      throw new ApiException('UPLOAD.TOO_LARGE', { size: config.maxSizeLabel });
     }
 
     const ext = extname(file.originalname).toLowerCase();
     if (!config.allowedExtensions.includes(ext)) {
-      throw new BadRequestException(
-        coded(
-          'UPLOAD.TYPE_NOT_ALLOWED',
-          `Invalid file type. Allowed types: ${config.allowedExtensions.join(', ')}`,
-        ),
-      );
+      throw new ApiException('UPLOAD.TYPE_NOT_ALLOWED');
     }
 
     if (!config.allowedMimeTypes.includes(file.mimetype)) {
-      throw new BadRequestException(
-        coded('UPLOAD.TYPE_NOT_ALLOWED', 'Invalid file MIME type'),
-      );
+      throw new ApiException('UPLOAD.TYPE_NOT_ALLOWED');
     }
   }
 }

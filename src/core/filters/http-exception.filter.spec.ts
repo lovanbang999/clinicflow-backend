@@ -1,4 +1,5 @@
 import { HttpException, HttpStatus } from '@nestjs/common';
+import { ApiException } from 'src/common/exceptions/api.exception';
 import { HttpExceptionFilter } from './http-exception.filter';
 import { ArgumentsHost } from '@nestjs/common';
 
@@ -101,21 +102,22 @@ describe('HttpExceptionFilter', () => {
     expect(typeof body.timestamp).toBe('string');
   });
 
-  it('should pass through response directly if it already fits ApiResponse format', () => {
-    const apiResponsePayload = {
-      success: false,
-      statusCode: HttpStatus.UNAUTHORIZED,
-      message: 'Custom unauthorized message',
-      messageCode: 'AUTH_FAILED',
-    };
-    const exception = new HttpException(
-      apiResponsePayload,
-      HttpStatus.UNAUTHORIZED,
+  it('makes the full answer out of an ApiException', () => {
+    filter.catch(
+      new ApiException('QUEUE.FULL', { max: 20 }),
+      mockArgumentsHost,
     );
 
-    filter.catch(exception, mockArgumentsHost);
-
-    expect(mockResponse.status).toHaveBeenCalledWith(HttpStatus.UNAUTHORIZED);
-    expect(mockResponse.json).toHaveBeenCalledWith(apiResponsePayload);
+    expect(mockResponse.status).toHaveBeenCalledWith(HttpStatus.CONFLICT);
+    expect(mockResponse.json).toHaveBeenCalledWith({
+      success: false,
+      statusCode: HttpStatus.CONFLICT,
+      message: 'The doctor takes no more walk-in patients today',
+      messageCode: 'QUEUE.FULL',
+      errorMessage: 'The doctor takes no more walk-in patients today',
+      errorCode: 'QUEUE.FULL',
+      params: { max: 20 },
+      timestamp: expect.any(String) as string,
+    });
   });
 });

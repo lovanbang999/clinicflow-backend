@@ -56,18 +56,6 @@ interface QueueRecord {
   };
 }
 
-interface QueueListResponse {
-  success: boolean;
-  data: {
-    queueRecords: QueueRecord[];
-  };
-}
-
-interface QueueDetailResponse {
-  success: boolean;
-  data: QueueRecord;
-}
-
 describe('Auth + Booking + Queue Flow (e2e)', () => {
   let app: INestApplication<App>;
   let prisma: PrismaService;
@@ -587,33 +575,11 @@ describe('Auth + Booking + Queue Flow (e2e)', () => {
       .expect(409);
   });
 
-  it('should reject check-in on a PENDING booking with 400', async () => {
-    assertSharedState();
-    assertBookingId();
-    await request(app.getHttpServer())
-      .post(`/bookings/${bookingId}/check-in`)
-      .set('Authorization', `Bearer ${receptionistToken}`)
-      .expect(400);
-  });
-
   // ==========================================
   // PHASE 4: Check-in, Queue Management & Promotion
   // ==========================================
 
-  it('should confirm the booking by Receptionist', async () => {
-    assertSharedState();
-    assertBookingId();
-    const res = await request(app.getHttpServer())
-      .patch(`/bookings/${bookingId}/status`)
-      .set('Authorization', `Bearer ${receptionistToken}`)
-      .send({ status: 'CONFIRMED' })
-      .expect(200);
-
-    const body = res.body as BookingResponse;
-    expect(body.success).toBe(true);
-  });
-
-  it('should check-in the booking and return queue position details', async () => {
+  it('should check in a booking that nobody confirmed and return its queue position', async () => {
     assertSharedState();
     assertBookingId();
     const res = await request(app.getHttpServer())
@@ -627,89 +593,33 @@ describe('Auth + Booking + Queue Flow (e2e)', () => {
     expect(body.data.queue.queuePosition).toBeDefined();
   });
 
-  it('should reject duplicate check-in with 400', async () => {
+  it('should reject duplicate check-in with 409', async () => {
     assertSharedState();
     assertBookingId();
     await request(app.getHttpServer())
       .post(`/bookings/${bookingId}/check-in`)
       .set('Authorization', `Bearer ${receptionistToken}`)
-      .expect(400);
-  });
-
-  it('should find booking queue details by booking ID', async () => {
-    assertSharedState();
-    assertBookingId();
-    const res = await request(app.getHttpServer())
-      .get(`/queue/booking/${bookingId}`)
-      .set('Authorization', `Bearer ${receptionistToken}`)
-      .expect(200);
-
-    const body = res.body as QueueDetailResponse;
-    expect(body.success).toBe(true);
-    expect(body.data.bookingId).toBe(bookingId);
-  });
-
-  it('should show the booking in the queue list for the doctor', async () => {
-    assertSharedState();
-    assertBookingId();
-    const res = await request(app.getHttpServer())
-      .get(`/queue?doctorId=${doctorId}&date=${bookingDateStr}`)
-      .set('Authorization', `Bearer ${receptionistToken}`)
-      .expect(200);
-
-    const body = res.body as QueueListResponse;
-    expect(body.success).toBe(true);
-    const found = body.data.queueRecords.some((q) => q.bookingId === bookingId);
-    expect(found).toBe(true);
-  });
-
-  it('should allow the front desk, not the owner, to fetch queue statistics', async () => {
-    assertSharedState();
-    await request(app.getHttpServer())
-      .get(`/queue/statistics?doctorId=${doctorId}&date=${bookingDateStr}`)
-      .set('Authorization', `Bearer ${adminToken}`)
-      .expect(403);
-    const res = await request(app.getHttpServer())
-      .get(`/queue/statistics?doctorId=${doctorId}&date=${bookingDateStr}`)
-      .set('Authorization', `Bearer ${receptionistToken}`)
-      .expect(200);
-
-    const body = res.body as {
-      success: boolean;
-      data: { totalQueued: number };
-    };
-    expect(body.success).toBe(true);
-    expect(body.data.totalQueued).toBeDefined();
+      .expect(409);
   });
 
   it('should put an emergency first without losing the place in the queue', async () => {
-    assertSharedState();
     assertBookingId();
-    const res = await request(app.getHttpServer())
-      .post('/queue/promote')
-      .set('Authorization', `Bearer ${receptionistToken}`)
-      .send({
-        bookingId,
-        reason: 'E2E promotion test',
-      })
-      .expect(200);
-
-    const body = res.body as BookingResponse;
-    expect(body.success).toBe(true);
-    expect(body.data.status).toBe('CHECKED_IN');
-    const visit = await prisma.visit.findUniqueOrThrow({
+    const { id } = await prisma.visit.findUniqueOrThrow({
       where: { bookingId },
     });
-    expect(visit.urgent).toBe(true);
-
-    const resQueue = await request(app.getHttpServer())
-      .get(`/queue/booking/${bookingId}`)
+    const place = () =>
+      prisma.bookingQueue.findUniqueOrThrow({
+        where: { bookingId },
+        select: { id: true, queuePosition: true },
+      });
+    const before = await place();
+    await request(app.getHttpServer())
+      .patch(`/visits/${id}/priority`)
       .set('Authorization', `Bearer ${receptionistToken}`)
+      .send({ urgent: true })
       .expect(200);
-
-    const bodyQueue = resQueue.body as QueueDetailResponse;
-    expect(bodyQueue.success).toBe(true);
-    expect(bodyQueue.data.id).not.toContain('synth-');
-    expect(bodyQueue.data.booking?.status).toBe('CHECKED_IN');
+    const { urgent } = await prisma.visit.findUniqueOrThrow({ where: { id } });
+    expect(urgent).toBe(true);
+    expect(await place()).toEqual(before);
   });
 });

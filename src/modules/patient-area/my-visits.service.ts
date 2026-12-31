@@ -1,4 +1,4 @@
-import { HttpStatus, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { ApiException } from 'src/common/exceptions/api.exception';
 import type { AuthUser } from 'src/common/types/express';
@@ -617,10 +617,6 @@ export class MyVisitsService {
   }
 
   private refuseMissing(): never {
-    throw new ApiException(
-      'VISIT.NOT_FOUND',
-      'Visit not found',
-      HttpStatus.NOT_FOUND,
-    );
+    throw new ApiException('VISIT.NOT_FOUND');
   }
 }

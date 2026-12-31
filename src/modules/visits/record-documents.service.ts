@@ -1,4 +1,4 @@
-import { HttpStatus, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { AccountType } from '@prisma/client';
 import { ApiException } from 'src/common/exceptions/api.exception';
 import { currentLocale } from 'src/common/i18n/locale';
@@ -53,11 +53,7 @@ export class RecordDocumentsService {
       kind !== 'PRESCRIPTION' &&
       visit.orders.some(needsExplaining)
     ) {
-      throw new ApiException(
-        'EMR.EXPLAIN_FIRST',
-        'A doctor has to explain a result first',
-        HttpStatus.CONFLICT,
-      );
+      throw new ApiException('EMR.EXPLAIN_FIRST');
     }
     if (kind === 'TRANSFER' && !record.transferLetter) this.refuseMissing();
     if (prescriptionId) {
@@ -271,18 +267,10 @@ export class RecordDocumentsService {
   }
 
   private refuseUnsigned(): never {
-    throw new ApiException(
-      'EMR.NOT_SIGNED',
-      'The record is not signed yet',
-      HttpStatus.CONFLICT,
-    );
+    throw new ApiException('EMR.NOT_SIGNED');
   }
 
   private refuseMissing(): never {
-    throw new ApiException(
-      'EMR.NOT_FOUND',
-      'There is no such document',
-      HttpStatus.NOT_FOUND,
-    );
+    throw new ApiException('EMR.NOT_FOUND');
   }
 }

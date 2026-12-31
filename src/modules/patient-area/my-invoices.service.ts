@@ -1,4 +1,4 @@
-import { HttpStatus, Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import { ApiException } from 'src/common/exceptions/api.exception';
 import { currentLocale, DEFAULT_LOCALE } from 'src/common/i18n/locale';
 import { translate } from 'src/common/i18n/translate';
@@ -146,10 +146,6 @@ export class MyInvoicesService {
 
   /** The same answer for a paper of somebody else: numbers are easy to guess. */
   private refuseMissing(): never {
-    throw new ApiException(
-      'BILLING.RECEIPT_NOT_FOUND',
-      'Receipt not found',
-      HttpStatus.NOT_FOUND,
-    );
+    throw new ApiException('BILLING.RECEIPT_NOT_FOUND');
   }
 }

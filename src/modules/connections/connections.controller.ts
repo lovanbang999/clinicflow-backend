@@ -1,10 +1,10 @@
+import { ApiException } from 'src/common/exceptions/api.exception';
 import {
   Body,
   Controller,
   Get,
   HttpCode,
   HttpStatus,
-  NotFoundException,
   Param,
   ParseUUIDPipe,
   Post,
@@ -22,7 +22,6 @@ import {
 import { CurrentUser } from 'src/common/decorators/current-user.decorator';
 import { Public } from 'src/common/decorators/public.decorator';
 import { OneOf } from 'src/common/dto/fields';
-import { coded } from 'src/common/exceptions/coded';
 import { RequirePermission } from 'src/common/permissions/require-permission.decorator';
 import { CONNECTIONS, providerOf } from 'src/config/connections.config';
 import type { Connection } from 'src/config/connections.config';
@@ -132,7 +131,7 @@ export class DevSimulatorController {
       CONNECTIONS.some((name) => providerOf(name) === 'simulator') ||
       providerOf('MESSAGE') === 'server';
     if (process.env.NODE_ENV === 'production' || !isUsed) {
-      throw new NotFoundException(coded('COMMON.NOT_FOUND', 'Not found'));
+      throw new ApiException('COMMON.NOT_FOUND');
     }
   }
 }

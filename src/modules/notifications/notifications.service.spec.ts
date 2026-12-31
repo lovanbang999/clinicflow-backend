@@ -46,7 +46,6 @@ describe('NotificationsService', () => {
 
     gatewayMock = {
       sendToUser: jest.fn(),
-      broadcastToRole: jest.fn(),
     };
 
     const module: TestingModule = await Test.createTestingModule({
@@ -117,9 +116,7 @@ describe('NotificationsService', () => {
       });
 
       expect(result?.length).toBe(2);
-      // A broadcast to the role as well would show everybody the alert twice
       expect(gatewayMock.sendToUser).toHaveBeenCalledTimes(2);
-      expect(gatewayMock.broadcastToRole).not.toHaveBeenCalled();
     });
   });
 
@@ -253,21 +250,6 @@ describe('NotificationsService', () => {
       expect(systemRepositoryMock.createNotification).toHaveBeenCalled();
     });
 
-    it('should send queue promotion email and trigger in-app notification', async () => {
-      systemRepositoryMock.createNotification.mockResolvedValue({
-        id: 'notif-1',
-      });
-
-      await service.sendQueuePromotion(mockEmailData);
-
-      expect(mailServiceMock.sendMail).toHaveBeenCalledWith(
-        'patient@example.com',
-        expect.any(String),
-        expect.any(String),
-      );
-      expect(systemRepositoryMock.createNotification).toHaveBeenCalled();
-    });
-
     it('should send booking cancellation email and trigger in-app notification', async () => {
       systemRepositoryMock.createNotification.mockResolvedValue({
         id: 'notif-1',
@@ -300,7 +282,6 @@ describe('NotificationsService', () => {
 
     it.each([
       ['confirmation', 'sendBookingConfirmation', '/vi/patient/bookings'],
-      ['waiting list', 'sendQueuePromotion', '/vi/patient/bookings'],
       ['cancellation', 'sendBookingCancellation', '/vi/patient/book'],
       ['reminder', 'sendBookingReminder', '/vi/patient/bookings'],
     ] as const)(
@@ -346,29 +327,6 @@ describe('NotificationsService', () => {
       expect(subject + html).not.toMatch(
         /secret|chẩn đoán|bác sĩ|thuốc|xét nghiệm/i,
       );
-    });
-
-    it('should send invoice email and trigger in-app notification', async () => {
-      systemRepositoryMock.createNotification.mockResolvedValue({
-        id: 'notif-1',
-      });
-
-      await service.sendInvoiceEmail({
-        patientId: 'patient-1',
-        patientName: 'Test Patient',
-        patientEmail: 'patient@example.com',
-        invoiceNumber: 'INV-001',
-        invoiceDate: new Date('2026-07-10'),
-        invoiceType: 'SERVICE',
-        totalAmount: 500000,
-      });
-
-      expect(mailServiceMock.sendMail).toHaveBeenCalledWith(
-        'patient@example.com',
-        expect.any(String),
-        expect.stringContaining("http://localhost:3000/vi/patient/invoices'"),
-      );
-      expect(systemRepositoryMock.createNotification).toHaveBeenCalled();
     });
   });
 

@@ -134,7 +134,6 @@ describe('StaffService', () => {
     await expect(service.setActive(owner, 'u-1', false)).rejects.toMatchObject({
       status: 409,
     });
-    await expect(service.remove('u-1')).rejects.toMatchObject({ status: 409 });
   });
 
   it('ends every session of a locked account and after a password reset', async () => {

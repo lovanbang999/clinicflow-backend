@@ -167,7 +167,7 @@ describe('Staff sign-in (e2e)', () => {
     const { accessToken } = body(login).data;
     const get = (token: string) =>
       request(app.getHttpServer())
-        .get('/billing/invoices')
+        .get('/boards/cashier')
         .auth(token, { type: 'bearer' });
     const blocked = await get(accessToken).expect(403);
     expect(body(blocked).messageCode).toBe('AUTH.PASSWORD.CHANGE_REQUIRED');

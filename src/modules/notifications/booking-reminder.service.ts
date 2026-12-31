@@ -2,13 +2,17 @@ import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { AppointmentTextsService } from './appointment-texts.service';
 import { NotificationsService } from './notifications.service';
-import { format, addDays, startOfDay, endOfDay } from 'date-fns';
 import {
   IBookingRepository,
   I_BOOKING_REPOSITORY,
 } from 'src/core/database/interfaces/booking.repository.interface';
 import { Inject } from '@nestjs/common';
-import { CLINIC_TIMEZONE } from 'src/common/utils/date.util';
+import {
+  CLINIC_TIMEZONE,
+  getClinicTimeString,
+  startOfClinicDay,
+  toDateColumn,
+} from 'src/common/utils/date.util';
 import { ConfirmedBookingReminder } from 'src/core/database/types/prisma-payload.types';
 
 @Injectable()
@@ -32,23 +36,18 @@ export class BookingReminderService {
   async sendTomorrowReminders() {
     this.logger.log('Running 24h booking reminder cron job...');
 
-    const tomorrow = addDays(new Date(), 1);
-    const start = startOfDay(tomorrow);
-    const end = endOfDay(tomorrow);
+    const tomorrow = toDateColumn(startOfClinicDay(new Date(), 1));
 
     try {
       const bookings =
-        await this.bookingRepository.findConfirmedBookingsInTimeRange(
-          start,
-          end,
-        );
+        await this.bookingRepository.findConfirmedBookingsOn(tomorrow);
 
       this.logger.log(
-        `Found ${bookings.length} bookings for tomorrow (${format(tomorrow, 'dd/MM/yyyy')})`,
+        `Found ${bookings.length} bookings for tomorrow (${tomorrow.toISOString().slice(0, 10)})`,
       );
 
       for (const booking of bookings) {
-        const email = await this.sendReminder(booking, tomorrow);
+        const email = await this.sendReminder(booking);
         if (!email) continue;
 
         this.logger.log(
@@ -68,17 +67,13 @@ export class BookingReminderService {
     timeZone: CLINIC_TIMEZONE,
   })
   async sendOneHourReminders() {
-    const now = new Date();
-    const oneHourLater = new Date(now.getTime() + 60 * 60 * 1000);
-    const targetHour = oneHourLater.getHours().toString().padStart(2, '0');
-    const targetDate = format(oneHourLater, 'yyyy-MM-dd');
+    const oneHourLater = new Date(Date.now() + 60 * 60 * 1000);
+    const day = toDateColumn(oneHourLater);
+    const targetHour = getClinicTimeString(oneHourLater).slice(0, 2);
 
     try {
       const bookings =
-        await this.bookingRepository.findConfirmedBookingsInTimeRange(
-          startOfDay(oneHourLater),
-          endOfDay(oneHourLater),
-        );
+        await this.bookingRepository.findConfirmedBookingsOn(day);
 
       // Filter to only bookings starting in ~1 hour
       const upcomingBookings = bookings.filter((b) => {
@@ -88,11 +83,11 @@ export class BookingReminderService {
       });
 
       this.logger.log(
-        `Found ${upcomingBookings.length} bookings at ${targetHour}:xx on ${targetDate}`,
+        `Found ${upcomingBookings.length} bookings at ${targetHour}:xx on ${day.toISOString().slice(0, 10)}`,
       );
 
       for (const booking of upcomingBookings) {
-        await this.sendReminder(booking, oneHourLater);
+        await this.sendReminder(booking);
       }
     } catch (error) {
       this.logger.error('Failed to send 1h booking reminders:', error);
@@ -105,7 +100,6 @@ export class BookingReminderService {
    */
   private async sendReminder(
     booking: ConfirmedBookingReminder,
-    date: Date,
   ): Promise<string | null> {
     await this.texts.send('REMINDER', booking.id);
     const email = booking.patientProfile?.user?.email;
@@ -119,7 +113,7 @@ export class BookingReminderService {
       doctorName: booking.doctor?.fullName,
       serviceName: booking.service?.name,
       serviceId: booking.serviceId,
-      bookingDate: date,
+      bookingDate: booking.bookingDate,
       startTime: booking.startTime ?? '',
       endTime: booking.endTime ?? '',
       duration: booking.service?.durationMinutes ?? 30,

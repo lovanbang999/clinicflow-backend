@@ -1,13 +1,16 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { VerificationType } from '@prisma/client';
 import { randomInt } from 'crypto';
-import { ApiException } from 'src/common/exceptions/api.exception';
 import {
   IVerificationRepository,
   I_VERIFICATION_REPOSITORY,
 } from 'src/core/database/interfaces/verification.repository.interface';
 import { RedisService } from 'src/core/redis/redis.service';
 
+const MAX_CODES_PER_DAY = 5;
+const COOLDOWN_SECONDS = 60;
+
+/** Codes for a forgotten password. A refusal is only logged: see AuthService. */
 @Injectable()
 export class OtpService {
   constructor(
@@ -39,25 +42,15 @@ export class OtpService {
     if (this.redisService.isReady()) {
       const hasCooldown = await this.redisService.get(cooldownKey);
       if (hasCooldown) {
-        throw new ApiException(
-          'AUTH.OTP.COOLDOWN',
-          'Please wait 60 seconds before you ask for a new code.',
-          429,
-          'Rate limit exceeded',
-          { seconds: 60 },
+        throw new Error(
+          `Less than ${COOLDOWN_SECONDS} seconds since the last code`,
         );
       }
 
       const dailyCountStr = await this.redisService.get(dailyKey);
       const dailyCount = dailyCountStr ? parseInt(dailyCountStr, 10) : 0;
-      if (dailyCount >= 5) {
-        throw new ApiException(
-          'AUTH.OTP.DAILY_LIMIT',
-          'Too many codes requested today (at most 5).',
-          429,
-          'Daily limit exceeded',
-          { max: 5 },
-        );
+      if (dailyCount >= MAX_CODES_PER_DAY) {
+        throw new Error(`Already sent ${MAX_CODES_PER_DAY} codes today`);
       }
     } else {
       // Postgres Fallback if Redis is down
@@ -67,13 +60,9 @@ export class OtpService {
       );
       if (latestCode) {
         const timeSinceLastCode = Date.now() - latestCode.createdAt.getTime();
-        if (timeSinceLastCode < 60000) {
-          throw new ApiException(
-            'AUTH.OTP.COOLDOWN',
-            'Please wait 60 seconds before you ask for a new code.',
-            429,
-            'Rate limit exceeded',
-            { seconds: 60 },
+        if (timeSinceLastCode < COOLDOWN_SECONDS * 1000) {
+          throw new Error(
+            `Less than ${COOLDOWN_SECONDS} seconds since the last code`,
           );
         }
       }
@@ -85,14 +74,8 @@ export class OtpService {
         type,
         startOfDay,
       );
-      if (countToday >= 5) {
-        throw new ApiException(
-          'AUTH.OTP.DAILY_LIMIT',
-          'Too many codes requested today (at most 5).',
-          429,
-          'Daily limit exceeded',
-          { max: 5 },
-        );
+      if (countToday >= MAX_CODES_PER_DAY) {
+        throw new Error(`Already sent ${MAX_CODES_PER_DAY} codes today`);
       }
     }
 
@@ -124,7 +107,7 @@ export class OtpService {
       ); // 15 mins TTL
 
       // Set cooldown (60s)
-      await this.redisService.set(cooldownKey, '1', 60);
+      await this.redisService.set(cooldownKey, '1', COOLDOWN_SECONDS);
 
       // Increment daily counter (24h TTL)
       const currentDaily = await this.redisService.incr(dailyKey);
@@ -191,14 +174,12 @@ export class OtpService {
     };
   }
 
-  /**
-   * Handle invalid OTP attempts with auto-blocking in both Redis and DB
-   */
-  async handleInvalidAttempt(
+  /** After five wrong tries the code no longer works. */
+  async countWrongTry(
     userId: string,
     type: VerificationType,
     otp: { id: string; attempts: number; isFromCache: boolean },
-  ): Promise<number> {
+  ): Promise<void> {
     const newAttempts = otp.attempts + 1;
     const otpKey = `auth:otp:${userId}:${type}`;
 
@@ -212,13 +193,7 @@ export class OtpService {
       if (this.redisService.isReady()) {
         await this.redisService.del(otpKey);
       }
-      throw new ApiException(
-        'AUTH.OTP.BLOCKED',
-        'The code is blocked after 5 wrong attempts. Ask for a new one.',
-        400,
-        'Verification failed',
-        { max: 5 },
-      );
+      return;
     }
 
     // Update attempts in Redis if it was from cache
@@ -236,8 +211,6 @@ export class OtpService {
         await this.redisService.setJson(otpKey, updated, 900);
       }
     }
-
-    return newAttempts;
   }
 
   /**

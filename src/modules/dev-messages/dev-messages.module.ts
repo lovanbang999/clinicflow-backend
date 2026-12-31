@@ -1,13 +1,7 @@
-import {
-  Controller,
-  Get,
-  Inject,
-  Module,
-  NotFoundException,
-} from '@nestjs/common';
+import { ApiException } from 'src/common/exceptions/api.exception';
+import { Controller, Get, Inject, Module } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Public } from 'src/common/decorators/public.decorator';
-import { coded } from 'src/common/exceptions/coded';
 import { PrismaService } from 'src/core/database/prisma/prisma.service';
 import {
   I_MESSAGE_SENDER,
@@ -31,7 +25,7 @@ export class DevMessagesController {
   @ApiOperation({ summary: 'What would have been sent' })
   list() {
     if (process.env.NODE_ENV === 'production' || this.sender.isReal) {
-      throw new NotFoundException(coded('COMMON.NOT_FOUND', 'Not found'));
+      throw new ApiException('COMMON.NOT_FOUND');
     }
     return this.prisma.simulatedMessage.findMany({
       orderBy: { createdAt: 'desc' },

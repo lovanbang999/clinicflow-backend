@@ -1,4 +1,4 @@
-import { HttpStatus, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { ApiException } from 'src/common/exceptions/api.exception';
 import type { Locale } from 'src/common/i18n/locale';
 import type { AuthUser } from 'src/common/types/express';
@@ -62,20 +62,10 @@ export class ReportsService {
 
   private check(from: string, to: string) {
     if (from > to || to > getClinicDateString()) {
-      throw new ApiException(
-        'REPORT.PERIOD',
-        'The first day comes before the last, and the last is not after today',
-        HttpStatus.UNPROCESSABLE_ENTITY,
-      );
+      throw new ApiException('REPORT.PERIOD');
     }
     if (daysBetween(from, to) > MAX_DAYS) {
-      throw new ApiException(
-        'REPORT.TOO_LONG',
-        `At most ${MAX_DAYS} days at a time`,
-        HttpStatus.UNPROCESSABLE_ENTITY,
-        undefined,
-        { max: MAX_DAYS },
-      );
+      throw new ApiException('REPORT.TOO_LONG', { max: MAX_DAYS });
     }
   }
 

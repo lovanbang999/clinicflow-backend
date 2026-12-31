@@ -8,7 +8,8 @@ import type {
   VisitStation,
   VisitStatus,
 } from '@prisma/client';
-import type { ErrorParams } from 'src/common/exceptions/coded';
+import type { ErrorParams } from 'src/common/exceptions/api.exception';
+import type { ErrorCode } from 'src/common/exceptions/errors';
 import type { FlowConfig } from './flow-config';
 
 /**
@@ -143,19 +144,16 @@ export type VisitEvent =
   | { type: 'CLOSE_WITH_DEBT' }
   | { type: 'SETTINGS_CHANGED' };
 
-export type VisitEventType = VisitEvent['type'];
-
 export type FlowResult =
   | { ok: true; state: VisitState }
-  | { ok: false; code: string; reason: string; params?: ErrorParams };
+  | { ok: false; code: ErrorCode; params?: ErrorParams };
 
 class Blocked extends Error {
   constructor(
-    readonly code: string,
-    readonly reason: string,
+    readonly code: ErrorCode,
     readonly params?: ErrorParams,
   ) {
-    super(reason);
+    super(code);
   }
 }
 
@@ -276,8 +274,8 @@ export function moveVisit(
     return { ok: true, state };
   } catch (error) {
     if (error instanceof Blocked) {
-      const { code, reason, params } = error;
-      return { ok: false, code, reason, ...(params && { params }) };
+      const { code, params } = error;
+      return { ok: false, code, ...(params && { params }) };
     }
     throw error;
   }
@@ -293,7 +291,7 @@ function applyEvent(s: VisitState, e: VisitEvent, config: FlowConfig): void {
       return discount(s, e);
     case 'ADD_CHARGE':
       if (s.status !== 'OPEN' && s.status !== 'CLINICALLY_FINISHED') {
-        block('VISIT.ENDED', 'The visit is over');
+        block('VISIT.ENDED');
       }
       return addCharge(s, e.charge);
     case 'DROP_CHARGE':
@@ -304,7 +302,7 @@ function applyEvent(s: VisitState, e: VisitEvent, config: FlowConfig): void {
       // Measured again later, or by the doctor: nobody moves
       if (s.station !== 'WAITING_VITALS') return;
       if (heldForFee(s, config)) {
-        block('VISIT.FEE_UNPAID', 'The consultation fee is not paid yet');
+        block('VISIT.FEE_UNPAID');
       }
       s.station = 'WAITING_DOCTOR';
       return;
@@ -318,7 +316,7 @@ function applyEvent(s: VisitState, e: VisitEvent, config: FlowConfig): void {
     case 'MISSED_CALL':
       requireOpen(s);
       if (!isWaiting(s) && s.station !== 'AWAITING_CONCLUSION') {
-        block('VISIT.NOT_WAITING', 'The patient is not waiting');
+        block('VISIT.NOT_WAITING');
       }
       s.missedCalls += 1;
       return;
@@ -339,7 +337,7 @@ function applyEvent(s: VisitState, e: VisitEvent, config: FlowConfig): void {
     case 'WITHDRAW': {
       const { order: o, charge } = notStarted(s, e.orderId);
       if (charge?.status === 'PAID' && charge.amount > 0) {
-        block('VISIT.ORDER_PAID', 'Already paid: the cashier has to refund it');
+        block('VISIT.ORDER_PAID');
       }
       if (charge) charge.status = 'DROPPED';
       s.orders = s.orders.filter((x) => x !== o);
@@ -356,7 +354,7 @@ function applyEvent(s: VisitState, e: VisitEvent, config: FlowConfig): void {
     case 'START_ORDER': {
       const o = orderOf(s, e.orderId);
       if (o.progress !== 'ORDERED') {
-        block('VISIT.ORDER_NOT_WAITING', 'The order was already started');
+        block('VISIT.ORDER_NOT_WAITING');
       }
       requirePaid(s, o);
       o.progress = 'IN_PROGRESS';
@@ -366,7 +364,7 @@ function applyEvent(s: VisitState, e: VisitEvent, config: FlowConfig): void {
     case 'RESULT': {
       const o = orderOf(s, e.orderId);
       if (o.progress !== 'ORDERED' && o.progress !== 'IN_PROGRESS') {
-        block('VISIT.ORDER_FINISHED', 'The order already has a result');
+        block('VISIT.ORDER_FINISHED');
       }
       requirePaid(s, o);
       // Nobody approves an injection or a dressing: it is done
@@ -379,10 +377,10 @@ function applyEvent(s: VisitState, e: VisitEvent, config: FlowConfig): void {
     case 'SEND_OUT': {
       const o = orderOf(s, e.orderId);
       if (!config.outsideLab) {
-        block('VISIT.OUTSIDE_LAB_OFF', 'This clinic does not send samples out');
+        block('VISIT.OUTSIDE_LAB_OFF');
       }
       if (o.progress !== 'ORDERED' && o.progress !== 'IN_PROGRESS') {
-        block('VISIT.ORDER_FINISHED', 'The order already has a result');
+        block('VISIT.ORDER_FINISHED');
       }
       requirePaid(s, o);
       o.progress = 'IN_PROGRESS';
@@ -392,7 +390,7 @@ function applyEvent(s: VisitState, e: VisitEvent, config: FlowConfig): void {
     case 'APPROVE': {
       const o = orderOf(s, e.orderId);
       if (o.progress !== 'AWAITING_APPROVAL') {
-        block('VISIT.NOTHING_TO_APPROVE', 'There is no result to approve');
+        block('VISIT.NOTHING_TO_APPROVE');
       }
       o.progress = 'APPROVED';
       return testsDone(s);
@@ -400,7 +398,7 @@ function applyEvent(s: VisitState, e: VisitEvent, config: FlowConfig): void {
     case 'REDO': {
       const o = orderOf(s, e.orderId);
       if (o.progress !== 'AWAITING_APPROVAL') {
-        block('VISIT.NOTHING_TO_APPROVE', 'There is no result to send back');
+        block('VISIT.NOTHING_TO_APPROVE');
       }
       o.progress = e.newSample ? 'ORDERED' : 'IN_PROGRESS';
       return;
@@ -409,7 +407,7 @@ function applyEvent(s: VisitState, e: VisitEvent, config: FlowConfig): void {
       const o = orderOf(s, e.orderId);
       doctorOf(s, e.doctorId);
       if (o.progress !== 'APPROVED') {
-        block('VISIT.RESULT_NOT_READY', 'There is no approved result to read');
+        block('VISIT.RESULT_NOT_READY');
       }
       o.progress = 'SEEN';
       return;
@@ -426,7 +424,7 @@ function applyEvent(s: VisitState, e: VisitEvent, config: FlowConfig): void {
         guest.status !== 'WAITING' ||
         guest.seen
       ) {
-        return block('VISIT.REFERRAL_STARTED', 'Cannot be taken back any more');
+        return block('VISIT.REFERRAL_STARTED');
       }
       guest.status = 'CANCELLED';
       releaseFeeOf(s, e.doctorId);
@@ -437,10 +435,10 @@ function applyEvent(s: VisitState, e: VisitEvent, config: FlowConfig): void {
       requireWith(s, e.doctorId);
       const guest = doctorOf(s, e.doctorId);
       if (guest.role !== 'INVITED') {
-        block('VISIT.IN_CHARGE_SIGNS', 'The doctor in charge signs the record');
+        block('VISIT.IN_CHARGE_SIGNS');
       }
       if (openOrders(s).length > 0) {
-        block('VISIT.ORDERS_OPEN', 'Some orders are not finished');
+        block('VISIT.ORDERS_OPEN');
       }
       guest.status = 'SIGNED';
       return backToDoctorInCharge(s);
@@ -454,22 +452,22 @@ function applyEvent(s: VisitState, e: VisitEvent, config: FlowConfig): void {
       return replacePrescription(s, e, config);
     case 'MEDICINE_READY':
       if (s.dispense !== 'WAITING') {
-        block('VISIT.NO_MEDICINE_WAITING', 'No medicine is waiting');
+        block('VISIT.NO_MEDICINE_WAITING');
       }
       s.dispense = 'READY';
       return;
     case 'DISPENSE':
       if (s.dispense !== 'WAITING' && s.dispense !== 'READY') {
-        block('VISIT.NO_MEDICINE_WAITING', 'No medicine is waiting');
+        block('VISIT.NO_MEDICINE_WAITING');
       }
       if (s.charges.some((c) => c.kind === 'MEDICINE' && isDue(c))) {
-        block('VISIT.MEDICINE_UNPAID', 'The medicine is not paid yet');
+        block('VISIT.MEDICINE_UNPAID');
       }
       s.dispense = 'DISPENSED';
       return;
     case 'BOUGHT_ELSEWHERE':
       if (s.dispense !== 'WAITING' && s.dispense !== 'READY') {
-        block('VISIT.NO_MEDICINE_WAITING', 'No medicine is waiting');
+        block('VISIT.NO_MEDICINE_WAITING');
       }
       s.dispense = 'ELSEWHERE';
       releaseMedicine(s);
@@ -479,7 +477,7 @@ function applyEvent(s: VisitState, e: VisitEvent, config: FlowConfig): void {
       return leave(s);
     case 'CLOSE_WITH_DEBT':
       if (s.status !== 'CLINICALLY_FINISHED') {
-        block('VISIT.NOT_SIGNED', 'The doctor has not finished yet');
+        block('VISIT.NOT_SIGNED');
       }
       if (s.dispense === 'WAITING' || s.dispense === 'READY') {
         s.dispense = 'ELSEWHERE';
@@ -521,27 +519,27 @@ function take(
 ): void {
   requireOpen(s);
   if (s.currentDoctorId !== e.doctorId) {
-    block('VISIT.OTHER_DOCTOR', 'The patient is waiting for another doctor');
+    block('VISIT.OTHER_DOCTOR');
   }
   if (s.station === 'WAITING_VITALS') {
-    block('VISIT.VITALS_FIRST', 'Vital signs are not measured yet');
+    block('VISIT.VITALS_FIRST');
   }
   const isEarly = !!e.early && s.orders.some((o) => o.progress === 'APPROVED');
   if (s.station === 'DIAGNOSTICS' && !isEarly) {
-    block('EMR.RESULTS_FIRST', 'Some orders are not finished');
+    block('EMR.RESULTS_FIRST');
   }
   if (
     s.station !== 'WAITING_DOCTOR' &&
     s.station !== 'AWAITING_CONCLUSION' &&
     s.station !== 'DIAGNOSTICS'
   ) {
-    block('VISIT.NOT_WAITING', 'The patient is not waiting');
+    block('VISIT.NOT_WAITING');
   }
   if (heldForFee(s, config)) {
-    block('VISIT.FEE_UNPAID', 'The consultation fee is not paid yet');
+    block('VISIT.FEE_UNPAID');
   }
   if (e.doctorBusy) {
-    block('BOOKING.DOCTOR_BUSY', 'The doctor is still seeing another patient');
+    block('BOOKING.DOCTOR_BUSY');
   }
   s.station = 'WITH_DOCTOR';
   s.paused = false;
@@ -560,10 +558,10 @@ function order(
 ): void {
   requireOpen(s);
   if (s.currentDoctorId !== e.doctorId) {
-    block('VISIT.OTHER_DOCTOR', 'The patient is with another doctor');
+    block('VISIT.OTHER_DOCTOR');
   }
   if (!s.seen && !s.directService) {
-    block('VISIT.EXAMINE_FIRST', 'The doctor has not seen the patient yet');
+    block('VISIT.EXAMINE_FIRST');
   }
   addOrders(s, e.orders, config);
   if (s.orders.some((o) => isWorking(o) && !o.sentOut)) {
@@ -586,11 +584,11 @@ function refer(s: VisitState, e: Extract<VisitEvent, { type: 'REFER' }>): void {
   requireOpen(s);
   if (s.doctorId !== e.byId && !e.atDesk) {
     // Somebody who was invited gives an opinion; they do not invite others
-    block('VISIT.INVITED_CANNOT_REFER', 'Only the doctor in charge can refer');
+    block('VISIT.INVITED_CANNOT_REFER');
   }
   if (!e.atDesk) requireWith(s, e.byId);
   if (openOrders(s).length > 0) {
-    block('VISIT.ORDERS_OPEN', 'Some orders are not finished');
+    block('VISIT.ORDERS_OPEN');
   }
   const known = s.doctors.find((d) => d.doctorId === e.doctorId);
   if (!e.atDesk && known?.role === 'INVITED' && isPlanned(s, known)) {
@@ -598,10 +596,10 @@ function refer(s: VisitState, e: Extract<VisitEvent, { type: 'REFER' }>): void {
     return sendTo(s, e.doctorId);
   }
   if (e.doctorId === s.doctorId || (known && known.status !== 'CANCELLED')) {
-    block('VISIT.DOCTOR_TAKES_PART', 'This doctor already takes part');
+    block('VISIT.DOCTOR_TAKES_PART');
   }
   if (s.doctors.some((d) => d.role === 'INVITED' && isActive(d)) && !e.back) {
-    block('VISIT.OTHER_PART_OPEN', 'Another doctor has not finished yet');
+    block('VISIT.OTHER_PART_OPEN');
   }
 
   if (known) s.doctors = s.doctors.filter((d) => d !== known);
@@ -645,10 +643,10 @@ function changeDoctor(
 ): void {
   requireOpen(s);
   if (s.seen || !isWaiting(s)) {
-    block('VISIT.ALREADY_SEEN', 'The doctor has already seen the patient');
+    block('VISIT.ALREADY_SEEN');
   }
   if (s.doctors.some((d) => d.doctorId === e.doctorId)) {
-    block('VISIT.DOCTOR_TAKES_PART', 'This doctor already takes part');
+    block('VISIT.DOCTOR_TAKES_PART');
   }
   const own = s.charges.find(
     (c) =>
@@ -675,14 +673,14 @@ function sign(
 ): void {
   requireOpen(s);
   if (s.doctorId !== e.doctorId) {
-    block('VISIT.NOT_IN_CHARGE', 'Only the doctor in charge signs the record');
+    block('VISIT.NOT_IN_CHARGE');
   }
   requireWith(s, e.doctorId);
   if (s.doctors.some((d) => d.role === 'INVITED' && isActive(d))) {
-    block('VISIT.OTHER_PART_OPEN', 'Another doctor has not finished yet');
+    block('VISIT.OTHER_PART_OPEN');
   }
   if (e.missing.length > 0) {
-    block('EMR.RECORD_INCOMPLETE', `Missing: ${e.missing.join(', ')}`, {
+    block('EMR.RECORD_INCOMPLETE', {
       fields: e.missing.join(','),
     });
   }
@@ -730,10 +728,10 @@ function replacePrescription(
   config: FlowConfig,
 ): void {
   if (!s.signed || s.dispense === null) {
-    block('PRESCRIPTION.NOT_SIGNED', 'There is no signed prescription');
+    block('PRESCRIPTION.NOT_SIGNED');
   }
   if (s.doctorId !== e.doctorId) {
-    block('VISIT.NOT_IN_CHARGE', 'Only the doctor in charge can replace it');
+    block('VISIT.NOT_IN_CHARGE');
   }
   // Medicine already handed out stays paid; the rest is billed anew
   if (s.dispense !== 'DISPENSED') releaseMedicine(s);
@@ -767,11 +765,11 @@ function leave(s: VisitState): void {
 // ── Money ────────────────────────────────────────────────────────────────
 
 function pay(s: VisitState, chargeIds: string[]): void {
-  if (chargeIds.length === 0) block('BILLING.NOTHING_TO_PAY', 'Nothing to pay');
+  if (chargeIds.length === 0) block('BILLING.NOTHING_TO_PAY');
   for (const id of chargeIds) {
     const charge = chargeOf(s, id);
     if (!isDue(charge)) {
-      block('BILLING.NOTHING_TO_PAY', `${charge.name} is not to be paid`);
+      block('BILLING.NOTHING_TO_PAY');
     }
     charge.status = 'PAID';
   }
@@ -779,15 +777,12 @@ function pay(s: VisitState, chargeIds: string[]): void {
 
 function refund(s: VisitState, chargeIds: string[]): void {
   if (chargeIds.length === 0) {
-    block('BILLING.NOTHING_TO_REFUND', 'Nothing to refund');
+    block('BILLING.NOTHING_TO_REFUND');
   }
   for (const id of chargeIds) {
     const charge = chargeOf(s, id);
     if (!charge.refundDue) {
-      block(
-        'BILLING.NOTHING_TO_REFUND',
-        `${charge.name} is not to be refunded`,
-      );
+      block('BILLING.NOTHING_TO_REFUND');
     }
     charge.status = 'REFUNDED';
     charge.refundDue = false;
@@ -804,19 +799,15 @@ function discount(
 ): void {
   const charge = chargeOf(s, e.chargeId);
   if (!isDue(charge)) {
-    block('BILLING.NOTHING_TO_PAY', `${charge.name} is not to be paid`);
+    block('BILLING.NOTHING_TO_PAY');
   }
   if (charge.kind === 'MEDICINE') {
-    block('BILLING.NO_MEDICINE_DISCOUNT', 'Medicine is sold at its price');
+    block('BILLING.NO_MEDICINE_DISCOUNT');
   }
   if (e.percent > e.limit) {
-    block(
-      'BILLING.DISCOUNT_TOO_HIGH',
-      `More than ${e.limit}% needs the owner`,
-      {
-        max: e.limit,
-      },
-    );
+    block('BILLING.DISCOUNT_TOO_HIGH', {
+      max: e.limit,
+    });
   }
   if (e.percent > 0) requireReason(e.reason);
   charge.discount = discountOf(charge.listPrice, e.percent);
@@ -844,13 +835,13 @@ function addCharge(s: VisitState, n: NewCharge): void {
 }
 
 function addOrders(s: VisitState, orders: NewOrder[], config: FlowConfig) {
-  if (orders.length === 0) block('VISIT.NO_ORDERS', 'Nothing was ordered');
+  if (orders.length === 0) block('VISIT.NO_ORDERS');
   for (const n of orders) {
     if (n.isProcedure && !config.procedures) {
-      block('VISIT.PROCEDURES_OFF', 'This clinic does not do procedures');
+      block('VISIT.PROCEDURES_OFF');
     }
     if (n.sentOut && !config.outsideLab) {
-      block('VISIT.OUTSIDE_LAB_OFF', 'This clinic does not send samples out');
+      block('VISIT.OUTSIDE_LAB_OFF');
     }
     s.orders.push({ id: n.id, progress: 'ORDERED', sentOut: n.sentOut });
     addCharge(s, n.charge);
@@ -860,10 +851,10 @@ function addOrders(s: VisitState, orders: NewOrder[], config: FlowConfig) {
 function dropCharge(s: VisitState, chargeId: string): void {
   const charge = chargeOf(s, chargeId);
   if (!isDue(charge)) {
-    block('BILLING.NOTHING_TO_PAY', `${charge.name} is not to be paid`);
+    block('BILLING.NOTHING_TO_PAY');
   }
   if (charge.kind !== 'OTHER') {
-    block('BILLING.CHARGE_NEEDED', 'Withdraw the order or give a discount');
+    block('BILLING.CHARGE_NEEDED');
   }
   charge.status = 'DROPPED';
 }
@@ -907,62 +898,57 @@ function closeWhenDone(s: VisitState): void {
 
 // ── Checks ───────────────────────────────────────────────────────────────
 
-function block(code: string, reason: string, params?: ErrorParams): never {
-  throw new Blocked(code, reason, params);
+function block(code: ErrorCode, params?: ErrorParams): never {
+  throw new Blocked(code, params);
 }
 
 const isActive = (d: FlowDoctor) =>
   d.status === 'WAITING' || d.status === 'EXAMINING';
 
 function requireOpen(s: VisitState): void {
-  if (s.status !== 'OPEN') block('VISIT.ENDED', 'The visit is over');
+  if (s.status !== 'OPEN') block('VISIT.ENDED');
 }
 
 function requireWith(s: VisitState, doctorId: string): void {
   requireOpen(s);
   if (s.station !== 'WITH_DOCTOR' || s.currentDoctorId !== doctorId) {
     if (openOrders(s).length > 0) {
-      block('EMR.RESULTS_FIRST', 'Some orders are not finished');
+      block('EMR.RESULTS_FIRST');
     }
-    block('VISIT.NOT_WITH_DOCTOR', 'The patient is not with this doctor');
+    block('VISIT.NOT_WITH_DOCTOR');
   }
 }
 
 function requireReason(reason: string): void {
-  if (!reason.trim()) block('VISIT.REASON_NEEDED', 'A reason is needed');
+  if (!reason.trim()) block('VISIT.REASON_NEEDED');
 }
 
 function requirePaid(s: VisitState, o: FlowOrder): void {
   if (o.progress === 'ORDERED' && !mayStart(s, o.id)) {
-    block('EMR.ORDER_UNPAID', 'The order is not paid yet');
+    block('EMR.ORDER_UNPAID');
   }
 }
 
 function orderOf(s: VisitState, id: string): FlowOrder {
-  return (
-    s.orders.find((o) => o.id === id) ??
-    block('EMR.ORDER_NOT_FOUND', 'Order not found')
-  );
+  return s.orders.find((o) => o.id === id) ?? block('EMR.ORDER_NOT_FOUND');
 }
 
 function chargeOf(s: VisitState, id: string): FlowCharge {
   return (
-    s.charges.find((c) => c.id === id) ??
-    block('BILLING.CHARGE_NOT_FOUND', 'Charge not found')
+    s.charges.find((c) => c.id === id) ?? block('BILLING.CHARGE_NOT_FOUND')
   );
 }
 
 function doctorOf(s: VisitState, id: string): FlowDoctor {
   return (
-    s.doctors.find((d) => d.doctorId === id) ??
-    block('VISIT.OTHER_DOCTOR', 'This doctor does not take part in the visit')
+    s.doctors.find((d) => d.doctorId === id) ?? block('VISIT.OTHER_DOCTOR')
   );
 }
 
 function notStarted(s: VisitState, orderId: string) {
   const found = orderOf(s, orderId);
   if (found.progress !== 'ORDERED') {
-    block('EMR.ORDER_STARTED', 'The order was already started');
+    block('EMR.ORDER_STARTED');
   }
   return { order: found, charge: chargeOfOrder(s, orderId) };
 }

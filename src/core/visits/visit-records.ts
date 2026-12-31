@@ -1,4 +1,4 @@
-import { HttpStatus, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import {
   AllergySource,
   AllergyStatus,
@@ -195,21 +195,11 @@ export class VisitRecords {
       ? ageInMonths(dateOfBirth, visit.visitDate)
       : null;
     if (needsWeight(months) && !vitals.weightKg) {
-      throw new ApiException(
-        'VITALS.WEIGHT_NEEDED',
-        'A child under 6 has to be weighed',
-        HttpStatus.UNPROCESSABLE_ENTITY,
-      );
+      throw new ApiException('VITALS.WEIGHT_NEEDED');
     }
     const unusual = confirmed ? [] : unusualVitals(vitals, months);
     if (unusual.length > 0) {
-      throw new ApiException(
-        'VITALS.CONFIRM',
-        `Unusual: ${unusual.join(', ')}`,
-        HttpStatus.UNPROCESSABLE_ENTITY,
-        'Measure again or confirm',
-        { fields: unusual.join(',') },
-      );
+      throw new ApiException('VITALS.CONFIRM', { fields: unusual.join(',') });
     }
   }
 
@@ -238,12 +228,7 @@ export class VisitRecords {
         select: { version: true },
       });
       if (version !== input.version) {
-        throw new ApiException(
-          'EMR.VERSION_CONFLICT',
-          'Somebody else changed this record',
-          HttpStatus.CONFLICT,
-          'Load the record again',
-        );
+        throw new ApiException('EMR.VERSION_CONFLICT');
       }
     }
     const { followUpDate, organExam, secondaryDiagnoses } = input;
@@ -314,11 +299,7 @@ export class VisitRecords {
     notes: string,
   ): Promise<void> {
     if (!notes.trim()) {
-      throw new ApiException(
-        'VISIT.NOTES_NEEDED',
-        'Write down your findings first',
-        HttpStatus.BAD_REQUEST,
-      );
+      throw new ApiException('VISIT.NOTES_NEEDED');
     }
     const { count } = await tx.visitDoctor.updateMany({
       where: {
@@ -330,11 +311,7 @@ export class VisitRecords {
       data: { notes },
     });
     if (count === 0) {
-      throw new ApiException(
-        'VISIT.PART_CLOSED',
-        'This part is not open',
-        HttpStatus.CONFLICT,
-      );
+      throw new ApiException('VISIT.PART_CLOSED');
     }
   }
 
@@ -350,11 +327,7 @@ export class VisitRecords {
       const { state } = await this.store.read(tx, visitId);
       if (state.status !== 'OPEN') this.refuseEnded();
       if (state.doctorId !== doctorId) {
-        throw new ApiException(
-          'VISIT.NOT_IN_CHARGE',
-          'Only the doctor in charge prescribes',
-          HttpStatus.FORBIDDEN,
-        );
+        throw new ApiException('VISIT.NOT_IN_CHARGE');
       }
       const record = await this.recordOf(tx, visitId);
       const items = await this.itemsFromCatalogue(tx, record, input.items);
@@ -416,13 +389,7 @@ export class VisitRecords {
       interactions,
     );
     if (problem) {
-      throw new ApiException(
-        problem.code,
-        problem.reason,
-        HttpStatus.UNPROCESSABLE_ENTITY,
-        'This cannot be prescribed',
-        problem.params,
-      );
+      throw new ApiException(problem.code, problem.params);
     }
     return inputs.map((input, i) => {
       const medicine = medicines.get(input.medicineId!)!;
@@ -701,11 +668,7 @@ export class VisitRecords {
       const record = await this.recordOf(tx, visitId);
       if (!record.signedAt) this.refuseUnsigned();
       if (state.doctorId !== doctorId) {
-        throw new ApiException(
-          'VISIT.NOT_IN_CHARGE',
-          'Only the doctor who signed can add to the record',
-          HttpStatus.FORBIDDEN,
-        );
+        throw new ApiException('VISIT.NOT_IN_CHARGE');
       }
       const snapshot = await tx.medicalRecordSnapshot.findUniqueOrThrow({
         where: { medicalRecordId: record.id },
@@ -750,19 +713,11 @@ export class VisitRecords {
       const record = await this.recordOf(tx, visitId);
       const old = record.prescription;
       if (!old?.signedAt) {
-        throw new ApiException(
-          'PRESCRIPTION.NOT_SIGNED',
-          'There is no signed prescription to replace',
-          HttpStatus.CONFLICT,
-        );
+        throw new ApiException('PRESCRIPTION.NOT_SIGNED');
       }
       const days = Math.max(5, ...old.items.map((i) => i.durationDays ?? 0));
       if (Date.now() > old.signedAt.getTime() + days * 86_400_000) {
-        throw new ApiException(
-          'PRESCRIPTION.TOO_OLD',
-          'The prescription is used up: the patient needs a new visit',
-          HttpStatus.CONFLICT,
-        );
+        throw new ApiException('PRESCRIPTION.TOO_OLD');
       }
       const items = await this.itemsFromCatalogue(tx, record, input.items);
       const patient = await this.patientOf(tx, record.patientProfileId);
@@ -780,13 +735,9 @@ export class VisitRecords {
         PRESCRIPTION_FIELDS.includes(field),
       );
       if (missing.length > 0 || items.length === 0) {
-        throw new ApiException(
-          'EMR.RECORD_INCOMPLETE',
-          `Missing: ${missing.join(', ')}`,
-          HttpStatus.CONFLICT,
-          'The prescription is not complete',
-          { fields: missing.join(',') || 'prescriptionDetails' },
-        );
+        throw new ApiException('EMR.RECORD_INCOMPLETE', {
+          fields: missing.join(',') || 'prescriptionDetails',
+        });
       }
 
       const { state } = await this.store.move(
@@ -880,11 +831,7 @@ export class VisitRecords {
   ): Promise<void> {
     const listed = status === 'KNOWN' ? items : [];
     if (status === 'KNOWN' && listed.length === 0) {
-      throw new ApiException(
-        'ALLERGY.SUBSTANCE_NEEDED',
-        'Name at least one substance',
-        HttpStatus.BAD_REQUEST,
-      );
+      throw new ApiException('ALLERGY.SUBSTANCE_NEEDED');
     }
     return this.store.transaction(async (tx) => {
       // Stops the trigger that reads the old text field: this is the real answer
@@ -963,11 +910,7 @@ export class VisitRecords {
       await this.store.read(tx, visitId);
       const { prescription } = await this.recordOf(tx, visitId);
       if (prescription?.dispenseStatus !== 'WAITING') {
-        throw new ApiException(
-          'PRESCRIPTION.NOT_WAITING',
-          'No prescription is waiting at the pharmacy',
-          HttpStatus.CONFLICT,
-        );
+        throw new ApiException('PRESCRIPTION.NOT_WAITING');
       }
       return tx.medicineQuestion.create({
         data: {
@@ -991,11 +934,7 @@ export class VisitRecords {
       data: { answer, answeredById: actorId, answeredAt: new Date() },
     });
     if (count === 0) {
-      throw new ApiException(
-        'PRESCRIPTION.ANSWERED',
-        'This question is already answered',
-        HttpStatus.CONFLICT,
-      );
+      throw new ApiException('PRESCRIPTION.ANSWERED');
     }
     return this.prisma.medicineQuestion.findUniqueOrThrow({ where: { id } });
   }
@@ -1029,19 +968,11 @@ export class VisitRecords {
   }
 
   private refuseEnded(): never {
-    throw new ApiException(
-      'VISIT.ENDED',
-      'The visit is over. Write an addendum instead',
-      HttpStatus.CONFLICT,
-    );
+    throw new ApiException('VISIT.ENDED');
   }
 
   private refuseUnsigned(): never {
-    throw new ApiException(
-      'EMR.NOT_SIGNED',
-      'The record is not signed yet: change it instead',
-      HttpStatus.CONFLICT,
-    );
+    throw new ApiException('EMR.NOT_SIGNED');
   }
 }
 

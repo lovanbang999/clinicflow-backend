@@ -5,7 +5,7 @@ import {
   ValidationPipe as NestValidationPipe,
 } from '@nestjs/common';
 import { getMetadataStorage } from 'class-validator';
-import { coded, ErrorParams } from 'src/common/exceptions/coded';
+import { ErrorParams } from 'src/common/exceptions/api.exception';
 import type { FieldError } from 'src/common/interfaces/api-response.interface';
 
 /** `isEmail` becomes `VALIDATION.IS_EMAIL`. */
@@ -54,9 +54,12 @@ export class ValidationPipe extends NestValidationPipe {
       transformOptions: {
         enableImplicitConversion: true, // Auto-convert types (string to number, etc.)
       },
+      // ruleParams needs the object to find the limits. It is never sent out
+      validationError: { target: true },
       exceptionFactory: (errors) =>
         new BadRequestException({
-          ...coded('VALIDATION.FAILED', messages(errors).join(', ')),
+          messageCode: 'VALIDATION.FAILED',
+          message: messages(errors).join(', '),
           errors: fieldErrors(errors),
         }),
     });

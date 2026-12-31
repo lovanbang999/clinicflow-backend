@@ -2,7 +2,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { UploadService } from './upload.service';
 import { CLOUDINARY } from 'src/core/storage/cloudinary.provider';
 import { LabFileStorage } from 'src/core/storage/lab-file.storage';
-import { BadRequestException } from '@nestjs/common';
+import { ApiException } from 'src/common/exceptions/api.exception';
 import { Writable } from 'stream';
 
 interface MockCloudinary {
@@ -91,9 +91,9 @@ describe('UploadService', () => {
   };
 
   describe('validations', () => {
-    it('should throw BadRequestException if no file is provided', async () => {
+    it('should refuse the file if no file is provided', async () => {
       await expect(service.uploadIcon(undefined)).rejects.toThrow(
-        new BadRequestException('No file provided'),
+        new ApiException('UPLOAD.NO_FILE'),
       );
     });
 
@@ -104,37 +104,35 @@ describe('UploadService', () => {
       expect(file.originalname).toBe('my_file__123.png');
     });
 
-    it('should throw BadRequestException if file exceeds 5MB limit', async () => {
+    it('should refuse the file if file exceeds 5MB limit', async () => {
       const largeFile = createMockFile(
         'test.png',
         'image/png',
         5 * 1024 * 1024 + 1,
       );
       await expect(service.uploadIcon(largeFile)).rejects.toThrow(
-        new BadRequestException('File size exceeds 5MB limit'),
+        new ApiException('UPLOAD.TOO_LARGE'),
       );
     });
 
-    it('should throw BadRequestException if extension is not allowed', async () => {
+    it('should refuse the file if extension is not allowed', async () => {
       const badExtFile = createMockFile('test.exe', 'image/png', 100);
       await expect(service.uploadIcon(badExtFile)).rejects.toThrow(
-        new BadRequestException(
-          'Invalid file type. Allowed types: .png, .jpg, .jpeg, .webp',
-        ),
+        new ApiException('UPLOAD.TYPE_NOT_ALLOWED'),
       );
     });
 
     it('should reject SVG uploads on image endpoints to prevent XSS', async () => {
       const svgFile = createMockFile('evil.svg', 'image/svg+xml', 100);
       await expect(service.uploadAvatar(svgFile)).rejects.toThrow(
-        BadRequestException,
+        'UPLOAD.TYPE_NOT_ALLOWED',
       );
     });
 
-    it('should throw BadRequestException if MIME type is not allowed', async () => {
+    it('should refuse the file if MIME type is not allowed', async () => {
       const badMimeFile = createMockFile('test.png', 'application/json', 100);
       await expect(service.uploadIcon(badMimeFile)).rejects.toThrow(
-        new BadRequestException('Invalid file MIME type'),
+        new ApiException('UPLOAD.TYPE_NOT_ALLOWED'),
       );
     });
   });
@@ -198,44 +196,6 @@ describe('UploadService', () => {
         publicId: `stored${ext}`,
       });
       expect(cloudinaryMock.uploader.upload_stream).not.toHaveBeenCalled();
-    });
-  });
-
-  describe('delete methods', () => {
-    it('should not call destroy if publicId is falsy', async () => {
-      await service.deleteIcon(null);
-      await service.deleteAvatar('');
-      expect(cloudinaryMock.uploader.destroy).not.toHaveBeenCalled();
-    });
-
-    it('should delete icon successfully', async () => {
-      cloudinaryMock.uploader.destroy.mockResolvedValue({ result: 'ok' });
-      await service.deleteIcon('my-icon-id');
-      expect(cloudinaryMock.uploader.destroy).toHaveBeenCalledWith(
-        'my-icon-id',
-        {
-          invalidate: true,
-        },
-      );
-    });
-
-    it('should delete avatar successfully', async () => {
-      cloudinaryMock.uploader.destroy.mockResolvedValue({ result: 'ok' });
-      await service.deleteAvatar('my-avatar-id');
-      expect(cloudinaryMock.uploader.destroy).toHaveBeenCalledWith(
-        'my-avatar-id',
-        {
-          invalidate: true,
-        },
-      );
-    });
-
-    it('should ignore destroy errors and log warn', async () => {
-      cloudinaryMock.uploader.destroy.mockRejectedValue(
-        new Error('Destruction failed'),
-      );
-      // Should not throw exception
-      await expect(service.deleteIcon('some-id')).resolves.not.toThrow();
     });
   });
 });

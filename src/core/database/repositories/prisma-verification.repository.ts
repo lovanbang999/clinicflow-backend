@@ -23,22 +23,6 @@ export class PrismaVerificationRepository implements IVerificationRepository {
     });
   }
 
-  async findLatestValidCode(
-    userId: string,
-    code: string,
-    type: VerificationType,
-  ): Promise<VerificationCode | null> {
-    return this.prisma.verificationCode.findFirst({
-      where: {
-        userId,
-        code,
-        type,
-        isUsed: false,
-      },
-      orderBy: { createdAt: 'desc' },
-    });
-  }
-
   async findLatestCode(
     userId: string,
     type: VerificationType,

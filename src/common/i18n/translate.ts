@@ -1,5 +1,5 @@
 import { CLINIC_TIMEZONE } from 'src/common/utils/date.util';
-import { DEFAULT_LOCALE, Locale } from './locale';
+import { Locale } from './locale';
 import { MESSAGES, NotificationCode } from './messages';
 
 type Leaves<T> = {
@@ -123,15 +123,4 @@ export function renderNotification(
 
 export function isNotificationCode(code: unknown): code is NotificationCode {
   return typeof code === 'string' && code in MESSAGES.vi.notifications;
-}
-
-/**
- * The columns of a notification written straight to the database. The text is
- * in Vietnamese; reading the notification renders it again from the code.
- */
-export function notificationText(
-  code: NotificationCode,
-  params: MessageParams = {},
-) {
-  return { ...renderNotification(DEFAULT_LOCALE, code, params), code, params };
 }

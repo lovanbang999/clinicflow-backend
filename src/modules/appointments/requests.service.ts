@@ -1,4 +1,4 @@
-import { HttpStatus, Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import {
   AccountType,
   BookingSource,
@@ -76,13 +76,7 @@ export class RequestsService {
     if (services.length !== serviceIds.length) this.refuseService();
     const xray = services.find((s) => s.radiation);
     if (xray) {
-      throw new ApiException(
-        'REQUEST.NO_XRAY',
-        'A doctor has to order X-rays',
-        HttpStatus.UNPROCESSABLE_ENTITY,
-        'The request was not sent',
-        { service: xray.name },
-      );
+      throw new ApiException('REQUEST.NO_XRAY', { service: xray.name });
     }
     if (
       services.some(
@@ -92,13 +86,7 @@ export class RequestsService {
       this.refuseService();
     }
     if (!mayStartAt(dto.startTime, services, dto.hasDiabetes ?? false)) {
-      throw new ApiException(
-        'REQUEST.MORNING_ONLY',
-        'Tests on an empty stomach are done in the morning',
-        HttpStatus.UNPROCESSABLE_ENTITY,
-        'The request was not sent',
-        { time: FASTING_UNTIL },
-      );
+      throw new ApiException('REQUEST.MORNING_ONLY', { time: FASTING_UNTIL });
     }
     const profile = await this.prisma.patientProfile.findUnique({
       where: dto.patientProfileId
@@ -163,11 +151,7 @@ export class RequestsService {
   async confirm(id: string, callNote: string | undefined, user: AuthUser) {
     const request = await this.find(id);
     if (this.callReasons(request).length > 0 && !callNote) {
-      throw new ApiException(
-        'REQUEST.CALL_FIRST',
-        'Call the patient first and write down what they said',
-        HttpStatus.UNPROCESSABLE_ENTITY,
-      );
+      throw new ApiException('REQUEST.CALL_FIRST');
     }
     await this.leaveWaiting(id, {
       status: 'CONFIRMED',
@@ -255,11 +239,7 @@ export class RequestsService {
     }
     for (const { itemId, decision, reason, changedToServiceId } of decisions) {
       if (decision !== 'APPROVED' && !reason) {
-        throw new ApiException(
-          'REQUEST.REASON_NEEDED',
-          'Tell the patient why',
-          HttpStatus.UNPROCESSABLE_ENTITY,
-        );
+        throw new ApiException('REQUEST.REASON_NEEDED');
       }
       const other = changedToServiceId
         ? await this.prisma.service.findFirst({
@@ -299,11 +279,7 @@ export class RequestsService {
     await this.requireDoctor(request, user);
     const visitId = request.booking.visit?.id;
     if (!visitId) {
-      throw new ApiException(
-        'VISIT.NOT_ARRIVED',
-        'The patient has not arrived yet',
-        HttpStatus.CONFLICT,
-      );
+      throw new ApiException('VISIT.NOT_ARRIVED');
     }
     const agreed = request.items.filter(
       (i) => i.decision === 'APPROVED' || i.decision === 'CHANGED',
@@ -331,11 +307,7 @@ export class RequestsService {
         ];
       });
       if (inputs.length === 0) {
-        throw new ApiException(
-          'REQUEST.NOTHING_TO_ORDER',
-          'Everything that was approved is ordered',
-          HttpStatus.CONFLICT,
-        );
+        throw new ApiException('REQUEST.NOTHING_TO_ORDER');
       }
       await this.store.order(tx, visitId, user.id, inputs);
     });
@@ -393,11 +365,7 @@ export class RequestsService {
       },
     });
     if (takesPart > 0) return;
-    throw new ApiException(
-      'VISIT.OTHER_DOCTOR',
-      'The patient asked for another doctor',
-      HttpStatus.FORBIDDEN,
-    );
+    throw new ApiException('VISIT.OTHER_DOCTOR');
   }
 
   private async tellPatient(
@@ -435,26 +403,14 @@ export class RequestsService {
   }
 
   private refuseState(): never {
-    throw new ApiException(
-      'REQUEST.HANDLED',
-      'Somebody has already handled this request',
-      HttpStatus.CONFLICT,
-    );
+    throw new ApiException('REQUEST.HANDLED');
   }
 
   private refuseMissing(): never {
-    throw new ApiException(
-      'REQUEST.NOT_FOUND',
-      'Request not found',
-      HttpStatus.NOT_FOUND,
-    );
+    throw new ApiException('REQUEST.NOT_FOUND');
   }
 
   private refuseService(): never {
-    throw new ApiException(
-      'SERVICE.NOT_FOUND',
-      'Service not found',
-      HttpStatus.NOT_FOUND,
-    );
+    throw new ApiException('SERVICE.NOT_FOUND');
   }
 }

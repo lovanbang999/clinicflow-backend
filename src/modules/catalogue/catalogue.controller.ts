@@ -1,5 +1,5 @@
+import { ApiException } from 'src/common/exceptions/api.exception';
 import {
-  BadRequestException,
   Body,
   Controller,
   Get,
@@ -9,7 +9,6 @@ import {
   Put,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { coded } from 'src/common/exceptions/coded';
 import { DEFAULT_LOCALE, isLocale } from 'src/common/i18n/locale';
 import { RequirePermission } from 'src/common/permissions/require-permission.decorator';
 import {
@@ -48,9 +47,7 @@ export class CatalogueController {
     @Body() dto: SaveTranslationDto,
   ) {
     if (!isLocale(locale) || locale === DEFAULT_LOCALE) {
-      throw new BadRequestException(
-        coded('CATALOGUE.UNKNOWN_LANGUAGE', 'Not a language to translate into'),
-      );
+      throw new ApiException('CATALOGUE.UNKNOWN_LANGUAGE');
     }
     const values = dto as Record<string, string>;
     const [required, ...others] = TRANSLATED_FIELDS[type];
@@ -59,9 +56,7 @@ export class CatalogueController {
       !values[required]?.trim() &&
       others.some((name) => values[name]?.trim())
     ) {
-      throw new BadRequestException(
-        coded('CATALOGUE.NAME_REQUIRED', 'A translation needs a name'),
-      );
+      throw new ApiException('CATALOGUE.NAME_REQUIRED');
     }
     return this.translations.save(type, id, locale, values);
   }

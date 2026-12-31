@@ -1,4 +1,4 @@
-import { HttpStatus, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { ApiException } from 'src/common/exceptions/api.exception';
 import { PrismaService } from '../database/prisma/prisma.service';
@@ -68,21 +68,13 @@ export class PatientMerger {
       async (tx) => {
         const [kept, gone] = await this.lockBoth(tx, keptId, goneId);
         if (kept.userId && gone.userId) {
-          throw new ApiException(
-            'PATIENT.TWO_ACCOUNTS',
-            'Both profiles have an account to sign in with',
-            HttpStatus.CONFLICT,
-          );
+          throw new ApiException('PATIENT.TWO_ACCOUNTS');
         }
         const here = await tx.visit.count({
           where: { patientProfileId: goneId, status: 'OPEN' },
         });
         if (here > 0) {
-          throw new ApiException(
-            'PATIENT.HAS_OPEN_VISIT',
-            'This patient is at the clinic now',
-            HttpStatus.CONFLICT,
-          );
+          throw new ApiException('PATIENT.HAS_OPEN_VISIT');
         }
 
         const moved: Record<string, string[]> = {};
@@ -148,11 +140,7 @@ export class PatientMerger {
           where: { id: mergeId },
         });
         if (!merge || merge.undoneAt) {
-          throw new ApiException(
-            'PATIENT.MERGE_NOT_FOUND',
-            'There is nothing to undo',
-            HttpStatus.NOT_FOUND,
-          );
+          throw new ApiException('PATIENT.MERGE_NOT_FOUND');
         }
         const { keptId, goneId } = merge;
         await tx.$queryRaw`SELECT id FROM patient_profiles
@@ -196,11 +184,7 @@ export class PatientMerger {
     const kept = profiles.find((p) => p.id === keptId);
     const gone = profiles.find((p) => p.id === goneId);
     if (!kept || !gone || keptId === goneId) {
-      throw new ApiException(
-        'PATIENT.CANNOT_MERGE',
-        'Choose two profiles that are both in use',
-        HttpStatus.CONFLICT,
-      );
+      throw new ApiException('PATIENT.CANNOT_MERGE');
     }
     return [kept, gone] as const;
   }

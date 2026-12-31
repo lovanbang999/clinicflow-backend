@@ -1,4 +1,4 @@
-import { HttpStatus, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import {
   CriticalAlert,
   PerformerType,
@@ -30,6 +30,10 @@ export interface ResultInput {
   /** Something on a picture that cannot wait. Numbers are judged by the range. */
   critical?: string;
 }
+
+/** Without measurements, a result is what was written, or a file. */
+const hasContent = ({ resultText, resultFileUrl, files }: ResultInput) =>
+  !!(resultText?.trim() || resultFileUrl || files?.length);
 
 export interface ResultSaved {
   order: VisitServiceOrder;
@@ -135,13 +139,12 @@ export class VisitOrders {
       const { progress, serviceId } = await this.find(tx, orderId); // Again, now locked
       const isCorrection = progress === 'APPROVED' || progress === 'SEEN';
       if (isCorrection && state.status !== 'OPEN') {
-        throw new ApiException(
-          'VISIT.ENDED',
-          'The record with this result is signed',
-          HttpStatus.CONFLICT,
-        );
+        throw new ApiException('VISIT.ENDED');
       }
       const measured = await this.saveValues(tx, orderId, serviceId, values);
+      if (!measured && !hasContent(result)) {
+        throw new ApiException('RESULT.EMPTY');
+      }
       await tx.visitServiceOrder.update({
         where: { id: orderId },
         data: {
@@ -201,13 +204,7 @@ export class VisitOrders {
     });
     const judged = judge(ranges, values);
     if (!judged.ok) {
-      throw new ApiException(
-        judged.code,
-        judged.reason,
-        HttpStatus.UNPROCESSABLE_ENTITY,
-        'The result is not complete',
-        judged.params,
-      );
+      throw new ApiException(judged.code, judged.params);
     }
     const { rows } = judged;
     await tx.orderResultValue.deleteMany({ where: { orderId } });
@@ -254,11 +251,7 @@ export class VisitOrders {
       const { visitId } = await this.find(tx, orderId);
       const alert = await tx.criticalAlert.findUnique({ where: { orderId } });
       if (alert && !alert.calledAt && !alert.acknowledgedAt) {
-        throw new ApiException(
-          'RESULT.CALL_DOCTOR_FIRST',
-          'Call the doctor about this result before approving it',
-          HttpStatus.CONFLICT,
-        );
+        throw new ApiException('RESULT.CALL_DOCTOR_FIRST');
       }
       await this.store.move(tx, visitId, { type: 'APPROVE', orderId }, actorId);
       await tx.visitServiceOrder.update({
@@ -325,11 +318,7 @@ export class VisitOrders {
     return this.store.transaction(async (tx) => {
       await this.openAlert(tx, orderId);
       if (!call.readBack) {
-        throw new ApiException(
-          'RESULT.READ_BACK',
-          'Ask them to read the result back',
-          HttpStatus.UNPROCESSABLE_ENTITY,
-        );
+        throw new ApiException('RESULT.READ_BACK');
       }
       await tx.criticalAlert.update({
         where: { orderId },
@@ -371,11 +360,7 @@ export class VisitOrders {
   private async openAlert(tx: Tx, orderId: string): Promise<CriticalAlert> {
     const alert = await tx.criticalAlert.findUnique({ where: { orderId } });
     if (alert && !alert.acknowledgedAt) return alert;
-    throw new ApiException(
-      'RESULT.NO_ALERT',
-      'Nothing dangerous is open for this order',
-      HttpStatus.CONFLICT,
-    );
+    throw new ApiException('RESULT.NO_ALERT');
   }
 
   // ── Procedures ─────────────────────────────────────────────────────────
@@ -441,23 +426,20 @@ export class VisitOrders {
     service: { invasive: boolean; usesMedicine: boolean } | null,
     allergyStatus: string,
   ): Promise<void> {
-    const refuse = (code: string, reason: string) => {
-      throw new ApiException(code, reason, HttpStatus.UNPROCESSABLE_ENTITY);
-    };
     if (service?.invasive && !consentBy?.trim()) {
-      refuse('PROCEDURE.CONSENT_NEEDED', 'Nobody has agreed yet');
+      throw new ApiException('PROCEDURE.CONSENT_NEEDED');
     }
     if (!service?.usesMedicine) return;
     if (allergyStatus === 'UNKNOWN') {
-      refuse('PROCEDURE.ALLERGIES_FIRST', 'Ask about allergies first');
+      throw new ApiException('PROCEDURE.ALLERGIES_FIRST');
     }
     const today = getClinicTodayUtc();
     const complete = medicines.some((m) => m.name && m.lot && m.expiry);
     if (!complete) {
-      refuse('PROCEDURE.MEDICINE_NEEDED', 'Name, batch and date are needed');
+      throw new ApiException('PROCEDURE.MEDICINE_NEEDED');
     }
     if (medicines.some((m) => m.expiry && new Date(m.expiry) < today)) {
-      refuse('PROCEDURE.EXPIRED', 'The medicine is past its date');
+      throw new ApiException('PROCEDURE.EXPIRED');
     }
     const lots = medicines.flatMap((m) => m.lot?.trim() ?? []);
     const recalled = await tx.medicineBatch.findFirst({
@@ -468,7 +450,7 @@ export class VisitOrders {
         })),
       },
     });
-    if (recalled) refuse('PROCEDURE.RECALLED', 'This batch is recalled');
+    if (recalled) throw new ApiException('PROCEDURE.RECALLED');
   }
 
   /** The patient may go on. A reaction is told to the doctor at once. */
@@ -484,20 +466,12 @@ export class VisitOrders {
         where: { orderId },
       });
       if (!record || record.endedAt) {
-        throw new ApiException(
-          'PROCEDURE.NOT_OBSERVING',
-          'Nobody is being watched for this procedure',
-          HttpStatus.CONFLICT,
-        );
+        throw new ApiException('PROCEDURE.NOT_OBSERVING');
       }
       const now = new Date();
       const early = !!record.observeUntil && record.observeUntil > now;
       if (early && !reaction && !earlyReason?.trim()) {
-        throw new ApiException(
-          'PROCEDURE.EARLY_REASON',
-          'Say why the observation ends early',
-          HttpStatus.UNPROCESSABLE_ENTITY,
-        );
+        throw new ApiException('PROCEDURE.EARLY_REASON');
       }
       await tx.procedureRecord.update({
         where: { orderId },
@@ -551,41 +525,12 @@ export class VisitOrders {
       const { visitId, explanation: before } = await this.find(tx, orderId);
       const { state } = await this.store.read(tx, visitId);
       if (state.signed && before?.trim()) {
-        throw new ApiException(
-          'VISIT.ENDED',
-          'The record with this result is signed',
-          HttpStatus.CONFLICT,
-        );
+        throw new ApiException('VISIT.ENDED');
       }
       await tx.visitServiceOrder.update({
         where: { id: orderId },
         data: { explanation },
       });
-    });
-  }
-
-  // ── Not done ───────────────────────────────────────────────────────────
-
-  /** Ordered by mistake: gone, with its charge. Refused once paid or started. */
-  withdraw(
-    orderId: string,
-    actorId: string | null,
-  ): Promise<VisitServiceOrder> {
-    return this.store.transaction(async (tx) => {
-      const order = await tx.visitServiceOrder.findUniqueOrThrow({
-        where: { id: orderId },
-      });
-      if (order.visitId) {
-        await this.store.move(
-          tx,
-          order.visitId,
-          { type: 'WITHDRAW', orderId },
-          actorId,
-        );
-      } else {
-        await tx.visitServiceOrder.delete({ where: { id: orderId } });
-      }
-      return order;
     });
   }
 
@@ -613,18 +558,10 @@ export class VisitOrders {
       },
     });
     if (!order) {
-      throw new ApiException(
-        'EMR.ORDER_NOT_FOUND',
-        'Service order not found',
-        HttpStatus.NOT_FOUND,
-      );
+      throw new ApiException('EMR.ORDER_NOT_FOUND');
     }
     if (!order.visitId) {
-      throw new ApiException(
-        'VISIT.NOT_ARRIVED',
-        'The patient has not arrived yet',
-        HttpStatus.CONFLICT,
-      );
+      throw new ApiException('VISIT.NOT_ARRIVED');
     }
     return { ...order, visitId: order.visitId };
   }

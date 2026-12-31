@@ -1,4 +1,4 @@
-import { HttpStatus, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import {
   DiscountRequest,
   PaymentMethod,
@@ -103,13 +103,7 @@ export class VisitDesk {
     ]);
     const max = slot?.maxQueueSize ?? DEFAULT_WALK_INS;
     if (bookings + visits < max) return;
-    throw new ApiException(
-      'QUEUE.FULL',
-      `The doctor takes no more walk-in patients today (max ${max})`,
-      HttpStatus.CONFLICT,
-      'The visit was not opened',
-      { max },
-    );
+    throw new ApiException('QUEUE.FULL', { max });
   }
 
   private async requireNotHere(
@@ -122,11 +116,7 @@ export class VisitDesk {
       select: { id: true },
     });
     if (!open) return;
-    throw new ApiException(
-      'VISIT.ALREADY_OPEN',
-      'The patient already has an open visit today',
-      HttpStatus.CONFLICT,
-    );
+    throw new ApiException('VISIT.ALREADY_OPEN');
   }
 
   private async requireDoctor(tx: Tx, doctorId: string): Promise<void> {
@@ -140,11 +130,7 @@ export class VisitDesk {
       select: { id: true },
     });
     if (doctor) return;
-    throw new ApiException(
-      'BOOKING.DOCTOR_NOT_FOUND',
-      'Doctor not found',
-      HttpStatus.NOT_FOUND,
-    );
+    throw new ApiException('BOOKING.DOCTOR_NOT_FOUND');
   }
 
   /** Emergency or not, pregnant or not: both change the place in the queue. */
@@ -298,24 +284,14 @@ export class VisitDesk {
       if (type === 'PAY') await this.requireDecided(tx, visitId);
       const { cashGiven } = payment;
       if (cashGiven !== undefined && cashGiven < amount) {
-        throw new ApiException(
-          'BILLING.CASH_SHORT',
-          'The patient gave less than the total',
-          HttpStatus.UNPROCESSABLE_ENTITY,
-        );
+        throw new ApiException('BILLING.CASH_SHORT');
       }
       const due = state.charges
         .filter((c) => chargeIds.includes(c.id))
         .reduce((sum, c) => sum + c.amount, 0);
       if (due !== amount) {
         // A line changed after the cashier told the patient the amount
-        throw new ApiException(
-          'BILLING.AMOUNT_CHANGED',
-          `The amount is ${due} now`,
-          HttpStatus.CONFLICT,
-          'No money was booked',
-          { amount: due },
-        );
+        throw new ApiException('BILLING.AMOUNT_CHANGED', { amount: due });
       }
       const { receipt } = await this.store.move(
         tx,
@@ -341,11 +317,7 @@ export class VisitDesk {
     });
     if (!receipt) return null;
     if (receipt.visitId === visitId) return receipt.id;
-    throw new ApiException(
-      'BILLING.KEY_REUSED',
-      'This payment belongs to another visit',
-      HttpStatus.CONFLICT,
-    );
+    throw new ApiException('BILLING.KEY_REUSED');
   }
 
   // ── Discounts ──────────────────────────────────────────────────────────
@@ -356,12 +328,7 @@ export class VisitDesk {
       select: { id: true },
     });
     if (!pending) return;
-    throw new ApiException(
-      'BILLING.DISCOUNT_PENDING',
-      'The owner has not answered about the discount yet',
-      HttpStatus.CONFLICT,
-      'Wait, or drop the request',
-    );
+    throw new ApiException('BILLING.DISCOUNT_PENDING');
   }
 
   /** The same percentage on every unpaid line, medicine excepted. */
@@ -387,11 +354,7 @@ export class VisitDesk {
         c.kind !== 'MEDICINE' && (c.status === 'UNPAID' || c.status === 'OWED'),
     );
     if (lines.length === 0) {
-      throw new ApiException(
-        'BILLING.NOTHING_TO_PAY',
-        'No line can be discounted',
-        HttpStatus.CONFLICT,
-      );
+      throw new ApiException('BILLING.NOTHING_TO_PAY');
     }
     for (const { id: chargeId } of lines) {
       await this.store.move(
@@ -412,11 +375,7 @@ export class VisitDesk {
     return this.store.transaction(async (tx) => {
       const { state } = await this.store.read(tx, visitId);
       if (!state.charges.some((c) => c.status === 'UNPAID')) {
-        throw new ApiException(
-          'BILLING.NOTHING_TO_PAY',
-          'No line can be discounted',
-          HttpStatus.CONFLICT,
-        );
+        throw new ApiException('BILLING.NOTHING_TO_PAY');
       }
       await this.requireDecided(tx, visitId);
       return tx.discountRequest.create({
@@ -436,11 +395,7 @@ export class VisitDesk {
         data: { status, decidedById: actorId, decidedAt: new Date() },
       });
       if (count === 0) {
-        throw new ApiException(
-          'BILLING.REQUEST_DECIDED',
-          'Somebody has already decided this',
-          HttpStatus.CONFLICT,
-        );
+        throw new ApiException('BILLING.REQUEST_DECIDED');
       }
       const request = await tx.discountRequest.findUniqueOrThrow({
         where: { id: requestId },
