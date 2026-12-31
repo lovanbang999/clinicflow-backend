@@ -31,8 +31,6 @@ import { VisitDesk } from '../visits/visit-desk';
 import { VisitReader } from '../visits/visit-reader';
 import { VisitStore } from '../visits/visit-store';
 
-import { I_BOOKING_ANALYTICS_REPOSITORY } from './interfaces/booking-analytics.repository.interface';
-import { I_FINANCE_ANALYTICS_REPOSITORY } from './interfaces/finance-analytics.repository.interface';
 import { I_LAB_ORDER_REPOSITORY } from './interfaces/lab-order.repository.interface';
 import { I_MEDICINE_REPOSITORY } from './interfaces/medicine.repository.interface';
 import { I_QUEUE_REPOSITORY } from './interfaces/queue.repository.interface';
@@ -40,8 +38,6 @@ import { I_SCHEDULE_REPOSITORY } from './interfaces/schedule.repository.interfac
 import { I_STAFF_REPOSITORY } from './interfaces/staff.repository.interface';
 import { I_VISIT_ANALYTICS_REPOSITORY } from './interfaces/visit-analytics.repository.interface';
 import { I_VISIT_SERVICE_ORDER_REPOSITORY } from './interfaces/visit-service-order.repository.interface';
-import { PrismaBookingAnalyticsRepository } from './repositories/prisma-booking-analytics.repository';
-import { PrismaFinanceAnalyticsRepository } from './repositories/prisma-finance-analytics.repository';
 import { PrismaLabOrderRepository } from './repositories/prisma-lab-order.repository';
 import { PrismaMedicineRepository } from './repositories/prisma-medicine.repository';
 import { PrismaQueueRepository } from './repositories/prisma-queue.repository';
@@ -90,10 +86,6 @@ import { PrismaVisitServiceOrderRepository } from './repositories/prisma-visit-s
       useClass: PrismaQueueRepository,
     },
     {
-      provide: I_BOOKING_ANALYTICS_REPOSITORY,
-      useClass: PrismaBookingAnalyticsRepository,
-    },
-    {
       provide: I_PROFILE_REPOSITORY,
       useClass: PrismaProfileRepository,
     },
@@ -122,10 +114,6 @@ import { PrismaVisitServiceOrderRepository } from './repositories/prisma-visit-s
       useClass: PrismaFinanceRepository,
     },
     {
-      provide: I_FINANCE_ANALYTICS_REPOSITORY,
-      useClass: PrismaFinanceAnalyticsRepository,
-    },
-    {
       provide: I_SYSTEM_REPOSITORY,
       useClass: PrismaSystemRepository,
     },
@@ -149,7 +137,6 @@ import { PrismaVisitServiceOrderRepository } from './repositories/prisma-visit-s
     I_BOOKING_REPOSITORY,
     I_SCHEDULE_REPOSITORY,
     I_QUEUE_REPOSITORY,
-    I_BOOKING_ANALYTICS_REPOSITORY,
     I_PROFILE_REPOSITORY,
     I_CLINICAL_REPOSITORY,
     I_MEDICINE_REPOSITORY,
@@ -157,7 +144,6 @@ import { PrismaVisitServiceOrderRepository } from './repositories/prisma-visit-s
     I_VISIT_SERVICE_ORDER_REPOSITORY,
     I_LAB_ORDER_REPOSITORY,
     I_FINANCE_REPOSITORY,
-    I_FINANCE_ANALYTICS_REPOSITORY,
     I_SYSTEM_REPOSITORY,
     SequenceService,
     PatientCodeService,

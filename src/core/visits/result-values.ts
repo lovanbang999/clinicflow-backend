@@ -1,5 +1,6 @@
 import { Prisma, ValueFlag } from '@prisma/client';
-import type { ErrorParams } from 'src/common/exceptions/coded';
+import type { ErrorParams } from 'src/common/exceptions/api.exception';
+import type { ErrorCode } from 'src/common/exceptions/errors';
 
 /** Measured values against the ranges of the clinic. Pure. */
 export interface Range {
@@ -46,7 +47,7 @@ export function judge(
   values: MeasuredValue[],
 ):
   | { ok: true; rows: Judged[] }
-  | { ok: false; code: string; reason: string; params: ErrorParams } {
+  | { ok: false; code: ErrorCode; params: ErrorParams } {
   const rows: Judged[] = [];
   for (const range of ranges) {
     const value = values.find((v) => v.code === range.code)?.value;
@@ -54,7 +55,6 @@ export function judge(
       return {
         ok: false,
         code: 'RESULT.VALUE_MISSING',
-        reason: `${range.name} is missing`,
         params: { name: range.name },
       };
     }

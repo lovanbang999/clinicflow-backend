@@ -1,5 +1,5 @@
 import { randomBytes, randomInt } from 'node:crypto';
-import { HttpStatus, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Prisma } from '@prisma/client';
 import { ApiException } from 'src/common/exceptions/api.exception';
@@ -55,11 +55,7 @@ export class DisplaysService {
         error instanceof Prisma.PrismaClientKnownRequestError &&
         error.code === 'P2002'
       ) {
-        throw new ApiException(
-          'DISPLAY.NAME_TAKEN',
-          'Another screen has this name',
-          HttpStatus.CONFLICT,
-        );
+        throw new ApiException('DISPLAY.NAME_TAKEN');
       }
       throw error;
     }
@@ -104,11 +100,7 @@ export class DisplaysService {
       },
     });
     if (count === 0) {
-      throw new ApiException(
-        'DISPLAY.CODE',
-        'This code is wrong or too old',
-        HttpStatus.UNPROCESSABLE_ENTITY,
-      );
+      throw new ApiException('DISPLAY.CODE');
     }
     return { key };
   }
@@ -124,11 +116,7 @@ export class DisplaysService {
         where: { keyHash: this.hash(key) },
       }));
     if (!screen) {
-      throw new ApiException(
-        'DISPLAY.CLOSED',
-        'This screen needs a new code',
-        HttpStatus.UNAUTHORIZED,
-      );
+      throw new ApiException('DISPLAY.CLOSED');
     }
     if (now.getTime() - (screen.lastSeenAt?.getTime() ?? 0) > SEEN_EVERY) {
       await this.prisma.displayScreen.updateMany({
@@ -220,10 +208,6 @@ export class DisplaysService {
   }
 
   private refuseMissing(): never {
-    throw new ApiException(
-      'DISPLAY.NOT_FOUND',
-      'Screen not found',
-      HttpStatus.NOT_FOUND,
-    );
+    throw new ApiException('DISPLAY.NOT_FOUND');
   }
 }

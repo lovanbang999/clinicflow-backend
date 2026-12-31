@@ -10,42 +10,19 @@ RCNDTPLO + POST   /access/denied-pages
 ...D.... . GET    /access/emergency/active
 ...D.... . GET    /access/emergency/patient
 ......L. . GET    /access/logs
-R.....L. . GET    /admin/patients
-R.....L. . POST   /admin/patients
-R.....L. . GET    /admin/patients/:id
-R.....L. . PATCH  /admin/patients/:id
-......L. . GET    /admin/patients/:id/health-profile
-......L. . GET    /admin/patients/export
-R.....L. . GET    /admin/patients/stats
 .......O . GET    /admin/rooms
 .......O . POST   /admin/rooms
 .......O . DELETE /admin/rooms/:id
-.......O . GET    /admin/rooms/:id
 .......O . PATCH  /admin/rooms/:id
-.......O . PATCH  /admin/rooms/:id/restore
-.......O . GET    /admin/schedules
-.......O . POST   /admin/schedules
-.......O . DELETE /admin/schedules/:id
-.......O . GET    /admin/schedules/:id
-.......O . PATCH  /admin/schedules/:id
-.......O . PATCH  /admin/schedules/:id/restore
-.......O . GET    /admin/schedules/rooms
-.......O . GET    /admin/schedules/statistics
 .......O . GET    /admin/settings
-.......O . PATCH  /admin/settings/booking-rules
 .......O . PATCH  /admin/settings/clinic-profile
 .......O . PATCH  /admin/settings/flow
-.......O . PATCH  /admin/settings/notifications
 .......O . GET    /admin/team
-.......O . GET    /admin/users
 .......O . POST   /admin/users
-.......O . DELETE /admin/users/:id
-.......O . GET    /admin/users/:id
 .......O . PATCH  /admin/users/:id
 .......O . POST   /admin/users/:id/reset-password
 .......O . PATCH  /admin/users/:id/suspend
 .......O . POST   /admin/users/:id/unlock
-.......O . GET    /admin/users/statistics
 ........ + POST   /ai/chat
 ........ + GET    /ai/sessions
 ........ + DELETE /ai/sessions/:id
@@ -72,25 +49,9 @@ public     POST   /auth/phone/login
 public     POST   /auth/phone/register
 RCNDTPLO + GET    /auth/profile
 public     POST   /auth/refresh
-public     POST   /auth/register
-public     POST   /auth/resend-otp
 public     POST   /auth/reset-password
 public     POST   /auth/staff/login
-public     POST   /auth/verify-email
 public     POST   /auth/verify-reset-otp
-.C...... . GET    /billing/bookings/:bookingId/medicines
-.C...... . GET    /billing/invoices
-.C...... . POST   /billing/invoices
-.C...... . DELETE /billing/invoices/:id
-.C...... . GET    /billing/invoices/:id
-.C...... . POST   /billing/invoices/:id/items
-.C...... . DELETE /billing/invoices/:id/items/:itemId
-.C...... . POST   /billing/invoices/:id/payments
-.C...... . GET    /billing/invoices/booking/:bookingId
-.C...... . GET    /billing/invoices/booking/:bookingId/pending-labs
-.C...... . GET    /billing/invoices/export
-.C...... . GET    /billing/workspace-kpis
-.C...... . GET    /billing/workspace-queue
 ...D.P.. . GET    /boards/batches
 .C...... . GET    /boards/cashier
 RCND.... . GET    /boards/day
@@ -98,19 +59,10 @@ RCND.... . GET    /boards/day
 ...DT... . GET    /boards/lab
 .....P.. . GET    /boards/pharmacy
 ..ND.... . GET    /boards/procedures
-RCND..L. . GET    /bookings
-R....... . DELETE /bookings/:id
-RCND..L. . GET    /bookings/:id
 R..D.... . PATCH  /bookings/:id/cancel
 R....... . POST   /bookings/:id/check-in
-...D.... . PATCH  /bookings/:id/complete
 R..D.... . PATCH  /bookings/:id/no-show
-...D.... . PATCH  /bookings/:id/start
-R..D.... . PATCH  /bookings/:id/status
-R....... . GET    /bookings/dashboard/receptionist-stats
 ...D..L. . GET    /bookings/doctor/my-patients
-R....... . POST   /bookings/receptionist
-R....... . POST   /bookings/receptionist/direct-service
 R....... . GET    /calls
 R....... . POST   /calls/:id/attempts
 .C.....O . GET    /cash-shifts
@@ -147,17 +99,6 @@ R......O . POST   /displays/:id/code
 public     GET    /displays/board
 public     POST   /displays/open
 ...DT.L. + GET    /lab-files/:name
-...D.... . POST   /lab-orders
-...D.... . DELETE /lab-orders/:id
-RCNDT.L. . GET    /lab-orders/:id
-...DT... . PATCH  /lab-orders/:id/result
-...DT... . PATCH  /lab-orders/:id/status
-RCNDT.L. . GET    /lab-orders/booking/:id
-RCNDT.L. . GET    /lab-orders/booking/:id/pending-unbilled
-RCNDT.L. . GET    /lab-orders/pending
-RCNDT.L. . GET    /lab-orders/pending-ready
-...DT... . GET    /lab-orders/technician/history
-...DT... . GET    /lab-orders/technician/stats
 R.ND...O . GET    /leaves
 ...D...O . POST   /leaves
 .......O . POST   /leaves/:id/approve
@@ -189,22 +130,9 @@ R.ND...O . GET    /leaves
 ........ + GET    /me/tax-invoices/:id/print
 ........ + GET    /me/visits
 ........ + GET    /me/visits/:id
-...D.... . POST   /medical-records
-...D.... . PATCH  /medical-records/:bookingId/diagnose
-...D.PL. . GET    /medical-records/:bookingId/prescription
-...D.... . POST   /medical-records/:bookingId/prescriptions
-.....P.. . PATCH  /medical-records/:bookingId/prescriptions/fulfill
-...DTPL. . POST   /medical-records/:bookingId/print
-...D..L. . GET    /medical-records/:bookingId/results
-...D.... . POST   /medical-records/:bookingId/service-orders
-...D.... . DELETE /medical-records/:bookingId/service-orders/:orderId
-...D.... . PATCH  /medical-records/:bookingId/symptoms
-...D.... . GET    /medical-records/doctor/stats
 ...D..L. . GET    /medical-records/icd10
 ...D.P.. . GET    /medical-records/medicines
 ...D..L. . GET    /medical-records/patient/:patientProfileId/history
-...D.... . PATCH  /medical-records/specialist-orders/:vsoId/complete
-...D.... . PATCH  /medical-records/specialist-orders/:vsoId/start
 RCNDTPLO + PATCH  /notifications/:id/read
 RCNDTPLO + GET    /notifications/me
 RCNDTPLO + PATCH  /notifications/read-all
@@ -253,13 +181,6 @@ public     GET    /public/practitioners
 .C...... . POST   /qr-payments/:id/simulate
 .C...... . GET    /qr-payments/options
 .C...... . GET    /qr-payments/problems
-R.ND.... . GET    /queue
-R.ND.... . GET    /queue/booking/:bookingId
-R....... . POST   /queue/promote
-R.ND.... . GET    /queue/statistics
-RC...... . GET    /receptionist/analytics/operational
-.C...... . GET    /receptionist/analytics/overview
-.C...... . GET    /receptionist/analytics/revenue-trend
 ......L. . GET    /review/findings
 ......L. . POST   /review/findings/reviewed
 ......L. . GET    /review/limits
@@ -279,21 +200,8 @@ RCNDTPLO . POST   /safety/incidents
 ......L. . POST   /safety/incidents/:id/seen
 ......L. . GET    /safety/incidents/staff
 public     GET    /schedules/available-slots
-R..D...O . POST   /schedules/break-times
-R.ND...O . GET    /schedules/break-times/:doctorId
-R..D...O . DELETE /schedules/break-times/:id
-...D...O . POST   /schedules/off-days
-R.ND...O . GET    /schedules/off-days/:doctorId
-...D...O . DELETE /schedules/off-days/:doctorId/:date
-.......O . POST   /schedules/off-days/:id/approve
-.......O . POST   /schedules/off-days/:id/reject
-.......O . GET    /schedules/off-days/pending
-...D...O . GET    /schedules/off-days/preview
 R....... + POST   /schedules/release-slot
 R....... + POST   /schedules/reserve-slot
-...D...O . POST   /schedules/working-hours
-public     GET    /schedules/working-hours/:doctorId
-...D...O . DELETE /schedules/working-hours/:doctorId/:dayOfWeek
 ...D...O . POST   /schedules/working-hours/bulk
 R....... . GET    /service-requests
 ........ + POST   /service-requests
@@ -304,7 +212,6 @@ R....... . POST   /service-requests/:id/decline
 ...D.... . GET    /service-requests/to-review
 ...D.... . GET    /service-requests/visit/:visitId
 public     GET    /services
-public     GET    /services/:id
 .....P.. . GET    /stock
 .....P.. . POST   /stock/batches
 .....P.. . GET    /stock/batches/:id
@@ -313,7 +220,6 @@ public     GET    /services/:id
 .....P.. . POST   /stock/batches/:id/hold
 .....P.. . POST   /stock/batches/:id/release
 .....P.. . POST   /stock/batches/:id/write-off
-R....... + GET    /suggestions/smart
 .C...... . GET    /tax-invoices
 .C...... . POST   /tax-invoices/:id/adjust
 .C...... . GET    /tax-invoices/:id/document
@@ -329,19 +235,6 @@ RCNDTPLO + PATCH  /users/me
 RCNDTPLO + PATCH  /users/me/locale
 RCNDTPLO + PATCH  /users/me/password
 public     GET    /users/public/doctors
-public     GET    /users/public/doctors/:id
-R.....L. . GET    /users/receptionist/patients
-R.....L. . PATCH  /users/receptionist/patients/:id
-R.....L. . POST   /users/receptionist/patients/account
-R.....L. . POST   /users/receptionist/patients/guest
-R.....L. . GET    /users/receptionist/patients/stats
-RCNDT.LO . GET    /users/technicians
-.......O . POST   /users/technicians/:id/specializations
-.......O . DELETE /users/technicians/:id/specializations/:categoryId
-RCNDT.L. . GET    /visit-service-orders/:id
-...DT... . PATCH  /visit-service-orders/:id/complete
-...DT... . PATCH  /visit-service-orders/:id/start
-...DT... . GET    /visit-service-orders/worklist
 R....... . POST   /visits
 RCND.PL. . GET    /visits/:id
 ...D..L. . GET    /visits/:id/access-log

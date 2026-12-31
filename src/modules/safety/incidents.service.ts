@@ -1,7 +1,8 @@
-import { HttpStatus, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { Incident, NotificationType, StaffRole } from '@prisma/client';
 import { dayOf } from 'src/common/dto/fields';
 import { ApiException } from 'src/common/exceptions/api.exception';
+import type { ErrorCode } from 'src/common/exceptions/errors';
 import type { AuthUser } from 'src/common/types/express';
 import { formatSequenceCode } from 'src/common/utils/code.util';
 import { getClinicDateString } from 'src/common/utils/date.util';
@@ -35,7 +36,7 @@ export function closeProblem(
     dueOn?: unknown;
     sentOn?: unknown;
   },
-): string | null {
+): ErrorCode | null {
   const isSevere = SEVERE.includes(incident.level);
   const isShort = (text?: string | null) =>
     (text ?? '').trim().length < SHORTEST_ANSWER;
@@ -62,7 +63,7 @@ export class IncidentsService {
 
   async report(dto: NewIncidentDto, user: AuthUser) {
     if (dto.kind === 'DRUG_REACTION' && !dto.medicine) {
-      this.refuse('INCIDENT.MEDICINE_NEEDED');
+      throw new ApiException('INCIDENT.MEDICINE_NEEDED');
     }
     const prefix = `SC${getClinicDateString().slice(2, 4)}-`;
     const incident = await this.prisma.incident.create({
@@ -152,7 +153,7 @@ export class IncidentsService {
     const incident = await this.open(id);
     const calledAt = new Date(at);
     if (calledAt < incident.happenedAt || calledAt > new Date()) {
-      this.refuse('INCIDENT.CALL_TIME');
+      throw new ApiException('INCIDENT.CALL_TIME');
     }
     await this.prisma.incident.update({
       where: { id },
@@ -178,24 +179,25 @@ export class IncidentsService {
       dueOn: dueOn ? dayOf(dueOn) : null,
       sentOn: sentOn ? dayOf(sentOn) : null,
     };
-    if (!text.sentOn !== !text.sentTo) this.refuse('INCIDENT.SENT_BOTH');
+    if (!text.sentOn !== !text.sentTo)
+      throw new ApiException('INCIDENT.SENT_BOTH');
     if (
       sentOn &&
       (sentOn > getClinicDateString() ||
         sentOn < getClinicDateString(incident.happenedAt))
     ) {
-      this.refuse('INCIDENT.SENT_ON');
+      throw new ApiException('INCIDENT.SENT_ON');
     }
     if (text.responsibleId) {
       const staff = await this.prisma.user.count({
         where: { id: text.responsibleId, accountType: 'STAFF', isActive: true },
       });
-      if (staff === 0) this.refuse('INCIDENT.RESPONSIBLE_NEEDED');
+      if (staff === 0) throw new ApiException('INCIDENT.RESPONSIBLE_NEEDED');
     }
     const problem =
       close &&
       closeProblem({ ...text, level: dto.level, calledAt: incident.calledAt });
-    if (problem) this.refuse(problem);
+    if (problem) throw new ApiException(problem);
 
     const { count } = await this.prisma.incident.updateMany({
       where: { id, closedAt: null },
@@ -213,7 +215,7 @@ export class IncidentsService {
         }),
       },
     });
-    if (count === 0) this.refuse('INCIDENT.CLOSED');
+    if (count === 0) throw new ApiException('INCIDENT.CLOSED');
     await this.log(user, incident, close ? 'INCIDENT_CLOSE' : 'INCIDENT_SAVE', {
       level: dto.level,
       ...(dto.level !== incident.level && { before: incident.level }),
@@ -225,13 +227,9 @@ export class IncidentsService {
   private async open(id: string): Promise<Incident> {
     const incident = await this.prisma.incident.findUnique({ where: { id } });
     if (!incident) {
-      throw new ApiException(
-        'INCIDENT.UNKNOWN',
-        'There is no such report',
-        HttpStatus.NOT_FOUND,
-      );
+      throw new ApiException('INCIDENT.UNKNOWN');
     }
-    if (incident.closedAt) this.refuse('INCIDENT.CLOSED');
+    if (incident.closedAt) throw new ApiException('INCIDENT.CLOSED');
     return incident;
   }
 
@@ -249,27 +247,4 @@ export class IncidentsService {
       detail: { number: incident.number, ...detail },
     });
   }
-
-  private refuse(code: string): never {
-    throw new ApiException(
-      code,
-      REASONS[code],
-      code === 'INCIDENT.CLOSED'
-        ? HttpStatus.CONFLICT
-        : HttpStatus.UNPROCESSABLE_ENTITY,
-    );
-  }
 }
-
-const REASONS: Record<string, string> = {
-  'INCIDENT.MEDICINE_NEEDED': 'Write the name and batch of the medicine',
-  'INCIDENT.CALL_TIME': 'The call was after the incident and before now',
-  'INCIDENT.CALL_FIRST': 'A severe incident has to be phoned through first',
-  'INCIDENT.CAUSE_NEEDED': 'Write the cause',
-  'INCIDENT.PREVENTION_NEEDED': 'Write how it is prevented',
-  'INCIDENT.RESPONSIBLE_NEEDED': 'Say who does it and by when',
-  'INCIDENT.SEND_FIRST': 'Send the report on paper first',
-  'INCIDENT.SENT_BOTH': 'Write both the day and who received it',
-  'INCIDENT.SENT_ON': 'The report was sent after the incident and before now',
-  'INCIDENT.CLOSED': 'This report is closed',
-};

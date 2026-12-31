@@ -34,14 +34,7 @@ export function setupSwagger(app: INestApplication): void {
     .addTag('services', 'Clinic services')
     .addTag('schedules', 'Doctor schedules')
     .addTag('bookings', 'Appointment bookings')
-    .addTag('queue', 'Queue management')
-    .addTag('suggestions', 'Smart suggestions')
-    .addTag('admin - dashboard', 'Admin dashboard')
     .addTag('admin - users', 'Admin users')
-    .addTag('admin - doctors', 'Admin doctors')
-    .addTag('admin - services', 'Admin services')
-    .addTag('admin - schedules', 'Admin schedules')
-    .addTag('admin - patients', 'Admin patients')
     .build();
 
   const document = SwaggerModule.createDocument(app, config);

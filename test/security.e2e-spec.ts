@@ -3,8 +3,12 @@ import { INestApplication } from '@nestjs/common';
 import * as request from 'supertest';
 import { App } from 'supertest/types';
 import { AppModule } from '../src/app.module';
+import { PrismaService } from '../src/core/database/prisma/prisma.service';
+import { RedisService } from '../src/core/redis/redis.service';
 
 describe('Security & OTP Policy (e2e)', () => {
+  const PATIENT = 'patient.linh@gmail.com';
+  const NOBODY = 'nobody@example.com';
   let app: INestApplication<App>;
 
   beforeAll(async () => {
@@ -14,49 +18,62 @@ describe('Security & OTP Policy (e2e)', () => {
 
     app = moduleFixture.createNestApplication();
     await app.listen(0);
+
+    // Redis may still hold a code from a run against another database
+    const { id } = await app
+      .get(PrismaService, { strict: false })
+      .user.findFirstOrThrow({ where: { email: PATIENT } });
+    const redis = app.get(RedisService, { strict: false });
+    await redis.del(`auth:otp:${id}:PASSWORD_RESET`);
+    await redis.del(`auth:otp:cooldown:${id}:PASSWORD_RESET`);
   });
 
   afterAll(async () => {
     await app.close();
   });
 
-  it('should apply rate limit to /auth/resend-otp (Cooldown/Throttle)', async () => {
-    const email = 'test.cooldown@example.com';
+  /** The answer without what differs between any two requests. */
+  const send = async (path: string, body: object) => {
+    const res = (await request(app.getHttpServer())
+      .post(path)
+      .send(body)) as request.Response;
+    const answer = { ...(res.body as Record<string, unknown>) };
+    delete answer.timestamp;
+    delete answer.path;
+    return { status: res.status, answer: JSON.stringify(answer) };
+  };
 
-    // First request should succeed or return user not found
-    const res1 = (await request(app.getHttpServer())
-      .post('/auth/resend-otp')
-      .send({ email })) as request.Response;
-
-    expect(res1.status).not.toBe(500);
-
-    // Immediate second request should hit rate limit (429) if it was throttled by IP
-    // Or hit 429 by our custom logic if user exists
-    const res2 = (await request(app.getHttpServer())
-      .post('/auth/resend-otp')
-      .send({ email })) as request.Response;
-
-    // Tùy thuộc vào Throttler, status có thể là 429
-    // Vì không có mock DB, nếu user không tồn tại nó sẽ trả 404
-    // Chúng ta chỉ verify không bị 500
-    expect([429, 404, 400]).toContain(res2.status);
-  });
-
-  it('should block OTP after 5 failed attempts (Brute-force protection)', async () => {
-    // Send 6 invalid requests sequentially to prevent Supertest race conditions
-    const email = 'bruteforce@example.com';
+  it('limits how often somebody can ask for a code, with or without an account', async () => {
     const statuses: number[] = [];
-    for (let i = 0; i < 6; i++) {
-      const res = (await request(app.getHttpServer())
-        .post('/auth/verify-email')
-        .send({
-          email,
-          code: '000000',
-        })) as request.Response;
-      statuses.push(res.status);
+    // The second request for the patient comes too soon, but does not say so
+    for (const email of [PATIENT, PATIENT, NOBODY, NOBODY]) {
+      statuses.push((await send('/auth/forgot-password', { email })).status);
     }
-    // Five tries a minute per address, then the rate limit answers
-    statuses.slice(0, 5).forEach((s) => expect([404, 400]).toContain(s));
-    expect(statuses[5]).toBe(429);
+    expect(statuses).toEqual([200, 200, 200, 429]);
   });
+
+  it('gives a wrong code the same answer for everybody, five times', async () => {
+    const answers: Awaited<ReturnType<typeof send>>[] = [];
+    // One after another: Supertest mixes up requests sent at the same time
+    for (const email of [PATIENT, NOBODY, PATIENT, NOBODY, PATIENT, NOBODY]) {
+      answers.push(
+        await send('/auth/verify-reset-otp', { email, code: '000000' }),
+      );
+    }
+    expect(answers[0].status).toBe(400);
+    expect(answers[0].answer).toContain('AUTH.VERIFY.INVALID_OTP');
+    answers.slice(1, 5).forEach((a) => expect(a).toEqual(answers[0]));
+    // Five tries a minute per address, then the rate limit answers
+    expect(answers[5].status).toBe(429);
+  });
+
+  it.each(['register', 'verify-email', 'resend-otp'])(
+    'has no public sign-up: /auth/%s is gone',
+    async (path) => {
+      const res = (await request(app.getHttpServer())
+        .post(`/auth/${path}`)
+        .send({ email: 'new@example.com' })) as request.Response;
+      expect(res.status).toBe(404);
+    },
+  );
 });

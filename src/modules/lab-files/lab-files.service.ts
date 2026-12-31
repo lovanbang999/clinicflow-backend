@@ -1,10 +1,5 @@
-import { coded } from 'src/common/exceptions/coded';
-import {
-  ForbiddenException,
-  Inject,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { ApiException } from 'src/common/exceptions/api.exception';
+import { Inject, Injectable } from '@nestjs/common';
 import { AccountType, StaffRole } from '@prisma/client';
 import {
   I_LAB_ORDER_REPOSITORY,
@@ -28,7 +23,7 @@ export class LabFilesService {
     user: AuthUser,
   ): Promise<{ content: Buffer; contentType: string }> {
     if (!this.storage.isValidName(name)) {
-      throw new NotFoundException(coded('UPLOAD.NOT_FOUND', 'File not found'));
+      throw new ApiException('UPLOAD.NOT_FOUND');
     }
     const owner = await this.labOrderRepository.findLabFileOwner(name);
     if (owner) {
@@ -39,20 +34,15 @@ export class LabFilesService {
         { action: 'RECORD_VIEW', entityType: 'LabFile', entityId: name },
       );
       if (user.accountType === AccountType.PATIENT && !owner.isForPatient) {
-        throw new NotFoundException(
-          coded('UPLOAD.NOT_FOUND', 'File not found'),
-        );
+        throw new ApiException('UPLOAD.NOT_FOUND');
       }
     } else if (!user.roles.includes(StaffRole.TECHNICIAN)) {
       // Only who records results previews a file that is not attached yet
-      throw new ForbiddenException(
-        coded('UPLOAD.VIEW_DENIED', 'You are not allowed to view this file'),
-      );
+      throw new ApiException('UPLOAD.VIEW_DENIED');
     }
 
     const content = await this.storage.read(name);
-    if (!content)
-      throw new NotFoundException(coded('UPLOAD.NOT_FOUND', 'File not found'));
+    if (!content) throw new ApiException('UPLOAD.NOT_FOUND');
     return { content, contentType: this.storage.contentType(name) };
   }
 }

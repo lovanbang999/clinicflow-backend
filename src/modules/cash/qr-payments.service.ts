@@ -1,10 +1,4 @@
-import {
-  HttpException,
-  HttpStatus,
-  Inject,
-  Injectable,
-  Logger,
-} from '@nestjs/common';
+import { HttpException, Inject, Injectable, Logger } from '@nestjs/common';
 import { Prisma, QrPayment } from '@prisma/client';
 import { randomBytes } from 'crypto';
 import { isNoticeRight } from 'src/common/crypto/notice-signature';
@@ -74,13 +68,9 @@ export class QrPaymentsService {
       _count: true,
     });
     if (due._count !== ids.length || due._sum.amount !== amount) {
-      throw new ApiException(
-        'BILLING.AMOUNT_CHANGED',
-        `The amount is ${due._sum.amount ?? 0} now`,
-        HttpStatus.CONFLICT,
-        'No QR code was made',
-        { amount: due._sum.amount ?? 0 },
-      );
+      throw new ApiException('BILLING.AMOUNT_CHANGED', {
+        amount: due._sum.amount ?? 0,
+      });
     }
     const code = `SW${randomBytes(5).toString('hex').toUpperCase()}`;
     const expiresAt = new Date(Date.now() + VALID_MS);
@@ -89,12 +79,7 @@ export class QrPaymentsService {
       made = await provider.create({ code, amount, expiresAt });
     } catch (error) {
       this.logger.warn(`No QR code: ${String(error)}`);
-      throw new ApiException(
-        'QR_PAYMENT.NO_ANSWER',
-        'The payment provider does not answer',
-        HttpStatus.SERVICE_UNAVAILABLE,
-        'Take the money in another way',
-      );
+      throw new ApiException('QR_PAYMENT.NO_ANSWER');
     }
     // One code on the screen at a time
     await this.prisma.qrPayment.updateMany({
@@ -142,19 +127,11 @@ export class QrPaymentsService {
     const provider = this.requireProvider();
     const { code } = await this.read(id);
     if (!provider.simulate) {
-      throw new ApiException(
-        'QR_PAYMENT.NOT_SIMULATED',
-        'Real payments cannot be simulated',
-        HttpStatus.CONFLICT,
-      );
+      throw new ApiException('QR_PAYMENT.NOT_SIMULATED');
     }
     await provider.simulate(code, amount).catch((error: unknown) => {
       this.logger.warn(`Not simulated: ${String(error)}`);
-      throw new ApiException(
-        'QR_PAYMENT.NO_ANSWER',
-        'The payment provider does not answer',
-        HttpStatus.SERVICE_UNAVAILABLE,
-      );
+      throw new ApiException('QR_PAYMENT.NO_ANSWER');
     });
     return this.read(id);
   }
@@ -209,11 +186,7 @@ export class QrPaymentsService {
       !isNoticeRight({ code, amount, bankRef }, secret, timestamp, signature)
     ) {
       this.logger.warn('A notice about money with a wrong signature');
-      throw new ApiException(
-        'QR_PAYMENT.BAD_SIGNATURE',
-        'The signature is wrong',
-        HttpStatus.UNAUTHORIZED,
-      );
+      throw new ApiException('QR_PAYMENT.BAD_SIGNATURE');
     }
     const payment = await this.claim(notice);
     if (payment && ['WAITING', 'CANCELLED'].includes(payment.status)) {
@@ -319,18 +292,10 @@ export class QrPaymentsService {
 
   private requireProvider(): PaymentProvider {
     if (this.provider) return this.provider;
-    throw new ApiException(
-      'QR_PAYMENT.NOT_CONNECTED',
-      'No payment provider is connected',
-      HttpStatus.SERVICE_UNAVAILABLE,
-    );
+    throw new ApiException('QR_PAYMENT.NOT_CONNECTED');
   }
 
   private refuseMissing(): never {
-    throw new ApiException(
-      'QR_PAYMENT.NOT_FOUND',
-      'There is no such payment',
-      HttpStatus.NOT_FOUND,
-    );
+    throw new ApiException('QR_PAYMENT.NOT_FOUND');
   }
 }

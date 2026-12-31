@@ -1,4 +1,4 @@
-import { HttpStatus, Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PhoneCode } from '@prisma/client';
 import { randomBytes, randomInt, timingSafeEqual } from 'crypto';
@@ -68,13 +68,13 @@ export class PhoneCodeService {
       const waited = last ? Date.now() - last.createdAt.getTime() : Infinity;
       // Everybody who looks at the demo shares these numbers
       if (!isDemo && waited < RESEND_SECONDS * 1000) {
-        this.refuseMore('AUTH.PHONE.WAIT', { seconds: RESEND_SECONDS });
+        throw new ApiException('AUTH.PHONE.WAIT', { seconds: RESEND_SECONDS });
       }
       if (!isDemo && today >= CODES_PER_DAY) {
-        this.refuseMore('AUTH.PHONE.DAY_LIMIT', { max: CODES_PER_DAY });
+        throw new ApiException('AUTH.PHONE.DAY_LIMIT', { max: CODES_PER_DAY });
       }
       if (fromAddress >= CODES_PER_ADDRESS) {
-        this.refuseMore('AUTH.PHONE.ADDRESS_LIMIT');
+        throw new ApiException('AUTH.PHONE.ADDRESS_LIMIT');
       }
       // Only the newest code works
       if (!isDemo) {
@@ -122,23 +122,23 @@ export class PhoneCodeService {
       where: { phone, usedAt: null, expiresAt: { gt: new Date() } },
       orderBy: { createdAt: 'desc' },
     });
-    if (!current) this.refuseCode('AUTH.PHONE.CODE_OVER');
+    if (!current) throw new ApiException('AUTH.PHONE.CODE_OVER');
     // Counted before it is compared: many guesses at once are still counted
     const [counted] = await this.prisma.phoneCode.updateManyAndReturn({
       where: { id: current.id, usedAt: null, attempts: { lt: CODE_TRIES } },
       data: { attempts: { increment: 1 } },
     });
-    if (!counted) this.refuseCode('AUTH.PHONE.NO_TRIES');
+    if (!counted) throw new ApiException('AUTH.PHONE.NO_TRIES');
     if (!this.isSame(current.codeHash, this.hash(`${phone}:${code}`))) {
       const count = CODE_TRIES - counted.attempts;
-      if (count === 0) this.refuseCode('AUTH.PHONE.NO_TRIES');
-      this.refuseCode('AUTH.PHONE.WRONG_CODE', { count });
+      if (count === 0) throw new ApiException('AUTH.PHONE.NO_TRIES');
+      throw new ApiException('AUTH.PHONE.WRONG_CODE', { count });
     }
     const { count } = await this.prisma.phoneCode.updateMany({
       where: { id: current.id, usedAt: null },
       data: { usedAt: new Date() },
     });
-    if (count === 0) this.refuseCode('AUTH.PHONE.CODE_OVER');
+    if (count === 0) throw new ApiException('AUTH.PHONE.CODE_OVER');
     return current;
   }
 
@@ -161,7 +161,7 @@ export class PhoneCodeService {
       where: { ticketHash: this.hash(ticket) },
     });
     if (!row || row.expiresAt <= new Date()) {
-      this.refuseCode('AUTH.PHONE.CODE_OVER');
+      throw new ApiException('AUTH.PHONE.CODE_OVER');
     }
     return row.phone;
   }
@@ -177,32 +177,8 @@ export class PhoneCodeService {
   private phoneOf(text: string): string {
     const phone = toPhone(text);
     if (!phone) {
-      throw new ApiException(
-        'AUTH.PHONE.INVALID',
-        'A mobile number has 10 digits and starts with 0',
-        HttpStatus.BAD_REQUEST,
-      );
+      throw new ApiException('AUTH.PHONE.INVALID');
     }
     return phone;
-  }
-
-  private refuseMore(code: string, params?: Record<string, number>): never {
-    throw new ApiException(
-      code,
-      'Too many codes',
-      HttpStatus.TOO_MANY_REQUESTS,
-      'No code was sent',
-      params,
-    );
-  }
-
-  private refuseCode(code: string, params?: Record<string, number>): never {
-    throw new ApiException(
-      code,
-      'This code does not work',
-      HttpStatus.BAD_REQUEST,
-      'The phone was not confirmed',
-      params,
-    );
   }
 }

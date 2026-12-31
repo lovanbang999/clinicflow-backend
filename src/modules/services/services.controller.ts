@@ -1,4 +1,4 @@
-import { Controller, Get, Param, Query } from '@nestjs/common';
+import { Controller, Get, Query } from '@nestjs/common';
 import {
   ApiTags,
   ApiOperation,
@@ -83,24 +83,5 @@ export class ServicesController {
     }
 
     return this.servicesService.findAll(filters);
-  }
-
-  @Get(':id')
-  @Public()
-  @ResponseMessage(
-    MessageCodes.SERVICE_RETRIEVED,
-    'Service retrieved successfully',
-  )
-  @ApiOperation({ summary: 'Get service by ID (public)' })
-  @ApiResponse({
-    status: 200,
-    description: 'Service details',
-  })
-  @ApiResponse({
-    status: 404,
-    description: 'Service not found',
-  })
-  findOne(@Param('id') id: string) {
-    return this.servicesService.findOne(id);
   }
 }

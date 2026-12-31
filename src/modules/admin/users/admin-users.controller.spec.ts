@@ -1,4 +1,3 @@
-import { ForbiddenException } from '@nestjs/common';
 import { staffUser } from 'src/common/testing/auth-user';
 import { CreateStaffDto } from 'src/modules/users/dto/create-staff.dto';
 import { StaffService } from 'src/modules/users/services/staff.service';
@@ -51,14 +50,10 @@ describe('AdminUsersController', () => {
     );
   });
 
-  it('does not let owners lock or delete themselves', () => {
+  it('does not let owners lock themselves', () => {
     expect(() =>
       controller.suspendUser(owner.id, { isActive: false }, owner),
-    ).toThrow(ForbiddenException);
-    expect(() => controller.deleteUser(owner.id, owner.id)).toThrow(
-      ForbiddenException,
-    );
+    ).toThrow('USER.OWN_ACCOUNT');
     expect(service.setActive).not.toHaveBeenCalled();
-    expect(service.remove).not.toHaveBeenCalled();
   });
 });

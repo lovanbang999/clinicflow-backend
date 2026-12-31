@@ -1,4 +1,4 @@
-import { HttpStatus, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { Medicine, MedicineKind, Prisma, Service } from '@prisma/client';
 import { ApiException } from 'src/common/exceptions/api.exception';
 import type { AuthUser } from 'src/common/types/express';
@@ -105,11 +105,7 @@ export class PriceListService {
     >,
   ) {
     if (service.bookableOnline && (service.radiation || service.isProcedure)) {
-      throw new ApiException(
-        'CATALOGUE.NOT_ONLINE',
-        'X-rays and procedures need the order of a doctor',
-        HttpStatus.UNPROCESSABLE_ENTITY,
-      );
+      throw new ApiException('CATALOGUE.NOT_ONLINE');
     }
   }
 
@@ -118,13 +114,7 @@ export class PriceListService {
       (p) => p.low !== undefined && p.high !== undefined && p.low >= p.high,
     );
     if (wrong) {
-      throw new ApiException(
-        'CATALOGUE.RANGE',
-        `${wrong.name}: the range is upside down`,
-        HttpStatus.UNPROCESSABLE_ENTITY,
-        undefined,
-        { name: wrong.name },
-      );
+      throw new ApiException('CATALOGUE.RANGE', { name: wrong.name });
     }
   }
 
@@ -187,11 +177,7 @@ export class PriceListService {
       select: { id: true },
     });
     if (!other) return;
-    throw new ApiException(
-      'CATALOGUE.NAME_TAKEN',
-      'There is a service with this name',
-      HttpStatus.CONFLICT,
-    );
+    throw new ApiException('CATALOGUE.NAME_TAKEN');
   }
 
   // ── Medicines ──────────────────────────────────────────────────────────
@@ -254,11 +240,7 @@ export class PriceListService {
   /** Nobody can sell a supplement as a drug by ticking the wrong box. */
   private checkMedicine(number?: string | null, kind?: MedicineKind) {
     if (kind === 'SUPPLEMENT' || !SUPPLEMENT_NUMBER.test(number ?? '')) return;
-    throw new ApiException(
-      'MEDICINE.IS_SUPPLEMENT',
-      'This registration number belongs to a dietary supplement',
-      HttpStatus.UNPROCESSABLE_ENTITY,
-    );
+    throw new ApiException('MEDICINE.IS_SUPPLEMENT');
   }
 
   /** The list of interactions is short: say which medicines it knows. */
@@ -286,11 +268,7 @@ export class PriceListService {
         error instanceof Prisma.PrismaClientKnownRequestError &&
         error.code === 'P2002'
       ) {
-        throw new ApiException(
-          'MEDICINE.CODE_EXISTS',
-          'Medicine with this code already exists',
-          HttpStatus.CONFLICT,
-        );
+        throw new ApiException('MEDICINE.CODE_EXISTS');
       }
       throw error;
     }
@@ -344,10 +322,6 @@ export class PriceListService {
   }
 
   private refuseUnknown(): never {
-    throw new ApiException(
-      'PRICE.UNKNOWN',
-      'This is not in the catalogue',
-      HttpStatus.NOT_FOUND,
-    );
+    throw new ApiException('PRICE.UNKNOWN');
   }
 }

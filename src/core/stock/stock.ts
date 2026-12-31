@@ -1,4 +1,3 @@
-import { HttpStatus } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { ApiException } from 'src/common/exceptions/api.exception';
 import { getClinicTodayUtc } from 'src/common/utils/date.util';
@@ -63,13 +62,7 @@ export async function takeFromStock(
   });
   const picks = pickBatches(batches, quantity);
   if (!picks) {
-    throw new ApiException(
-      'MEDICINE.OUT_OF_STOCK',
-      `Not enough ${medicineName} in stock`,
-      HttpStatus.CONFLICT,
-      'The medicine cannot be handed out',
-      { medicine: medicineName },
-    );
+    throw new ApiException('MEDICINE.OUT_OF_STOCK', { medicine: medicineName });
   }
   for (const pick of picks) {
     await tx.medicineBatch.update({

@@ -16,7 +16,6 @@ export const ORGAN_SYSTEMS = [
   'gynecology',
   'other',
 ] as const;
-export type OrganSystem = (typeof ORGAN_SYSTEMS)[number];
 
 export interface RecordToCheck {
   chiefComplaint: string | null;

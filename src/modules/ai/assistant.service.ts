@@ -1,4 +1,4 @@
-import { HttpStatus, Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { ApiException } from 'src/common/exceptions/api.exception';
 import { currentLocale } from 'src/common/i18n/locale';
 import { translate } from 'src/common/i18n/translate';
@@ -52,18 +52,9 @@ export class AssistantService {
       hasReadNotice,
     }: { sessionId?: string; hasReadNotice?: boolean },
   ): Promise<{ sessionId: string; reply: Reply }> {
-    if (!(await this.isOn()))
-      throw new ApiException(
-        'AI.ASSISTANT.OFF',
-        'The assistant is switched off',
-        HttpStatus.SERVICE_UNAVAILABLE,
-      );
+    if (!(await this.isOn())) throw new ApiException('AI.ASSISTANT.OFF');
     if (sessionId) await this.sessions.assertOwn(sessionId, userId);
-    else if (!hasReadNotice)
-      throw new ApiException(
-        'AI.NOTICE_NEEDED',
-        'The person has to agree that messages are sent abroad',
-      );
+    else if (!hasReadNotice) throw new ApiException('AI.NOTICE_NEEDED');
 
     const id = sessionId ?? (await this.sessions.create(userId));
     const reply = await this.answer(message, sessionId);

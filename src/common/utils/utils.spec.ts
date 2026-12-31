@@ -1,6 +1,5 @@
 import { DayOfWeek } from '@prisma/client';
 import { formatSequenceCode } from './code.util';
-import { sumBy } from './collection.util';
 import {
   formatLongDate,
   getClinicTodayUtc,
@@ -71,9 +70,8 @@ describe('shared utils', () => {
     expect(getSkip(3, 10)).toBe(20);
   });
 
-  it('pads sequence codes and sums numeric strings', () => {
+  it('pads sequence codes', () => {
     expect(formatSequenceCode('BK-20260601-', 7)).toBe('BK-20260601-0007');
-    expect(sumBy([{ a: '1.5' }, { a: 2 }], (x) => x.a)).toBe(3.5);
   });
 
   it('generates temporary passwords without Math.random', () => {

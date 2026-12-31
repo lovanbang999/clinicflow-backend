@@ -1,6 +1,7 @@
 import type { MedicineKind } from '@prisma/client';
 import { randomInt } from 'crypto';
-import type { ErrorParams } from 'src/common/exceptions/coded';
+import type { ErrorParams } from 'src/common/exceptions/api.exception';
+import type { ErrorCode } from 'src/common/exceptions/errors';
 import { facilityAccount } from 'src/config/connections.config';
 import { AllergyMedicine, findAllergy } from './allergy-match';
 import { MONTHS_UNDER_6 } from './visit-queue';
@@ -58,8 +59,7 @@ export function interactionsOf(
 }
 
 export interface Problem {
-  code: string;
-  reason: string;
+  code: ErrorCode;
   params?: ErrorParams;
 }
 
@@ -86,14 +86,12 @@ export function problemOf(
     if (!item.medicine) {
       return {
         code: 'PRESCRIPTION.NOT_IN_CATALOGUE',
-        reason: `${medicine} is not in the catalogue`,
         params: { medicine },
       };
     }
     if (item.medicine.kind === 'SUPPLEMENT') {
       return {
         code: 'PRESCRIPTION.SUPPLEMENT',
-        reason: `${medicine} is a dietary supplement`,
         params: { medicine },
       };
     }
@@ -101,14 +99,12 @@ export function problemOf(
     if (substance && !item.allergyReason?.trim()) {
       return {
         code: 'PRESCRIPTION.ALLERGY',
-        reason: `The patient is allergic to ${substance}: ${medicine}`,
         params: { medicine, substance },
       };
     }
     if ((item.durationDays ?? 0) > max) {
       return {
         code: 'PRESCRIPTION.TOO_LONG',
-        reason: `${medicine}: at most ${max} days`,
         params: { medicine, max },
       };
     }
@@ -120,7 +116,6 @@ export function problemOf(
     const [medicine, other] = pair.medicines;
     return {
       code: 'PRESCRIPTION.INTERACTION',
-      reason: `${medicine} and ${other}: ${pair.effect}`,
       params: { medicine, other },
     };
   }

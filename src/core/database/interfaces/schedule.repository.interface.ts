@@ -6,10 +6,7 @@ import {
   DoctorWorkingHours,
   Prisma,
 } from '@prisma/client';
-import {
-  PendingOffDayWithDoctor,
-  SlotReservation,
-} from '../types/prisma-payload.types';
+import { SlotReservation } from '../types/prisma-payload.types';
 
 export const I_SCHEDULE_REPOSITORY = 'IScheduleRepository';
 
@@ -19,19 +16,6 @@ export interface IScheduleRepository {
     doctorId: string,
     dayOfWeek?: DayOfWeek,
   ): Promise<DoctorWorkingHours | null>;
-  findWorkingHoursList(doctorId: string): Promise<DoctorWorkingHours[]>;
-  createDoctorWorkingHours(
-    data: Prisma.DoctorWorkingHoursCreateInput,
-  ): Promise<DoctorWorkingHours>;
-  updateDoctorWorkingHours(
-    doctorId: string,
-    dayOfWeek: DayOfWeek,
-    data: Prisma.DoctorWorkingHoursUpdateInput,
-  ): Promise<DoctorWorkingHours>;
-  deleteDoctorWorkingHours(
-    doctorId: string,
-    dayOfWeek: DayOfWeek,
-  ): Promise<DoctorWorkingHours>;
   bulkUpdateDoctorWorkingHoursTransaction(
     doctorId: string,
     items: {
@@ -43,38 +27,12 @@ export interface IScheduleRepository {
       breakEndTime?: string | null;
     }[],
   ): Promise<DoctorWorkingHours[]>;
-
-  createDoctorBreakTime(
-    data: Prisma.DoctorBreakTimeCreateArgs,
-  ): Promise<DoctorBreakTime>;
   findDoctorBreakTimes(
     doctorId: string,
     startDate?: Date,
     endDate?: Date,
   ): Promise<DoctorBreakTime[]>;
-  /** With `doctorId`, only when the break belongs to that doctor. */
-  deleteDoctorBreakTime(
-    id: string,
-    doctorId?: string,
-  ): Promise<DoctorBreakTime>;
-
-  createDoctorOffDayTransaction(
-    data: Prisma.DoctorOffDayCreateInput,
-    cancelAffected: boolean,
-    affectedBookingIds: string[],
-  ): Promise<DoctorOffDay>;
-  findDoctorOffDays(
-    doctorId: string,
-    startDate?: Date,
-    endDate?: Date,
-  ): Promise<DoctorOffDay[]>;
   findDoctorOffDay(doctorId: string, date: Date): Promise<DoctorOffDay | null>;
-  deleteDoctorOffDay(doctorId: string, date: Date): Promise<DoctorOffDay>;
-  findDoctorOffDayById(id: string): Promise<DoctorOffDay | null>;
-  updateDoctorOffDay(
-    id: string,
-    data: Prisma.DoctorOffDayUpdateInput,
-  ): Promise<DoctorOffDay>;
 
   findDoctorScheduleSlot(
     doctorId: string,
@@ -84,12 +42,6 @@ export interface IScheduleRepository {
     roomId: string,
     dateGte: Date,
   ): Promise<number>;
-  findManyDoctorScheduleSlot(
-    args: Prisma.DoctorScheduleSlotFindManyArgs,
-  ): Promise<
-    Prisma.DoctorScheduleSlotGetPayload<Prisma.DoctorScheduleSlotFindManyArgs>[]
-  >;
-  findPendingOffDaysWithDoctor(): Promise<PendingOffDayWithDoctor[]>;
 
   // === Slot Reservations ===
   createSlotReservation(
@@ -112,56 +64,4 @@ export interface IScheduleRepository {
     startTime: string,
     patientProfileId: string,
   ): Promise<Prisma.BatchPayload>;
-  getScheduleDashboardStats(
-    today: Date,
-    endOfToday: Date,
-  ): Promise<{
-    totalAppointments: number;
-    todaysSlots: number;
-    canceledToday: number;
-    avgWaitTime: number;
-  }>;
-  findAdminScheduleSlots(filters: {
-    doctorId?: string;
-    status?: string;
-    isActive?: boolean;
-    startDate?: string | Date;
-    endDate?: string | Date;
-  }): Promise<
-    Prisma.DoctorScheduleSlotGetPayload<{
-      include: {
-        doctor: {
-          select: {
-            id: true;
-            fullName: true;
-            doctorProfile: {
-              select: { specialties: true };
-            };
-          };
-        };
-        room: {
-          select: { id: true; name: true };
-        };
-      };
-    }>[]
-  >;
-  findAdminScheduleSlotDetail(
-    id: string,
-  ): Promise<Prisma.DoctorScheduleSlotGetPayload<{
-    include: {
-      doctor: {
-        select: { fullName: true };
-      };
-      room: {
-        select: { id: true; name: true };
-      };
-    };
-  }> | null>;
-  createScheduleSlot(
-    data: Prisma.DoctorScheduleSlotUncheckedCreateInput,
-  ): Promise<DoctorScheduleSlot>;
-  updateScheduleSlot(
-    id: string,
-    data: Prisma.DoctorScheduleSlotUncheckedUpdateInput,
-  ): Promise<DoctorScheduleSlot>;
 }

@@ -1,12 +1,5 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import {
-  BookingPriority,
-  BookingSource,
-  NotificationType,
-  Prisma,
-  StaffRole,
-} from '@prisma/client';
-import { MessageCodes } from 'src/common/constants/message-codes.const';
+import { BookingPriority, BookingSource, Prisma } from '@prisma/client';
 import { ApiException } from 'src/common/exceptions/api.exception';
 import { formatSequenceCode } from 'src/common/utils/code.util';
 import {
@@ -25,7 +18,6 @@ import { SequenceService } from 'src/core/database/sequence.service';
 import { RedisService } from 'src/core/redis/redis.service';
 import { FamilyService } from 'src/modules/access/family.service';
 import { BillingService } from 'src/modules/billing/billing.service';
-import { NotificationsService } from 'src/modules/notifications/notifications.service';
 import { invalidateDoctorSlotsCache } from 'src/modules/schedules/utils/slots-cache.util';
 import { CreateBookingDto } from '../dto/create-booking.dto';
 import { BookingNotificationService } from './booking-notification.service';
@@ -45,7 +37,6 @@ export class BookingCreationService {
     private readonly validator: BookingValidatorService,
     private readonly bookingNotification: BookingNotificationService,
     private readonly billingService: BillingService,
-    private readonly notificationsService: NotificationsService,
     private readonly sequenceService: SequenceService,
     private readonly redisService: RedisService,
     private readonly family: FamilyService,
@@ -68,22 +59,12 @@ export class BookingCreationService {
     } = createBookingDto;
 
     if (!startTime) {
-      throw new ApiException(
-        MessageCodes.BOOKING_INVALID_TIME,
-        'startTime is required for pre-bookings',
-        400,
-        'Booking creation failed',
-      );
+      throw new ApiException('BOOKING.CREATE.INVALID_TIME');
     }
 
     // For themselves or a relative on their list, never for anybody else
     if (!(await this.family.mayBookFor(createdById, patientProfileId))) {
-      throw new ApiException(
-        MessageCodes.BOOKING_ACCESS_FORBIDDEN,
-        'You can only book for yourself and your relatives',
-        403,
-        'Booking creation failed',
-      );
+      throw new ApiException('BOOKING.ACCESS_FORBIDDEN');
     }
 
     // Online booking validation
@@ -102,12 +83,7 @@ export class BookingCreationService {
     if (serviceId) {
       const service = await this.catalogRepository.findServiceById(serviceId);
       if (!service) {
-        throw new ApiException(
-          MessageCodes.SERVICE_NOT_FOUND,
-          'Service not found',
-          404,
-          'Booking creation failed',
-        );
+        throw new ApiException('SERVICE.NOT_FOUND');
       }
       durationMinutes = service.durationMinutes;
       maxSlotsPerHour = service.maxSlotsPerHour;
@@ -125,12 +101,7 @@ export class BookingCreationService {
     );
 
     if (!isAvailable) {
-      throw new ApiException(
-        MessageCodes.BOOKING_SLOT_TAKEN,
-        'Time slot is no longer available or is temporarily locked',
-        409,
-        'Booking validation failed',
-      );
+      throw new ApiException('BOOKING.CREATE.SLOT_TAKEN');
     }
 
     const bookingCode = await this.generateBookingCode(bookingDate);
@@ -160,7 +131,7 @@ export class BookingCreationService {
 
     // Auto-create invoice
     try {
-      await this.billingService.createInvoice({ bookingId: booking.id });
+      await this.billingService.createFeeInvoice(booking.id);
     } catch (e) {
       this.logger.error(
         'Failed to auto-create invoice',
@@ -208,12 +179,7 @@ export class BookingCreationService {
     if (serviceId) {
       service = await this.catalogRepository.findServiceById(serviceId);
       if (!service) {
-        throw new ApiException(
-          MessageCodes.SERVICE_NOT_FOUND,
-          'Service not found',
-          404,
-          'Booking creation failed',
-        );
+        throw new ApiException('SERVICE.NOT_FOUND');
       }
     }
 
@@ -230,12 +196,7 @@ export class BookingCreationService {
       // Mô hình A: Pre-booking requires startTime, but serviceId is optional
       // (Bác sĩ tư vấn sẽ xác định dịch vụ chuyên khoa sau khi gặp bệnh nhân)
       if (!startTime) {
-        throw new ApiException(
-          MessageCodes.BOOKING_INVALID_TIME,
-          'startTime is required for pre-bookings',
-          400,
-          'Booking creation failed',
-        );
+        throw new ApiException('BOOKING.CREATE.INVALID_TIME');
       }
       // Calculate endTime only if service is already known
       if (service) {
@@ -252,13 +213,7 @@ export class BookingCreationService {
         );
 
       if (walkInCount >= maxWalkIns) {
-        throw new ApiException(
-          MessageCodes.QUEUE_FULL,
-          `Walk-in queue is full for this doctor today (max ${maxWalkIns})`,
-          409,
-          'Booking creation failed',
-          { max: maxWalkIns },
-        );
+        throw new ApiException('QUEUE.FULL', { max: maxWalkIns });
       }
     }
 
@@ -291,15 +246,15 @@ export class BookingCreationService {
       );
     });
 
-    // Auto-create invoice — chỉ khi serviceId đã xác định
+    // Without a service there is no fee yet
     if (serviceId) {
       try {
-        await this.billingService.createInvoice({
-          bookingId: booking.id,
-          notes: isPreBooked
+        await this.billingService.createFeeInvoice(
+          booking.id,
+          isPreBooked
             ? 'Receptionist pre-booking invoice'
             : 'Walk-in generated invoice',
-        });
+        );
       } catch (e) {
         this.logger.error(
           'Failed to auto-create invoice',
@@ -314,150 +269,6 @@ export class BookingCreationService {
     await invalidateDoctorSlotsCache(this.redisService, doctorId, bookingDate);
 
     return booking;
-  }
-
-  /**
-   * Mô hình B — "Đặt thẳng dịch vụ" (Mode B Direct Service Walk-in).
-   *
-   * Bệnh nhân đã biết cần xét nghiệm / chuyên khoa gì.
-   * Luồng B3 → B4: KHÔNG tạo CONSULTATION invoice, KHÔNG qua B2 tư vấn.
-   *
-   * Walk-in: the visit opens at once, at the tests, with the services to pay.
-   * Appointment: the services are kept until the patient arrives.
-   */
-  async createDirectServiceBooking(
-    dto: import('../dto/create-direct-service-booking.dto').CreateDirectServiceBookingDto,
-    createdById: string,
-  ) {
-    const {
-      patientProfileId,
-      doctorId,
-      serviceIds,
-      bookingDate,
-      isPreBooked = false,
-      startTime,
-      patientNotes,
-      priority = BookingPriority.NORMAL,
-    } = dto;
-
-    if (isPreBooked && !startTime) {
-      throw new ApiException(
-        MessageCodes.BOOKING_INVALID_TIME,
-        'startTime is required for pre-bookings',
-        400,
-        'Direct service booking failed',
-      );
-    }
-
-    const services =
-      await this.catalogRepository.findActiveServicesWithDoctors(serviceIds);
-
-    if (services.length !== serviceIds.length) {
-      throw new ApiException(
-        MessageCodes.SERVICE_NOT_FOUND,
-        'One or more services not found or inactive',
-        404,
-        'Direct service booking failed',
-      );
-    }
-
-    // Validate doctor exists and patient profile is valid
-    await this.validator.validateBooking({
-      patientProfileId,
-      doctorId,
-      bookingDate,
-      isPreBooked,
-      // serviceId omitted intentionally — validator handles undefined gracefully
-    } as import('../dto/create-booking.dto').CreateBookingDto);
-
-    const slot = await this.scheduleRepository.findDoctorScheduleSlot(
-      doctorId,
-      new Date(`${bookingDate}T00:00:00.000Z`),
-    );
-    const maxWalkIns = slot?.maxQueueSize ?? 10;
-
-    if (!isPreBooked && priority !== BookingPriority.EMERGENCY) {
-      const walkInCount =
-        await this.bookingRepository.countActiveWalkInBookings(
-          doctorId,
-          new Date(`${bookingDate}T00:00:00.000Z`),
-        );
-      if (walkInCount >= maxWalkIns) {
-        throw new ApiException(
-          MessageCodes.QUEUE_FULL,
-          `Walk-in queue is full for this doctor today (max ${maxWalkIns})`,
-          409,
-          'Direct service booking failed',
-          { max: maxWalkIns },
-        );
-      }
-    }
-
-    const bookingCode = await this.generateBookingCode(bookingDate);
-    const primaryService = services[0];
-    let endTime: string | undefined;
-    if (isPreBooked && startTime) {
-      endTime = this.validator.calculateEndTime(
-        startTime,
-        primaryService.durationMinutes,
-      );
-    }
-
-    const serviceAssignments = services.map((svc) => {
-      const explicitAssignment = dto.serviceAssignments?.find(
-        (a) => a.serviceId === svc.id,
-      );
-      const fallbackUserId =
-        svc.doctorServices?.[0]?.doctorProfile?.user?.id ?? null;
-      return {
-        serviceId: svc.id,
-        performingDoctorId:
-          explicitAssignment?.performingDoctorId ?? fallbackUserId ?? null,
-      };
-    });
-
-    const result =
-      await this.bookingRepository.createDirectServiceBookingTransaction({
-        patientProfileId,
-        doctorId,
-        bookingCode,
-        bookingDate: new Date(`${bookingDate}T00:00:00.000Z`),
-        startTime,
-        endTime,
-        isPreBooked,
-        priority,
-        patientNotes,
-        createdById,
-        roomId: slot?.roomId ?? undefined,
-        maxSlotsPerHour:
-          primaryService.maxSlotsPerHour ?? slot?.maxPatients ?? 1,
-        maxWalkIns,
-        services: services.map((s) => ({
-          id: s.id,
-          name: s.name,
-          price: Number(s.price),
-          performerType: s.performerType,
-          isProcedure: s.isProcedure,
-        })),
-        serviceAssignments,
-      });
-
-    // Notify receptionists of new direct service booking
-    await this.notificationsService.notifyRole({
-      role: StaffRole.CASHIER,
-      code: 'DIRECT_SERVICES_TO_BILL',
-      params: {
-        patientName: result.patientProfile.fullName,
-        count: services.length,
-      },
-      type: NotificationType.SYSTEM,
-      metadata: { bookingId: result.id, source: 'DIRECT_SERVICE' },
-    });
-
-    // Invalidate slot cache for this doctor and date
-    await invalidateDoctorSlotsCache(this.redisService, doctorId, bookingDate);
-
-    return result;
   }
 
   // ============================================

@@ -1,4 +1,4 @@
-import { HttpStatus, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { ConnectionJob, JobKind } from '@prisma/client';
 import { checkPdf } from 'src/common/crypto/pdf-signature';
 import { ApiException } from 'src/common/exceptions/api.exception';
@@ -113,11 +113,7 @@ export class ConnectionsService {
   async retry(id: string, user: AuthUser) {
     const job = await this.prisma.connectionJob.findUnique({ where: { id } });
     if (!job) {
-      throw new ApiException(
-        'CONNECTION.NOT_FOUND',
-        'There is nothing to send with this number',
-        HttpStatus.NOT_FOUND,
-      );
+      throw new ApiException('CONNECTION.NOT_FOUND');
     }
     this.requireMine(job, user);
     // One that is on its way right now is left alone
@@ -139,22 +135,14 @@ export class ConnectionsService {
     ) {
       return;
     }
-    throw new ApiException(
-      'CONNECTION.NOT_YOURS',
-      'Another role sends this again',
-      HttpStatus.FORBIDDEN,
-    );
+    throw new ApiException('CONNECTION.NOT_YOURS');
   }
 
   /** Whether a file was signed here, and is still what was signed. */
   async checkDocument(content: Buffer | undefined) {
     const found = content && checkPdf(content);
     if (!found) {
-      throw new ApiException(
-        'SIGNED_DOCUMENT.NO_SIGNATURE',
-        'There is no electronic signature in this file',
-        HttpStatus.UNPROCESSABLE_ENTITY,
-      );
+      throw new ApiException('SIGNED_DOCUMENT.NO_SIGNATURE');
     }
     const known = await this.prisma.signedDocument.findFirst({
       where: { certificate: found.certificate },

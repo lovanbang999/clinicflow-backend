@@ -53,23 +53,14 @@ interface BookingResponse {
   };
 }
 
-interface InvoiceResponse {
-  success: boolean;
-  data: {
-    id: string;
-  };
-}
-
 describe('Booking Clinical Flow Integration (e2e)', () => {
   let app: INestApplication<App>;
   let patientToken: string;
   let receptionistToken: string;
-  let doctorToken: string;
   let patientProfileId: string;
   let doctorId: string;
   let serviceId: string;
   let bookingId: string;
-  let invoiceId: string;
 
   beforeAll(async () => {
     const moduleFixture: TestingModule = await Test.createTestingModule({
@@ -138,7 +129,7 @@ describe('Booking Clinical Flow Integration (e2e)', () => {
 
     const body = res.body as AuthResponse;
     expect([200, 201]).toContain(res.status);
-    doctorToken = body.data.accessToken;
+    expect(body.data.accessToken).toBeDefined();
   });
 
   // ==========================================
@@ -232,80 +223,12 @@ describe('Booking Clinical Flow Integration (e2e)', () => {
     expect(body.data.id).toBe(bookingId);
   });
 
-  it('should allow Receptionist to confirm booking', async () => {
-    if (!bookingId) return;
-
-    const res = await request(app.getHttpServer())
-      .patch(`/bookings/${bookingId}/status`)
-      .set('Authorization', `Bearer ${receptionistToken}`)
-      .send({
-        status: 'CONFIRMED',
-      });
-
-    expect([200, 201]).toContain(res.status);
-  });
-
   it('should allow Receptionist to check-in the patient', async () => {
     if (!bookingId) return;
 
     const res = await request(app.getHttpServer())
       .post(`/bookings/${bookingId}/check-in`)
       .set('Authorization', `Bearer ${receptionistToken}`);
-
-    expect([200, 201, 400, 409]).toContain(res.status);
-  });
-
-  it('should allow Doctor to start examination', async () => {
-    if (!bookingId) return;
-
-    const res = await request(app.getHttpServer())
-      .patch(`/bookings/${bookingId}/start`)
-      .set('Authorization', `Bearer ${doctorToken}`);
-
-    expect([200, 201, 400, 409]).toContain(res.status);
-  });
-
-  it('should allow Receptionist to issue consultation invoice', async () => {
-    if (!bookingId) return;
-
-    const res = await request(app.getHttpServer())
-      .post('/billing/invoices')
-      .set('Authorization', `Bearer ${receptionistToken}`)
-      .send({
-        bookingId,
-        invoiceType: 'CONSULTATION',
-      });
-
-    const body = res.body as InvoiceResponse;
-    expect([201, 400, 409]).toContain(res.status);
-    if (res.status === 201) {
-      invoiceId = body.data.id;
-    }
-  });
-
-  it('should allow Patient payment confirmation by Receptionist', async () => {
-    if (!invoiceId) return;
-
-    const res = await request(app.getHttpServer())
-      .post(`/billing/invoices/${invoiceId}/payments`)
-      .set('Authorization', `Bearer ${receptionistToken}`)
-      .send({
-        paymentMethod: 'CASH',
-        amountPaid: 150000,
-      });
-
-    expect([200, 201, 400, 409]).toContain(res.status);
-  });
-
-  it('should allow Doctor to complete clinical examination', async () => {
-    if (!bookingId) return;
-
-    const res = await request(app.getHttpServer())
-      .patch(`/bookings/${bookingId}/complete`)
-      .set('Authorization', `Bearer ${doctorToken}`)
-      .send({
-        doctorNotes: 'Kiem tra lam sang benh nhan on dinh.',
-      });
 
     expect([200, 201, 400, 409]).toContain(res.status);
   });

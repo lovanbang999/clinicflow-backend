@@ -11,7 +11,6 @@ import {
 } from 'src/core/database/interfaces/booking.repository.interface';
 import { isForPatient } from 'src/core/patients/result-rules';
 import { FamilyService } from 'src/modules/access/family.service';
-import { VisitStore } from 'src/core/visits/visit-store';
 import { VisitReader } from 'src/core/visits/visit-reader';
 import { NotificationsService } from 'src/modules/notifications/notifications.service';
 import { QueueGateway } from 'src/modules/queue/queue.gateway';
@@ -23,7 +22,6 @@ export class VisitNoticesService {
 
   constructor(
     private readonly reader: VisitReader,
-    private readonly store: VisitStore,
     private readonly notifications: NotificationsService,
     private readonly family: FamilyService,
     private readonly queueGateway: QueueGateway,
@@ -122,12 +120,6 @@ export class VisitNoticesService {
         error instanceof Error ? error.stack : String(error),
       );
     }
-  }
-
-  /** For the screens that still work with appointments. */
-  async signedBooking(bookingId: string): Promise<void> {
-    const visitId = await this.store.visitIdOfBooking(bookingId);
-    if (visitId) await this.signed(visitId);
   }
 
   async signed(visitId: string): Promise<void> {

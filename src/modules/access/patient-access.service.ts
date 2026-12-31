@@ -1,6 +1,5 @@
-import { HttpStatus, Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import { AccountType, StaffRole } from '@prisma/client';
-import { MessageCodes } from 'src/common/constants/message-codes.const';
 import { ApiException } from 'src/common/exceptions/api.exception';
 import { redact } from 'src/common/permissions/data-classes';
 import {
@@ -94,9 +93,7 @@ export class PatientAccessService {
     throw new ApiException(
       user.accountType === AccountType.PATIENT
         ? 'FAMILY.RECORD_CLOSED'
-        : MessageCodes.RECORD_NOT_IN_CARE,
-      'This patient is not in your care',
-      HttpStatus.FORBIDDEN,
+        : 'ACCESS.RECORD.NOT_IN_CARE',
     );
   }
 

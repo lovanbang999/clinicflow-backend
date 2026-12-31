@@ -60,6 +60,12 @@ jobs:
       - name: Install dependencies
         run: yarn install --frozen-lockfile
 
+      # Pull requests only: a new warning must not stop an urgent deployment.
+      # The exit code adds up the levels found: 8 is high, 16 is critical
+      - name: Known problems in libraries
+        if: github.event_name == 'pull_request'
+        run: yarn audit --groups dependencies --level high || [ $? -lt 8 ]
+
       - name: Generate Prisma Client
         run: yarn prisma generate
 

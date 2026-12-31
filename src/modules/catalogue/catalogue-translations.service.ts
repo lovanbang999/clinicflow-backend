@@ -1,5 +1,5 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
-import { coded } from 'src/common/exceptions/coded';
+import { ApiException } from 'src/common/exceptions/api.exception';
+import { Injectable } from '@nestjs/common';
 import {
   DEFAULT_LOCALE,
   Locale,
@@ -138,7 +138,7 @@ export class CatalogueTranslationsService {
       select: { id: true },
     });
     if (!profile) {
-      throw new NotFoundException(coded('USER.NOT_FOUND', 'Doctor not found'));
+      throw new ApiException('USER.NOT_FOUND');
     }
     return profile.id;
   }

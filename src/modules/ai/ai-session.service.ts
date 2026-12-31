@@ -1,4 +1,4 @@
-import { HttpStatus, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { AiMessageRole, Prisma } from '@prisma/client';
 import { ApiException } from 'src/common/exceptions/api.exception';
 import { PrismaService } from 'src/core/database/prisma/prisma.service';
@@ -134,10 +134,6 @@ export class AiSessionService {
   }
 
   private notFound() {
-    return new ApiException(
-      'AI.SESSION.NOT_FOUND',
-      'Session not found or access denied',
-      HttpStatus.NOT_FOUND,
-    );
+    return new ApiException('AI.SESSION.NOT_FOUND');
   }
 }

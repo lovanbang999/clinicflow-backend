@@ -25,7 +25,6 @@ import { join } from 'path';
 import * as request from 'supertest';
 import { App } from 'supertest/types';
 import { AppModule } from '../src/app.module';
-import { MessageCodes } from '../src/common/constants/message-codes.const';
 import { IS_PUBLIC_KEY } from '../src/common/decorators/public.decorator';
 import { PERMISSIONS_KEY } from '../src/common/permissions/require-permission.decorator';
 import { PrismaService } from '../src/core/database/prisma/prisma.service';
@@ -109,9 +108,7 @@ describe('Who may call what (e2e)', () => {
     | 'booking'
     | 'visit'
     | 'record'
-    | 'labOrder'
-    | 'serviceOrder'
-    | 'invoice',
+    | 'serviceOrder',
     string
   >;
   const file = `${randomBytes(16).toString('hex')}.png`;
@@ -166,30 +163,19 @@ describe('Who may call what (e2e)', () => {
     const own: [RegExp, string][] = [
       [/^\/me\/visits\/:id/, ids.visit],
       [/^\/me\/appointments\/:id/, ids.booking],
-      [/^\/(bookings|queue)\/.*:(id|bookingId)/, ids.booking],
-      [/^\/lab-orders\/booking\/:id/, ids.booking],
-      [/^\/lab-orders\/:id/, ids.labOrder],
-      [/^\/visit-service-orders\/:id/, ids.serviceOrder],
+      [/^\/bookings\/:id/, ids.booking],
       [/^(\/visits)?\/orders\/:orderId/, ids.serviceOrder],
       [/^\/patients\/:id/, ids.patient],
       [/:visitId/, ids.visit],
       [/^\/visits\/:id/, ids.visit],
       [/:patientId\/allergies/, ids.patient],
-      [/^\/billing\/invoices\/:id/, ids.invoice],
-      [/^\/(admin\/patients|users\/receptionist\/patients)\/:id/, ids.patient],
       [/^\/admin\/users\/:id/, ids.patientUser],
-      [/:bookingId/, ids.booking],
       [/:patientProfileId/, ids.patient],
       [/:doctorId/, ids.doctor],
-      [/:vsoId/, ids.serviceOrder],
       [/:name/, file],
     ];
     const id = own.find(([pattern]) => pattern.test(path))?.[1] ?? randomUUID();
-    return path
-      .replace(/:(date)\b/g, '2031-04-04')
-      .replace(/:(dayOfWeek)\b/g, 'MONDAY')
-      .replace(/:\w+/, id)
-      .replace(/:\w+/g, () => randomUUID());
+    return path.replace(/:\w+/, id).replace(/:\w+/g, () => randomUUID());
   }
 
   async function addAccount(name: string, roles: StaffRole[]) {
@@ -323,11 +309,12 @@ describe('Who may call what (e2e)', () => {
       performerType: PerformerType.TECHNICIAN,
       orderedBy: ids.doctor,
     };
-    const labOrder = await prisma.visitServiceOrder.create({
+    await prisma.visitServiceOrder.create({
       data: {
         ...test,
         status: ServiceOrderStatus.COMPLETED,
         progress: OrderProgress.APPROVED,
+        completedAt: new Date(),
         performedBy: technicianId,
         resultById: technicianId,
         resultText: SECRET.result,
@@ -335,7 +322,6 @@ describe('Who may call what (e2e)', () => {
         resultFileUrl: `/lab-files/${file}`,
       },
     });
-    ids.labOrder = labOrder.id;
     await prisma.visitServiceOrder.create({
       data: { ...test, status: ServiceOrderStatus.PAID },
     });
@@ -353,7 +339,7 @@ describe('Who may call what (e2e)', () => {
       },
     });
     ids.serviceOrder = serviceOrder.id;
-    const invoice = await prisma.invoice.create({
+    await prisma.invoice.create({
       data: {
         ...link,
         invoiceNumber: RUN,
@@ -370,7 +356,6 @@ describe('Who may call what (e2e)', () => {
         },
       },
     });
-    ids.invoice = invoice.id;
   }
 
   beforeAll(async () => {
@@ -480,7 +465,7 @@ describe('Who may call what (e2e)', () => {
           wrong.push(`${name}: ${res.status} ${JSON.stringify(res.body)}`);
         }
         return !(
-          res.status === 403 && codeOf(res) === MessageCodes.PERMISSION_DENIED
+          res.status === 403 && codeOf(res) === 'AUTH.PERMISSION_DENIED'
         );
       };
       let who = '';
@@ -509,7 +494,7 @@ describe('Who may call what (e2e)', () => {
         const res = await call(
           { method: 'get', path: withRealIds(route.path) },
           token,
-        ).query(route.path === '/queue' ? { limit: 100 } : {});
+        );
         // A refused session would hide every leak
         expect([route.path, res.status]).not.toEqual([route.path, 401]);
         const text = JSON.stringify(res.body) + (res.text ?? '');
@@ -544,11 +529,8 @@ describe('Who may call what (e2e)', () => {
       const { found } = await leaks(tokens.OTHER_PATIENT, own);
       expect(found).toEqual([]);
       for (const path of [
-        `/bookings/${ids.booking}`,
-        `/lab-orders/booking/${ids.booking}`,
-        `/lab-orders/${ids.labOrder}`,
-        `/billing/invoices/${ids.invoice}`,
-        `/billing/invoices/booking/${ids.booking}`,
+        `/visits/${ids.visit}`,
+        `/medical-records/patient/${ids.patient}/history`,
         `/lab-files/${file}`,
       ]) {
         const res = await call({ method: 'get', path }, tokens.OTHER_PATIENT);
@@ -558,7 +540,7 @@ describe('Who may call what (e2e)', () => {
 
     it('the treating doctor and the patient do receive the record', async () => {
       const doctor = await call(
-        { method: 'get', path: `/medical-records/${ids.booking}/results` },
+        { method: 'get', path: `/visits/${ids.visit}` },
         tokens.TREATING,
       );
       expect(doctor.status).toBe(200);
@@ -584,29 +566,15 @@ describe('Who may call what (e2e)', () => {
     });
 
     it('a doctor cannot read or change the visit of a colleague', async () => {
-      const visit = `/medical-records/${ids.booking}`;
       const attempts: [Route['method'], string, object?][] = [
-        ['get', `/bookings/${ids.booking}`],
-        ['get', `/queue/booking/${ids.booking}`],
-        ['get', `${visit}/results`],
-        ['get', `${visit}/prescription`],
         ['get', `/medical-records/patient/${ids.patient}/history`],
-        ['get', `/lab-orders/${ids.labOrder}`],
-        ['get', `/lab-orders/booking/${ids.booking}`],
-        ['get', `/visit-service-orders/${ids.serviceOrder}`],
         ['get', `/lab-files/${file}`],
-        ['patch', `${visit}/symptoms`, { chiefComplaint: 'x' }],
+        ['patch', `/bookings/${ids.booking}/no-show`],
         [
           'patch',
-          `${visit}/diagnose`,
-          { diagnosisCode: 'J00', diagnosisName: 'x' },
+          `/bookings/${ids.booking}/cancel`,
+          { reason: 'Người bệnh bận' },
         ],
-        ['patch', `/bookings/${ids.booking}/start`],
-        ['patch', `/bookings/${ids.booking}/no-show`],
-        ['patch', `/bookings/${ids.booking}/complete`, { doctorNotes: 'x' }],
-        ['patch', `/lab-orders/${ids.labOrder}/result`, { resultText: 'x' }],
-        ['delete', `/lab-orders/${ids.labOrder}`],
-        ['post', `${visit}/print`],
         ['get', `/visits/${ids.visit}`],
         ['put', `/visits/${ids.visit}/vitals`, { heartRate: 80 }],
         ['patch', `/visits/${ids.visit}/priority`, { urgent: true }],
@@ -643,7 +611,7 @@ describe('Who may call what (e2e)', () => {
       expect((await call(history, tokens.DOCTOR)).status).toBe(200);
       // Reading is not writing
       const edit = await call(
-        { method: 'patch', path: `/medical-records/${ids.booking}/symptoms` },
+        { method: 'put', path: `/visits/${ids.visit}/record` },
         tokens.DOCTOR,
       ).send({ chiefComplaint: 'x' });
       expect(edit.status).toBe(403);

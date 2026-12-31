@@ -104,30 +104,6 @@ export class BookingNotificationService {
   }
 
   /**
-   * Tell the cashiers that a payment is due after the consultation
-   */
-  async notifyCashiersOfPayment(
-    booking: BookingWithRelations,
-    serviceName: string,
-  ) {
-    return this.notificationsService.notifyRole({
-      role: StaffRole.CASHIER,
-      type: NotificationType.SYSTEM,
-      code: 'PAYMENT_DUE',
-      params: {
-        patientName: booking.patientProfile.fullName,
-        serviceId: booking.serviceId,
-        serviceName,
-      },
-      metadata: {
-        bookingId: booking.id,
-        serviceId: booking.serviceId,
-        type: 'PAYMENT_REQUIRED',
-      },
-    });
-  }
-
-  /**
    * Send status-specific confirmation (Legacy logic from status update)
    */
   async sendStatusSpecificNotification(booking: BookingWithRelations) {

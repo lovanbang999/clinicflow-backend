@@ -1,4 +1,4 @@
-import { Booking, BookingStatus, Prisma } from '@prisma/client';
+import { Booking, Prisma } from '@prisma/client';
 import {
   BookingDetail,
   BookingWithDuration,
@@ -6,18 +6,16 @@ import {
   ConfirmedBookingReminder,
 } from '../types/prisma-payload.types';
 import {
-  CreateDirectServiceBookingInput,
   CreateOnlinePreBookingInput,
   CreateReceptionistBookingInput,
 } from '../types/repository-input.types';
-import { UnbilledOrdersInclude } from 'src/core/database/types/prisma-payload.types';
+
+/** What the clinic decides about a booking itself; the rest follows the visit. */
+export type AppointmentStatus = 'CONFIRMED' | 'CANCELLED' | 'NO_SHOW';
 
 export const I_BOOKING_REPOSITORY = 'IBookingRepository';
 
 export interface IBookingRepository {
-  findManyBooking<T extends Prisma.BookingFindManyArgs>(
-    args: Prisma.SelectSubset<T, Prisma.BookingFindManyArgs>,
-  ): Promise<Prisma.BookingGetPayload<T>[]>;
   // === Schedules ===
   countActiveBookingsForDoctorInSlot(
     doctorId: string,
@@ -36,51 +34,18 @@ export interface IBookingRepository {
   createReceptionistBookingTransaction(
     input: CreateReceptionistBookingInput,
   ): Promise<BookingWithRelations>;
-  createDirectServiceBookingTransaction(
-    input: CreateDirectServiceBookingInput,
-  ): Promise<BookingWithRelations>;
   updateBookingStatus(
     bookingId: string,
-    status: BookingStatus,
+    status: AppointmentStatus,
     changedById: string | null,
     reason: string,
-    doctorNotes?: string,
   ): Promise<BookingWithRelations>;
-  countConfirmedBookingsForSlot(
-    doctorId: string,
-    date: Date,
-    timeSlot: string,
-  ): Promise<number>;
-
-  findBookingsPaginated(filterDto: {
-    patientProfileId?: string;
-    doctorId?: string;
-    serviceId?: string;
-    status?: BookingStatus;
-    date?: string;
-    search?: string;
-    page?: number;
-    limit?: number;
-  }): Promise<[BookingWithRelations[], number]>;
   findBookingById(id: string): Promise<BookingDetail | null>;
-  findBookingWithRelations(id: string): Promise<BookingWithRelations | null>;
   findBookingsByDoctorAndDate(
     doctorId: string,
     date: Date,
   ): Promise<BookingWithDuration[]>;
-  findAffectedBookingsForDateRange(
-    doctorId: string,
-    startDate: Date,
-    endDate: Date,
-  ): Promise<BookingWithRelations[]>;
   updateBookingEstimatedTime(id: string, estimatedTime: Date): Promise<void>;
-  // === Queues ===
-  // Generic delegates
-  count(args: Prisma.BookingCountArgs): Promise<number>;
-  findMany<T extends Prisma.BookingFindManyArgs>(
-    args: Prisma.SelectSubset<T, Prisma.BookingFindManyArgs>,
-  ): Promise<Prisma.BookingGetPayload<T>[]>;
-  update(args: Prisma.BookingUpdateArgs): Promise<Booking>;
   // Queue delegates
   // Custom methods to prevent Prisma leakage in BillingService
   findBookingForInvoiceCreation(
@@ -91,32 +56,6 @@ export interface IBookingRepository {
       patientProfile: { select: { id: true; fullName: true } };
     };
   }> | null>;
-  findBookingPatientProfileId(
-    bookingId: string,
-  ): Promise<Prisma.BookingGetPayload<{
-    select: { id: true; patientProfileId: true };
-  }> | null>;
-  findWorkspaceQueueBookings(params: {
-    todayStart: Date;
-    tomorrowStart: Date;
-    thirtyDaysAgo: Date;
-    search?: string;
-  }): Promise<
-    Prisma.BookingGetPayload<{
-      include: {
-        patientProfile: true;
-        doctor: { select: { fullName: true } };
-        invoices: {
-          include: { items: true };
-        };
-      } & typeof UnbilledOrdersInclude;
-    }>[]
-  >;
-  findTechnicians(): Promise<
-    Prisma.UserGetPayload<{
-      select: { id: true };
-    }>[]
-  >;
   countActiveWalkInBookings(
     doctorId: string,
     bookingDate: Date,
@@ -143,25 +82,4 @@ export interface IBookingRepository {
     fullName: string;
     user: { email: string | null } | null;
   } | null>;
-  findPatientLastAndNextBookings(
-    patientProfileIds: string[],
-    today: Date,
-  ): Promise<
-    [
-      Prisma.BookingGetPayload<{
-        select: {
-          patientProfileId: true;
-          bookingDate: true;
-          doctor: { select: { fullName: true } };
-        };
-      }>[],
-      Prisma.BookingGetPayload<{
-        select: {
-          patientProfileId: true;
-          bookingDate: true;
-          doctor: { select: { fullName: true } };
-        };
-      }>[],
-    ]
-  >;
 }

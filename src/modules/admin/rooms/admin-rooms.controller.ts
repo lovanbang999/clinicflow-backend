@@ -50,16 +50,6 @@ export class AdminRoomsController {
     return this.roomsService.create(dto);
   }
 
-  @Get(':id')
-  @ResponseMessage(MessageCodes.ROOM_RETRIEVED, 'Room retrieved successfully')
-  @ApiOperation({ summary: 'Get room by ID' })
-  @ApiParam({ name: 'id', description: 'Room UUID' })
-  @ApiResponse({ status: 200, description: 'Room retrieved successfully' })
-  @ApiResponse({ status: 404, description: 'Room not found' })
-  findOne(@Param('id') id: string) {
-    return this.roomsService.findOne(id);
-  }
-
   @Patch(':id')
   @ResponseMessage(MessageCodes.ROOM_UPDATED, 'Room updated successfully')
   @ApiOperation({ summary: 'Update room' })
@@ -80,14 +70,5 @@ export class AdminRoomsController {
   @ApiResponse({ status: 404, description: 'Room not found' })
   remove(@Param('id') id: string) {
     return this.roomsService.remove(id);
-  }
-
-  @Patch(':id/restore')
-  @ResponseMessage(MessageCodes.ROOM_RESTORED, 'Room restored successfully')
-  @ApiOperation({ summary: 'Restore a deactivated room' })
-  @ApiParam({ name: 'id', description: 'Room UUID' })
-  @ApiResponse({ status: 200, description: 'Room restored successfully' })
-  restore(@Param('id') id: string) {
-    return this.roomsService.restore(id);
   }
 }

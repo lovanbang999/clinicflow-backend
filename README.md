@@ -109,32 +109,29 @@ backend/
 │   │   ├── constants/         # Mã thông báo (MessageCodes)
 │   │   ├── decorators/        # @CurrentUser, @Roles, @Public,...
 │   │   ├── dto/ interfaces/ types/
-│   │   ├── exceptions/        # ApiException
-│   │   └── utils/             # Hàm thuần: ngày giờ, phân trang, sinh mã, tính tổng
+│   │   ├── exceptions/        # ApiException và danh sách mọi lỗi (errors/): mã, HTTP status, nội dung
+│   │   └── utils/             # Hàm thuần: ngày giờ, phân trang, sinh mã
 │   ├── core/                  # Hạ tầng kỹ thuật
 │   │   ├── database/          # Prisma, repository (interface + implementation), sinh số thứ tự
 │   │   ├── redis/             # Redis client và RedisService
 │   │   ├── storage/           # Cloudinary, tệp kết quả xét nghiệm
 │   │   └── guards/ filters/ interceptors/ pipes/
 │   └── modules/               # Các module nghiệp vụ
-│       ├── admin/             # Quản trị: người dùng, bác sĩ, phòng, thuốc, thống kê
+│       ├── admin/             # Quản trị: nhân viên, phòng, cài đặt
 │       ├── ai/                # Trợ lý AI và các công cụ tra cứu
 │       ├── analytics/         # Thống kê cho bệnh nhân và bác sĩ
 │       ├── auth/              # Đăng nhập, token, OTP
-│       ├── billing/           # Hóa đơn, thanh toán, xuất CSV
+│       ├── billing/           # Phí khám ghi sẵn cho lịch hẹn
 │       ├── bookings/          # Đặt lịch khám
 │       ├── categories/        # Danh mục dịch vụ
-│       ├── lab-orders/        # Xét nghiệm
-│       ├── medical-records/   # Bệnh án
+│       ├── medical-records/   # Tra cứu ICD-10, thuốc và lịch sử khám
 │       ├── notifications/     # Email và thông báo thời gian thực
 │       ├── queue/             # Hàng đợi
-│       ├── receptionist/      # Thống kê cho lễ tân
 │       ├── schedules/         # Lịch làm việc, ngày nghỉ, khung giờ trống
 │       ├── services/          # Dịch vụ khám
-│       ├── suggestions/       # Đề xuất khung giờ
 │       ├── upload/            # Tải tệp lên
-│       ├── users/             # Người dùng, bệnh nhân, kỹ thuật viên
-│       └── visit-service-orders/ # Chỉ định dịch vụ trong lượt khám
+│       ├── users/             # Tài khoản và hồ sơ nhân viên
+│       └── visits/            # Lượt khám: tiếp đón, khám, chỉ định, thu tiền, cấp thuốc
 ├── test/                      # Thư mục kiểm thử E2E
 ├── .env                       # File cấu hình môi trường (Cần tạo)
 ├── .env.example               # File cấu hình môi trường mẫu

@@ -229,24 +229,12 @@ describe('MailService', () => {
         .mockResolvedValue(undefined);
     });
 
-    it('sendVerificationEmail should call sendMail with email and code', async () => {
-      await service.sendVerificationEmail('user@x.com', 'John', '123456');
-
-      expect(sendMailSpy).toHaveBeenCalledWith(
-        'user@x.com',
-        expect.stringContaining('xác nhận') as string,
-        expect.any(String) as string,
-        'John',
-        '123456',
-      );
-    });
-
     it('writes in the language of the recipient', async () => {
-      await service.sendVerificationEmail('user@x.com', 'John', '123', 'en');
+      await service.sendPasswordResetEmail('user@x.com', 'John', '123', 'en');
 
       expect(sendMailSpy).toHaveBeenCalledWith(
         'user@x.com',
-        'Your confirmation code - Seedwell Clinic',
+        'Reset your password - Seedwell Clinic',
         expect.any(String) as string,
         'John',
         '123',
@@ -262,34 +250,6 @@ describe('MailService', () => {
         expect.any(String) as string,
         'John',
         '654321',
-      );
-    });
-
-    it('sendWelcomeEmail should call sendMail with email', async () => {
-      await service.sendWelcomeEmail('user@x.com', 'John');
-
-      expect(sendMailSpy).toHaveBeenCalledWith(
-        'user@x.com',
-        expect.stringContaining('Chào mừng') as string,
-        expect.any(String) as string,
-        'John',
-        undefined,
-      );
-    });
-
-    it('sendTemporaryPasswordEmail should call sendMail with email and tempPassword', async () => {
-      await service.sendTemporaryPasswordEmail(
-        'user@x.com',
-        'John',
-        'TempPass123',
-      );
-
-      expect(sendMailSpy).toHaveBeenCalledWith(
-        'user@x.com',
-        expect.stringContaining('Seedwell Clinic') as string,
-        expect.any(String) as string,
-        'John',
-        'TempPass123',
       );
     });
   });

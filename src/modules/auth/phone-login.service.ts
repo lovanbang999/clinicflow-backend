@@ -1,6 +1,5 @@
-import { HttpStatus, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { AccountType, Prisma } from '@prisma/client';
-import { MessageCodes } from 'src/common/constants/message-codes.const';
 import { dayOf } from 'src/common/dto/fields';
 import { ApiException } from 'src/common/exceptions/api.exception';
 import { currentLocale } from 'src/common/i18n/locale';
@@ -42,12 +41,7 @@ export class PhoneLoginService {
       return { ticket: await this.codes.giveTicket(checked.id) };
     }
     if (!user.isActive) {
-      throw new ApiException(
-        MessageCodes.ACCOUNT_INACTIVE,
-        'Account is inactive',
-        HttpStatus.UNAUTHORIZED,
-        'Login failed',
-      );
+      throw new ApiException('AUTH.LOGIN.ACCOUNT_INACTIVE');
     }
     return this.signIn(user);
   }
@@ -60,11 +54,11 @@ export class PhoneLoginService {
     const phone = await this.codes.phoneOfTicket(ticket);
     const dateOfBirth = dayOf(dto.dateOfBirth);
     const today = getClinicTodayUtc();
-    if (dateOfBirth > today) this.refuse('AUTH.PHONE.BIRTHDAY');
+    if (dateOfBirth > today) throw new ApiException('AUTH.PHONE.BIRTHDAY');
     if (ageOn(dateOfBirth, today) < ACCOUNT_AGE) {
-      this.refuse('AUTH.PHONE.TOO_YOUNG', { age: ACCOUNT_AGE });
+      throw new ApiException('AUTH.PHONE.TOO_YOUNG', { age: ACCOUNT_AGE });
     }
-    if (!dto.agrees) this.refuse('AUTH.PHONE.AGREE');
+    if (!dto.agrees) throw new ApiException('AUTH.PHONE.AGREE');
     const patientCode = await this.patientCodes.generate();
     const person = {
       fullName: dto.fullName,
@@ -83,7 +77,7 @@ export class PhoneLoginService {
         where: { ticketHash: this.codes.hash(ticket) },
         data: { ticketHash: null },
       });
-      if (count === 0) this.refuse('AUTH.PHONE.CODE_OVER');
+      if (count === 0) throw new ApiException('AUTH.PHONE.CODE_OVER');
       const created = await this.unlessTaken(() =>
         tx.user.create({
           data: {
@@ -153,23 +147,9 @@ export class PhoneLoginService {
         error instanceof Prisma.PrismaClientKnownRequestError &&
         error.code === 'P2002'
       ) {
-        throw new ApiException(
-          'AUTH.PHONE.IN_USE',
-          'Another account signs in with this number',
-          HttpStatus.CONFLICT,
-        );
+        throw new ApiException('AUTH.PHONE.IN_USE');
       }
       throw error;
     }
-  }
-
-  private refuse(code: string, params?: Record<string, number>): never {
-    throw new ApiException(
-      code,
-      'The account was not made',
-      HttpStatus.UNPROCESSABLE_ENTITY,
-      'The account was not made',
-      params,
-    );
   }
 }

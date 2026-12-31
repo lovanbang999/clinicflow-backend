@@ -3,8 +3,6 @@ import { CategoriesService } from './categories.service';
 import { I_CATALOG_REPOSITORY } from 'src/core/database/interfaces/catalog.repository.interface';
 import { RedisService } from 'src/core/redis/redis.service';
 import { ApiException } from 'src/common/exceptions/api.exception';
-import { HttpStatus } from '@nestjs/common';
-import { MessageCodes } from 'src/common/constants/message-codes.const';
 
 describe('CategoriesService', () => {
   let service: CategoriesService;
@@ -49,11 +47,7 @@ describe('CategoriesService', () => {
       });
 
       await expect(service.create(dto)).rejects.toThrow(
-        new ApiException(
-          MessageCodes.CATEGORY_CODE_EXISTS,
-          'Category code already exists',
-          HttpStatus.CONFLICT,
-        ),
+        new ApiException('CATEGORY.CREATE.CODE_EXISTS'),
       );
     });
 
@@ -143,11 +137,7 @@ describe('CategoriesService', () => {
       catalogRepositoryMock.findCategoryById.mockResolvedValue(null);
 
       await expect(service.findOne('cat-1')).rejects.toThrow(
-        new ApiException(
-          MessageCodes.CATEGORY_NOT_FOUND,
-          'Category not found',
-          HttpStatus.NOT_FOUND,
-        ),
+        new ApiException('CATEGORY.NOT_FOUND'),
       );
     });
   });
@@ -159,11 +149,7 @@ describe('CategoriesService', () => {
       catalogRepositoryMock.findCategoryById.mockResolvedValue(null);
 
       await expect(service.update('cat-1', dto)).rejects.toThrow(
-        new ApiException(
-          MessageCodes.CATEGORY_NOT_FOUND,
-          'Category not found',
-          HttpStatus.NOT_FOUND,
-        ),
+        new ApiException('CATEGORY.NOT_FOUND'),
       );
     });
 
@@ -177,11 +163,7 @@ describe('CategoriesService', () => {
       });
 
       await expect(service.update('cat-1', dto)).rejects.toThrow(
-        new ApiException(
-          MessageCodes.CATEGORY_CODE_EXISTS,
-          'Category code already exists',
-          HttpStatus.CONFLICT,
-        ),
+        new ApiException('CATEGORY.CREATE.CODE_EXISTS'),
       );
     });
 
@@ -215,11 +197,7 @@ describe('CategoriesService', () => {
       catalogRepositoryMock.findCategoryById.mockResolvedValue(null);
 
       await expect(service.remove('cat-1')).rejects.toThrow(
-        new ApiException(
-          MessageCodes.CATEGORY_NOT_FOUND,
-          'Category not found',
-          HttpStatus.NOT_FOUND,
-        ),
+        new ApiException('CATEGORY.NOT_FOUND'),
       );
     });
 
@@ -228,11 +206,7 @@ describe('CategoriesService', () => {
       catalogRepositoryMock.countServicesByCategory.mockResolvedValue(5);
 
       await expect(service.remove('cat-1')).rejects.toThrow(
-        new ApiException(
-          MessageCodes.CATEGORY_HAS_SERVICES,
-          'Cannot delete category with associated services',
-          HttpStatus.CONFLICT,
-        ),
+        new ApiException('CATEGORY.DELETE.HAS_SERVICES'),
       );
     });
 

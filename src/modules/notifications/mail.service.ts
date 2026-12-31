@@ -5,17 +5,11 @@ import { Resend } from 'resend';
 import { DEFAULT_LOCALE, Locale } from 'src/common/i18n/locale';
 import { translate } from 'src/common/i18n/translate';
 import { getBrandName } from 'src/config/brand.config';
-import { buildFrontendUrl } from 'src/config/frontend.config';
 import { EmailTemplateRenderer } from './utils/email-template.renderer';
 
 type MailProvider = 'nodemailer' | 'resend' | 'console';
 
-const TEMPLATE_NAMES = [
-  'verification',
-  'password-reset',
-  'welcome',
-  'welcome-temp-password',
-];
+const TEMPLATE_NAMES = ['password-reset'];
 
 @Injectable()
 export class MailService {
@@ -108,20 +102,6 @@ export class MailService {
     });
   }
 
-  /** Sends the code that confirms a new account. */
-  async sendVerificationEmail(
-    email: string,
-    fullName: string,
-    code: string,
-    locale: Locale = DEFAULT_LOCALE,
-  ): Promise<void> {
-    await this.sendTemplate('verification', 'verification', locale, {
-      to: email,
-      name: fullName,
-      code,
-    });
-  }
-
   /** Sends the code that allows a new password. */
   async sendPasswordResetEmail(
     email: string,
@@ -129,69 +109,20 @@ export class MailService {
     code: string,
     locale: Locale = DEFAULT_LOCALE,
   ): Promise<void> {
-    await this.sendTemplate('password-reset', 'passwordReset', locale, {
-      to: email,
-      name: fullName,
-      code,
-    });
-  }
-
-  /** Welcomes somebody who confirmed their account. */
-  async sendWelcomeEmail(
-    email: string,
-    fullName: string,
-    locale: Locale = DEFAULT_LOCALE,
-  ): Promise<void> {
-    await this.sendTemplate('welcome', 'welcome', locale, {
-      to: email,
-      name: fullName,
-      loginUrl: this.buildUrl(`/${locale}/login`),
-    });
-  }
-
-  /** Tells a patient the password of the account the clinic made for them. */
-  async sendTemporaryPasswordEmail(
-    email: string,
-    fullName: string,
-    tempPassword: string,
-    locale: Locale = DEFAULT_LOCALE,
-  ): Promise<void> {
-    await this.sendTemplate('welcome-temp-password', 'tempPassword', locale, {
-      to: email,
-      name: fullName,
-      email,
-      tempPassword,
-      loginUrl: this.buildUrl(`/${locale}/login`),
-    });
-  }
-
-  private async sendTemplate(
-    template: string,
-    texts: 'verification' | 'passwordReset' | 'welcome' | 'tempPassword',
-    locale: Locale,
-    data: {
-      to: string;
-      name: string;
-      code?: string;
-      email?: string;
-      tempPassword?: string;
-      loginUrl?: string;
-    },
-  ): Promise<void> {
-    const subject = translate(locale, `emails.${texts}.subject`, {
+    const subject = translate(locale, 'emails.passwordReset.subject', {
       brandName: getBrandName(),
     });
     const html = this.templates.render(
-      template,
+      'password-reset',
       {
-        ...data,
+        name: fullName,
+        code,
         subject,
-        subheader: translate(locale, `emails.${texts}.heading`),
+        subheader: translate(locale, 'emails.passwordReset.heading'),
       },
       locale,
     );
-    const { to, name, code, tempPassword } = data;
-    await this.sendMail(to, subject, html, name, code ?? tempPassword);
+    await this.sendMail(email, subject, html, fullName, code);
   }
 
   /**
@@ -297,12 +228,5 @@ export class MailService {
       ${safeCode ? `OTP/Temp Credential: ${safeCode}` : ''}
       ═══════════════════════════════════════
     `);
-  }
-
-  private buildUrl(path: string): string {
-    return buildFrontendUrl(
-      path,
-      this.configService.get<string>('FRONTEND_URL'),
-    );
   }
 }

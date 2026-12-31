@@ -1,6 +1,6 @@
 import { DEFAULT_LOCALE } from 'src/common/i18n/locale';
 import { translate } from 'src/common/i18n/translate';
-import { HttpStatus, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import {
   BookingPriority,
   AppointmentStatus,
@@ -190,11 +190,7 @@ export class VisitStore {
     await lockDoctor(tx, input.doctorId);
     const { bookingId } = input;
     if (bookingId && (await this.visitIdOfBooking(bookingId, tx))) {
-      throw new ApiException(
-        'BOOKING.ALREADY_IN_QUEUE',
-        'The patient has already arrived',
-        HttpStatus.CONFLICT,
-      );
+      throw new ApiException('BOOKING.ALREADY_IN_QUEUE');
     }
 
     if (bookingId) await this.requireExpected(tx, bookingId);
@@ -300,33 +296,8 @@ export class VisitStore {
       select: { appointment: true },
     });
     if (booking.appointment !== AppointmentStatus.BOOKED) {
-      throw new ApiException(
-        'BOOKING.INVALID_STATUS',
-        'This appointment is over or cancelled',
-        HttpStatus.CONFLICT,
-      );
+      throw new ApiException('BOOKING.INVALID_STATUS');
     }
-  }
-
-  /** An appointment for named services: they are kept until the patient comes. */
-  async planServices(
-    tx: Tx,
-    booking: { id: string; patientProfileId: string; doctorId: string },
-    services: OrderInput[],
-  ): Promise<void> {
-    const { id: bookingId, patientProfileId, doctorId } = booking;
-    const record = await tx.medicalRecord.create({
-      data: { bookingId, patientProfileId, doctorId },
-      select: { id: true },
-    });
-    await this.createOrders(tx, {
-      visitId: null,
-      bookingId,
-      patientProfileId,
-      medicalRecordId: record.id,
-      orderedBy: doctorId,
-      orders: services.map((service) => this.newOrder(service)),
-    });
   }
 
   private async plannedServices(
@@ -508,20 +479,6 @@ export class VisitStore {
     );
   }
 
-  /** TAKE, unless the patient is already in the room, or may be at the tests. */
-  async withDoctor(
-    tx: Tx,
-    visitId: string,
-    doctorId: string,
-    { orAtTests = false } = {},
-  ): Promise<void> {
-    await lockDoctor(tx, doctorId);
-    const { station } = (await this.read(tx, visitId)).state;
-    if (station === 'WITH_DOCTOR') return;
-    if (station === 'DIAGNOSTICS' && orAtTests) return;
-    await this.take(tx, visitId, doctorId);
-  }
-
   /** The visit of a booking. Whoever works on it before check-in checks it in. */
   async visitOfBooking(
     tx: Tx,
@@ -576,11 +533,7 @@ export class VisitStore {
       include: visitRows,
     });
     if (!row) {
-      throw new ApiException(
-        'VISIT.NOT_FOUND',
-        'Visit not found',
-        HttpStatus.NOT_FOUND,
-      );
+      throw new ApiException('VISIT.NOT_FOUND');
     }
     return { row, state: this.stateOf(row) };
   }
@@ -658,13 +611,7 @@ export class VisitStore {
         ),
     );
     if (again) {
-      throw new ApiException(
-        'VISIT.REPEAT_REASON',
-        `${again.name} is already ordered in this visit`,
-        HttpStatus.CONFLICT,
-        'Say why it is done again',
-        { service: again.name },
-      );
+      throw new ApiException('VISIT.REPEAT_REASON', { service: again.name });
     }
     const xray = inputs.find((input) => input.radiation);
     if (!xray) return;
@@ -674,18 +621,10 @@ export class VisitStore {
     });
     if (!mayBePregnant(patient, row.visitDate)) return;
     if (row.pregnant === null) {
-      throw new ApiException(
-        'VISIT.PREGNANCY_NEEDED',
-        'Ask whether the patient is pregnant before an X-ray',
-        HttpStatus.CONFLICT,
-      );
+      throw new ApiException('VISIT.PREGNANCY_NEEDED');
     }
     if (row.pregnant && !xray.radiationReason?.trim()) {
-      throw new ApiException(
-        'VISIT.XRAY_REASON',
-        'Say why the X-ray is needed in spite of the pregnancy',
-        HttpStatus.CONFLICT,
-      );
+      throw new ApiException('VISIT.XRAY_REASON');
     }
   }
 
@@ -696,15 +635,7 @@ export class VisitStore {
   ): VisitState {
     const result = moveVisit(state, event, config);
     if (result.ok) return result.state;
-    throw new ApiException(
-      result.code,
-      result.reason,
-      result.code.endsWith('_NOT_FOUND')
-        ? HttpStatus.NOT_FOUND
-        : HttpStatus.CONFLICT,
-      'This is not possible now',
-      result.params,
-    );
+    throw new ApiException(result.code, result.params);
   }
 
   private stateOf(row: VisitRow): VisitState {
@@ -967,12 +898,7 @@ export class VisitStore {
       SELECT id FROM cash_shifts
       WHERE "cashierId" = ${cashierId} AND status = 'OPEN' FOR SHARE`;
     if (!shift && method === PaymentMethod.CASH) {
-      throw new ApiException(
-        'CASHIER.NO_SHIFT',
-        'Open a shift before taking or giving back cash',
-        HttpStatus.CONFLICT,
-        'No money was booked',
-      );
+      throw new ApiException('CASHIER.NO_SHIFT');
     }
     return shift?.id ?? null;
   }

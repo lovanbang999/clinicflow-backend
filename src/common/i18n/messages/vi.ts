@@ -307,40 +307,16 @@ export const vi = {
         'Bạn có thể đổi hoặc hủy miễn phí trong mục Lịch hẹn cho đến giờ hẹn.',
       help: 'Nếu có thắc mắc, vui lòng liên hệ phòng khám để được hỗ trợ.',
     },
-    verification: {
-      subject: 'Mã xác nhận đăng ký - {brandName}',
-      heading: 'Xác nhận tài khoản',
-      intro:
-        'Cảm ơn bạn đã đăng ký tài khoản tại {brandName}. Vui lòng dùng mã dưới đây để xác nhận email:',
-      warningTitle: 'Lưu ý',
-      warning:
-        'Mã có hiệu lực trong 15 phút. Vui lòng không đưa mã này cho bất kỳ ai.',
-      ignore: 'Nếu bạn không đăng ký tài khoản, vui lòng bỏ qua email này.',
-    },
     passwordReset: {
       subject: 'Đặt lại mật khẩu - {brandName}',
       heading: 'Đặt lại mật khẩu',
       intro:
         'Chúng tôi nhận được yêu cầu đặt lại mật khẩu cho tài khoản của bạn tại {brandName}. Vui lòng dùng mã dưới đây:',
+      warningTitle: 'Lưu ý',
+      warning:
+        'Mã có hiệu lực trong 15 phút. Vui lòng không đưa mã này cho bất kỳ ai.',
       ignore:
         'Nếu bạn không yêu cầu việc này, vui lòng bỏ qua email. Mật khẩu của bạn vẫn giữ nguyên.',
-    },
-    welcome: {
-      subject: 'Chào mừng bạn đến với {brandName}',
-      heading: 'Tài khoản đã sẵn sàng',
-      intro: 'Tài khoản của bạn tại {brandName} đã được kích hoạt. Bạn có thể:',
-      book: 'Đặt lịch khám trực tuyến với bác sĩ và khung giờ bạn chọn.',
-      queue: 'Theo dõi số thứ tự và thời gian chờ dự kiến.',
-      records: 'Xem lại bệnh án, kết quả xét nghiệm, đơn thuốc và hóa đơn.',
-      action: 'Đăng nhập',
-    },
-    tempPassword: {
-      subject: 'Tài khoản {brandName} của bạn đã sẵn sàng',
-      heading: 'Tài khoản và mật khẩu tạm thời',
-      intro:
-        'Nhân viên phòng khám đã tạo tài khoản {brandName} cho bạn. Thông tin đăng nhập:',
-      warning: 'Bạn cần đổi mật khẩu này trong lần đăng nhập đầu tiên.',
-      action: 'Đăng nhập và đổi mật khẩu',
     },
     bookingConfirmation: {
       subject: 'Đã xác nhận lịch hẹn - {brandName}',
@@ -352,13 +328,6 @@ export const vi = {
       pending: 'Chúng tôi đã nhận lịch hẹn của bạn và đang sắp xếp lịch khám.',
       confirmedTitle: 'Đã xác nhận',
       confirmed: 'Lịch hẹn của bạn tại {brandName} đã được xác nhận.',
-    },
-    queuePromotion: {
-      subject: 'Lịch hẹn của bạn đã được xác nhận - {brandName}',
-      heading: 'Xác nhận lịch hẹn',
-      statusTitle: 'Đã xác nhận',
-      status:
-        'Đã có chỗ trống. Lịch hẹn của bạn chuyển từ danh sách chờ sang xác nhận.',
     },
     bookingCancellation: {
       subject: 'Lịch hẹn đã hủy - {brandName}',
@@ -388,14 +357,6 @@ export const vi = {
       intro:
         'Cảm ơn bạn đã đến {brandName}. Hồ sơ của bạn đã sẵn sàng. Hãy đăng nhập để xem.',
       action: 'Xem hồ sơ',
-    },
-    invoice: {
-      subject: 'Hóa đơn {invoiceNumber} - {brandName}',
-      heading: 'Hóa đơn dịch vụ',
-      intro: 'Đây là hóa đơn cho các dịch vụ bạn đã dùng tại {brandName}.',
-      details: 'Thông tin hóa đơn',
-      action: 'Xem hóa đơn',
-      help: 'Nếu có thắc mắc về chi phí, vui lòng liên hệ quầy thu ngân.',
     },
   },
 

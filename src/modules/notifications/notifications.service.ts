@@ -4,7 +4,6 @@ import { ConfigService } from '@nestjs/config';
 import { NotificationsGateway } from './notifications.gateway';
 import {
   NotificationType,
-  InvoiceType,
   NotificationChannel,
   Prisma,
   StaffRole,
@@ -23,14 +22,11 @@ import { buildFrontendUrl } from 'src/config/frontend.config';
 import { currentLocale, Locale } from 'src/common/i18n/locale';
 import { NotificationCode } from 'src/common/i18n/messages';
 import {
-  formatDate,
   formatDateWithWeekday,
-  formatMoney,
   isNotificationCode,
   MessageKey,
   MessageParams,
   renderNotification,
-  term,
   translate,
 } from 'src/common/i18n/translate';
 import { CatalogueTranslationsService } from 'src/modules/catalogue/catalogue-translations.service';
@@ -65,12 +61,10 @@ interface NotificationContent {
 
 type EmailTexts =
   | 'bookingConfirmation'
-  | 'queuePromotion'
   | 'bookingCancellation'
   | 'bookingMoved'
   | 'bookingReminder'
-  | 'postVisit'
-  | 'invoice';
+  | 'postVisit';
 
 const TEMPLATE_NAMES = [
   'booking-confirmation',
@@ -78,8 +72,6 @@ const TEMPLATE_NAMES = [
   'booking-moved',
   'booking-reminder',
   'post-visit',
-  'invoice',
-  'queue-promotion',
 ];
 
 @Injectable()
@@ -225,16 +217,6 @@ export class NotificationsService {
     });
   }
 
-  /** A place became free for somebody on the waiting list. */
-  async sendQueuePromotion(data: BookingEmailData): Promise<void> {
-    await this.sendAboutBooking('queue promotion', data, {
-      template: 'queue-promotion',
-      texts: 'queuePromotion',
-      code: 'BOOKING_PROMOTED',
-      type: NotificationType.BOOKING_CONFIRMED,
-    });
-  }
-
   async sendBookingCancellation(data: BookingEmailData): Promise<void> {
     await this.sendAboutBooking('booking cancellation', data, {
       template: 'booking-cancellation',
@@ -284,44 +266,6 @@ export class NotificationsService {
       });
     } catch (error) {
       this.logger.error('Failed to send post-visit email:', error);
-    }
-  }
-
-  async sendInvoiceEmail(data: {
-    patientId?: string; // Added to link in-app notification
-    patientName: string;
-    patientEmail: string;
-    invoiceNumber: string;
-    invoiceDate: Date;
-    invoiceType: InvoiceType;
-    totalAmount: number;
-  }): Promise<void> {
-    try {
-      const { invoiceNumber, invoiceType } = data;
-      const locale = await this.recipientLocale(data);
-      await this.sendEmail(locale, data.patientEmail, {
-        template: 'invoice',
-        texts: 'invoice',
-        name: data.patientName,
-        values: {
-          invoiceNumber,
-          invoiceDate: formatDate(locale, data.invoiceDate),
-          invoiceType: term(locale, 'invoiceType', invoiceType),
-          totalAmount: formatMoney(locale, data.totalAmount),
-          invoiceUrl: this.buildUrl(locale, '/patient/invoices'),
-        },
-      });
-      if (data.patientId) {
-        await this.createInAppNotification({
-          userId: data.patientId,
-          code: 'INVOICE_ISSUED',
-          params: { invoiceNumber, invoiceType },
-          type: NotificationType.INVOICE_ISSUED,
-          metadata: { invoiceNumber },
-        });
-      }
-    } catch (error) {
-      this.logger.error('Failed to send invoice email:', error);
     }
   }
 

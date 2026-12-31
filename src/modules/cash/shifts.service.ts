@@ -1,4 +1,4 @@
-import { HttpStatus, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { CashShift, PaymentMethod, Prisma, StaffRole } from '@prisma/client';
 import { ApiException } from 'src/common/exceptions/api.exception';
 import type { AuthUser } from 'src/common/types/express';
@@ -51,13 +51,9 @@ export class ShiftsService {
   async open({ openingCash, note }: OpenShiftDto, user: AuthUser) {
     const expectedOpening = await this.leftBefore();
     if (openingCash !== expectedOpening && !note) {
-      throw new ApiException(
-        'CASHIER.OPENING_NOTE',
-        'Say why the drawer does not hold what was left',
-        HttpStatus.UNPROCESSABLE_ENTITY,
-        'The shift was not opened',
-        { amount: expectedOpening },
-      );
+      throw new ApiException('CASHIER.OPENING_NOTE', {
+        amount: expectedOpening,
+      });
     }
     const prefix = `CA${getClinicCompactDateString().slice(2)}-`;
     try {
@@ -78,11 +74,7 @@ export class ShiftsService {
         error instanceof Prisma.PrismaClientKnownRequestError &&
         error.code === 'P2002'
       ) {
-        throw new ApiException(
-          'CASHIER.SHIFT_OPEN',
-          'You already have an open shift',
-          HttpStatus.CONFLICT,
-        );
+        throw new ApiException('CASHIER.SHIFT_OPEN');
       }
       throw error;
     }
@@ -110,20 +102,13 @@ export class ShiftsService {
         dto.countedTransfer !== totals.transfer ||
         dto.countedCard !== totals.card;
       if (isDifferent && (dto.differenceReason ?? '').length < 5) {
-        throw new ApiException(
-          'CASHIER.DIFFERENCE_REASON',
-          'The count differs from the receipts: say why',
-          HttpStatus.UNPROCESSABLE_ENTITY,
-          'The shift stays open',
-          { expected: expectedCash, counted: countedCash },
-        );
+        throw new ApiException('CASHIER.DIFFERENCE_REASON', {
+          expected: expectedCash,
+          counted: countedCash,
+        });
       }
       if (dto.leftInDrawer > countedCash) {
-        throw new ApiException(
-          'CASHIER.LEFT_TOO_MUCH',
-          'More would stay than there is',
-          HttpStatus.UNPROCESSABLE_ENTITY,
-        );
+        throw new ApiException('CASHIER.LEFT_TOO_MUCH');
       }
       await tx.cashShift.update({
         where: { id: shift.id },
@@ -154,11 +139,7 @@ export class ShiftsService {
       data: { status: 'HANDED_OVER', receivedAt: new Date() },
     });
     if (count === 0) {
-      throw new ApiException(
-        'CASHIER.NOT_RECEIVER',
-        'This shift is not waiting for you',
-        HttpStatus.CONFLICT,
-      );
+      throw new ApiException('CASHIER.NOT_RECEIVER');
     }
     return this.detail(id);
   }
@@ -277,18 +258,10 @@ export class ShiftsService {
       select: { id: true },
     });
     if (receiver && id !== cashierId) return;
-    throw new ApiException(
-      'CASHIER.WRONG_RECEIVER',
-      'Hand over to the owner or another cashier',
-      HttpStatus.UNPROCESSABLE_ENTITY,
-    );
+    throw new ApiException('CASHIER.WRONG_RECEIVER');
   }
 
   private refuseNone(): never {
-    throw new ApiException(
-      'CASHIER.NO_SHIFT',
-      'There is no open shift',
-      HttpStatus.CONFLICT,
-    );
+    throw new ApiException('CASHIER.NO_SHIFT');
   }
 }

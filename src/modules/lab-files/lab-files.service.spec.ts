@@ -1,4 +1,3 @@
-import { NotFoundException } from '@nestjs/common';
 import { StaffRole } from '@prisma/client';
 import { fakeAccess } from 'src/modules/access/testing/fake-access';
 import { patientUser, staffUser } from 'src/common/testing/auth-user';
@@ -110,11 +109,11 @@ describe('LabFilesService', () => {
     const technician = staffUser('TECHNICIAN');
     storage.read.mockResolvedValue(null);
     await expect(service.getFile(name, technician)).rejects.toThrow(
-      NotFoundException,
+      'UPLOAD.NOT_FOUND',
     );
     storage.isValidName.mockReturnValue(false);
     await expect(service.getFile(name, patientUser())).rejects.toThrow(
-      NotFoundException,
+      'UPLOAD.NOT_FOUND',
     );
   });
 });

@@ -2,8 +2,6 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { ServicesService } from './services.service';
 import { I_CATALOG_REPOSITORY } from 'src/core/database/interfaces/catalog.repository.interface';
 import { RedisService } from 'src/core/redis/redis.service';
-import { ApiException } from 'src/common/exceptions/api.exception';
-import { MessageCodes } from 'src/common/constants/message-codes.const';
 
 describe('ServicesService', () => {
   let service: ServicesService;
@@ -13,12 +11,8 @@ describe('ServicesService', () => {
   beforeEach(async () => {
     catalogRepositoryMock = {
       findCategoryById: jest.fn(),
-      findServiceByName: jest.fn(),
-      createService: jest.fn(),
       findServicesWithFilters: jest.fn(),
-      findServiceDetailById: jest.fn(),
       findServiceById: jest.fn(),
-      updateService: jest.fn(),
     };
 
     redisServiceMock = {
@@ -91,33 +85,6 @@ describe('ServicesService', () => {
         catalogRepositoryMock.findServicesWithFilters,
       ).toHaveBeenCalledWith(filters);
       expect(result).toEqual(mockServices);
-    });
-  });
-
-  describe('findOne', () => {
-    it('should return service detail if exists', async () => {
-      const mockDetail = { id: 'svc-id', name: 'Service Name' };
-      catalogRepositoryMock.findServiceDetailById.mockResolvedValue(mockDetail);
-
-      const result = await service.findOne('svc-id');
-
-      expect(catalogRepositoryMock.findServiceDetailById).toHaveBeenCalledWith(
-        'svc-id',
-      );
-      expect(result).toEqual(mockDetail);
-    });
-
-    it('should throw ApiException if service not found', async () => {
-      catalogRepositoryMock.findServiceDetailById.mockResolvedValue(null);
-
-      await expect(service.findOne('svc-id')).rejects.toThrow(
-        new ApiException(
-          MessageCodes.SERVICE_NOT_FOUND,
-          'Service not found',
-          404,
-          'Service retrieval failed',
-        ),
-      );
     });
   });
 });

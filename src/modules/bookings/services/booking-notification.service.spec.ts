@@ -227,26 +227,6 @@ describe('BookingNotificationService', () => {
     });
   });
 
-  describe('notifyCashiersOfPayment', () => {
-    it('should notify the cashiers with correct payload', async () => {
-      const booking = makeBooking();
-
-      await service.notifyCashiersOfPayment(booking as never, 'X-Ray');
-
-      expect(mockNotifications.notifyRole).toHaveBeenCalledWith(
-        expect.objectContaining({
-          role: 'CASHIER',
-          code: 'PAYMENT_DUE',
-          params: expect.objectContaining({ serviceName: 'X-Ray' }) as object,
-          metadata: expect.objectContaining({
-            bookingId: 'booking-1',
-            type: 'PAYMENT_REQUIRED',
-          }) as Record<string, unknown>,
-        }),
-      );
-    });
-  });
-
   describe('sendStatusSpecificNotification', () => {
     it('should call sendBookingConfirmation when status is CONFIRMED', async () => {
       const booking = makeBooking({ status: BookingStatus.CONFIRMED });

@@ -1,9 +1,4 @@
-import {
-  HttpStatus,
-  Injectable,
-  Logger,
-  OnApplicationBootstrap,
-} from '@nestjs/common';
+import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { PriceChange, PricedKind, Prisma } from '@prisma/client';
 import { dayOf } from 'src/common/dto/fields';
@@ -62,21 +57,13 @@ export class PricesService implements OnApplicationBootstrap {
     const today = getClinicTodayUtc();
     const from = effectiveFrom ? dayOf(effectiveFrom) : today;
     if (from < today) {
-      throw new ApiException(
-        'PRICE.PAST',
-        'A price cannot start on a day that is over',
-        HttpStatus.UNPROCESSABLE_ENTITY,
-      );
+      throw new ApiException('PRICE.PAST');
     }
     const startsNow = from.getTime() === today.getTime();
     const before = await this.prisma.$transaction(async (tx) => {
       const before = await this.priceNow(tx, { kind, refId });
       if (startsNow && before === price) {
-        throw new ApiException(
-          'PRICE.SAME',
-          'This is already the price',
-          HttpStatus.CONFLICT,
-        );
+        throw new ApiException('PRICE.SAME');
       }
       // A second price for the same day takes the place of the first
       await tx.priceChange.updateMany({
@@ -121,11 +108,7 @@ export class PricesService implements OnApplicationBootstrap {
     });
     const change = await this.prisma.priceChange.findUnique({ where: { id } });
     if (count === 0 || !change) {
-      throw new ApiException(
-        'PRICE.STARTED',
-        'This price has started already',
-        HttpStatus.CONFLICT,
-      );
+      throw new ApiException('PRICE.STARTED');
     }
     await this.audit.record(user, {
       action: 'PRICE_CHANGE',
@@ -177,11 +160,7 @@ export class PricesService implements OnApplicationBootstrap {
   private async priceNow(tx: Tx, { kind, refId }: Target) {
     const found = await this.find(tx, kind, refId);
     if (!found) {
-      throw new ApiException(
-        'PRICE.UNKNOWN',
-        'This is not in the catalogue',
-        HttpStatus.NOT_FOUND,
-      );
+      throw new ApiException('PRICE.UNKNOWN');
     }
     return found.price === null ? null : Number(found.price);
   }

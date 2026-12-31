@@ -1,4 +1,4 @@
-import { HttpStatus, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { CallKind, CallResult, Prisma } from '@prisma/client';
 import { ApiException } from 'src/common/exceptions/api.exception';
 import type { AuthUser } from 'src/common/types/express';
@@ -107,18 +107,10 @@ export class CallsService {
   async record(id: string, { result, note }: CallAttemptDto, user: AuthUser) {
     const task = await this.prisma.callTask.findUnique({ where: { id } });
     if (!task || task.doneAt) {
-      throw new ApiException(
-        'CALL.DONE',
-        'Somebody has already made this call',
-        HttpStatus.CONFLICT,
-      );
+      throw new ApiException('CALL.DONE');
     }
     if (!CALL_RESULTS[task.kind].includes(result)) {
-      throw new ApiException(
-        'CALL.WRONG_RESULT',
-        'This result does not fit the reason of the call',
-        HttpStatus.UNPROCESSABLE_ENTITY,
-      );
+      throw new ApiException('CALL.WRONG_RESULT');
     }
     if (result === 'TEXT_SENT')
       await this.requireConsent(task.patientProfileId);
@@ -147,11 +139,7 @@ export class CallsService {
       select: { allowsReminders: true },
     });
     if (patient.allowsReminders) return;
-    throw new ApiException(
-      'CALL.NO_CONSENT',
-      'The patient has not agreed to messages. Please call',
-      HttpStatus.CONFLICT,
-    );
+    throw new ApiException('CALL.NO_CONSENT');
   }
 
   // ── Which calls there are today ────────────────────────────────────────

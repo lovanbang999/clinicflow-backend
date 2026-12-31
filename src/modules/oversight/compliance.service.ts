@@ -1,4 +1,4 @@
-import { HttpStatus, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { DataRequest, Prisma } from '@prisma/client';
 import { dayOf } from 'src/common/dto/fields';
 import { ApiException } from 'src/common/exceptions/api.exception';
@@ -144,21 +144,13 @@ export class ComplianceService {
     const today = getClinicDateString();
     const receivedOn = dto.receivedOn ?? today;
     if (receivedOn > today) {
-      throw new ApiException(
-        'PRIVACY.RECEIVED',
-        'The request cannot arrive after today',
-        HttpStatus.UNPROCESSABLE_ENTITY,
-      );
+      throw new ApiException('PRIVACY.RECEIVED');
     }
     const patient = await this.prisma.patientProfile.count({
       where: { id: dto.patientProfileId },
     });
     if (patient === 0) {
-      throw new ApiException(
-        'PATIENT.NOT_FOUND',
-        'Patient not found',
-        HttpStatus.NOT_FOUND,
-      );
+      throw new ApiException('PATIENT.NOT_FOUND');
     }
     const prefix = `YC${today.slice(2, 4)}-`;
     const request = await this.prisma.dataRequest.create({
@@ -187,11 +179,7 @@ export class ComplianceService {
     });
     const request = await this.prisma.dataRequest.findUnique({ where: { id } });
     if (count === 0 || !request) {
-      throw new ApiException(
-        'PRIVACY.DONE',
-        'This request was answered already',
-        HttpStatus.CONFLICT,
-      );
+      throw new ApiException('PRIVACY.DONE');
     }
     await this.log(user, 'DATA_REQUEST_DONE', request, { ...dto });
     return this.requests();

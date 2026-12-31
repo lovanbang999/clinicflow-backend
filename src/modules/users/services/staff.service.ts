@@ -1,11 +1,9 @@
-import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { AccountType, Prisma, StaffRole, User } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
-import { MessageCodes } from 'src/common/constants/message-codes.const';
 import { ApiException } from 'src/common/exceptions/api.exception';
 import { LICENSED_ROLES } from 'src/common/permissions/permissions';
 import type { AuthUser } from 'src/common/types/express';
-import { buildPagination } from 'src/common/utils/pagination.util';
 import { generateTemporaryPassword } from 'src/common/utils/password.util';
 import {
   I_TOKEN_REPOSITORY,
@@ -18,7 +16,6 @@ import {
 import { PrismaService } from 'src/core/database/prisma/prisma.service';
 import { AuditService } from 'src/modules/access/audit.service';
 import { CreateStaffDto, DoctorDetailsDto } from '../dto/create-staff.dto';
-import { FilterUserDto } from '../dto/filter-user.dto';
 import { UpdateStaffDto } from '../dto/update-staff.dto';
 import { UsersService } from '../users.service';
 
@@ -37,26 +34,11 @@ export class StaffService {
     private readonly prisma: PrismaService,
   ) {}
 
-  async findAll(filter: FilterUserDto) {
-    const { page = 1, limit = 10 } = filter;
-    const [users, total] =
-      await this.userRepository.findUsersWithPagination(filter);
-    return { users, pagination: buildPagination(total, page, limit) };
-  }
-
-  getStatistics() {
-    return this.userRepository.getUserStatistics();
-  }
-
   async findOne(id: string): Promise<User> {
     const user = await this.userRepository.findById(id);
     // Patients are not managed here, so the owner does not see them either
     if (!user || user.accountType !== AccountType.STAFF || user.deletedAt) {
-      throw new ApiException(
-        MessageCodes.USER_NOT_FOUND,
-        'Staff member not found',
-        HttpStatus.NOT_FOUND,
-      );
+      throw new ApiException('USER.NOT_FOUND');
     }
     return user;
   }
@@ -202,12 +184,6 @@ export class StaffService {
     return null;
   }
 
-  remove(id: string) {
-    return this.findOne(id).then((existing) =>
-      this.deactivate(existing, { isActive: false, deletedAt: new Date() }),
-    );
-  }
-
   /** For somebody who forgot theirs: the owner hands over a new one. */
   async resetPassword(actor: AuthUser, id: string) {
     await this.findOne(id);
@@ -252,13 +228,7 @@ export class StaffService {
       select: { fullName: true },
     });
     if (!other) return;
-    throw new ApiException(
-      'USER.ONE_LEAD',
-      `${other.fullName} is the clinical lead already`,
-      HttpStatus.CONFLICT,
-      undefined,
-      { name: other.fullName },
-    );
+    throw new ApiException('USER.ONE_LEAD', { name: other.fullName });
   }
 
   private async setServices(
@@ -284,11 +254,7 @@ export class StaffService {
 
   private assertOwnerLeft(result: User | 'LAST_OWNER'): User {
     if (result !== 'LAST_OWNER') return result;
-    throw new ApiException(
-      MessageCodes.USER_LAST_OWNER,
-      'The clinic needs at least one active owner',
-      HttpStatus.CONFLICT,
-    );
+    throw new ApiException('USER.ROLES.LAST_OWNER');
   }
 
   private assertLicensed(
@@ -298,11 +264,7 @@ export class StaffService {
   ) {
     if ((number && issuedAt) || !roles.some((r) => LICENSED_ROLES.includes(r)))
       return;
-    throw new ApiException(
-      MessageCodes.USER_LICENSE_REQUIRED,
-      'This role needs a practising certificate number and its issue date',
-      HttpStatus.BAD_REQUEST,
-    );
+    throw new ApiException('USER.LICENSE.REQUIRED');
   }
 
   /** Clear messages for the usual clashes; the database has the last word. */
@@ -317,11 +279,7 @@ export class StaffService {
     if (phone && phone !== current?.phone) {
       const other = await this.userRepository.findByPhone(phone);
       if (other && other.accountType === AccountType.STAFF) {
-        throw new ApiException(
-          MessageCodes.USER_PHONE_EXISTS,
-          'Phone number already exists',
-          HttpStatus.CONFLICT,
-        );
+        throw new ApiException('USER.PHONE.EXISTS');
       }
     }
     if (
@@ -329,22 +287,14 @@ export class StaffService {
       email !== current?.email &&
       (await this.userRepository.findByEmail(email))
     ) {
-      throw new ApiException(
-        MessageCodes.USER_EMAIL_EXISTS,
-        'Email already exists',
-        HttpStatus.CONFLICT,
-      );
+      throw new ApiException('USER.EMAIL.EXISTS');
     }
     if (
       username &&
       username !== current?.username &&
       (await this.userRepository.isUsernameTaken(username))
     ) {
-      throw new ApiException(
-        MessageCodes.USER_USERNAME_EXISTS,
-        'Username already exists',
-        HttpStatus.CONFLICT,
-      );
+      throw new ApiException('USER.USERNAME.EXISTS');
     }
   }
 

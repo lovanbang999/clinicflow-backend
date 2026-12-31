@@ -25,11 +25,8 @@ import {
   withRefreshCookie,
 } from 'src/config/refresh-cookie.config';
 import { AuthService } from './auth.service';
-import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
 import { StaffLoginDto } from './dto/staff-login.dto';
-import { VerifyEmailDto } from './dto/verify-email.dto';
-import { ResendOtpDto } from './dto/resend-otp.dto';
 import { ForgotPasswordDto } from './dto/forgot-password.dto';
 import { VerifyOtpDto } from './dto/verify-otp.dto';
 import { ResetPasswordDto } from './dto/reset-password.dto';
@@ -43,83 +40,6 @@ import { MessageCodes } from 'src/common/constants/message-codes.const';
 @Controller('auth')
 export class AuthController {
   constructor(private readonly authService: AuthService) {}
-
-  @Public()
-  @Throttle({
-    short: { ttl: 60000, limit: 5 },
-    medium: { ttl: 3600000, limit: 20 },
-  })
-  @Post('register')
-  @HttpCode(HttpStatus.CREATED)
-  @ResponseMessage(
-    MessageCodes.REGISTER_SUCCESS,
-    'Registration successful! Please check your email for verification code.',
-  )
-  @ApiOperation({
-    summary: 'Register a new user (PATIENT role) - Sends OTP to email',
-  })
-  @ApiResponse({
-    status: 201,
-    description: 'Registration successful, OTP sent to email',
-  })
-  @ApiResponse({
-    status: 409,
-    description: 'Email already registered',
-  })
-  async register(@Body() registerDto: RegisterDto) {
-    return this.authService.register(registerDto);
-  }
-
-  @Public()
-  @Throttle({
-    short: { ttl: 60000, limit: 5 },
-    medium: { ttl: 3600000, limit: 15 },
-  })
-  @Post('verify-email')
-  @HttpCode(HttpStatus.OK)
-  @ResponseMessage(MessageCodes.VERIFY_SUCCESS, 'Email verified successfully!')
-  @ApiOperation({ summary: 'Verify email with OTP code' })
-  @ApiResponse({
-    status: 200,
-    description: 'Email verified successfully, returns tokens',
-  })
-  @ApiResponse({
-    status: 400,
-    description: 'Invalid or expired OTP',
-  })
-  async verifyEmail(
-    @Body() verifyEmailDto: VerifyEmailDto,
-    @Res({ passthrough: true }) res: Response,
-  ) {
-    return withRefreshCookie(
-      res,
-      await this.authService.verifyEmail(verifyEmailDto),
-    );
-  }
-
-  @Public()
-  @Throttle({
-    short: { ttl: 60000, limit: 1 },
-    medium: { ttl: 3600000, limit: 5 },
-  })
-  @Post('resend-otp')
-  @HttpCode(HttpStatus.OK)
-  @ResponseMessage(
-    MessageCodes.RESEND_OTP_SUCCESS,
-    'Verification code sent successfully!',
-  )
-  @ApiOperation({ summary: 'Resend OTP verification code' })
-  @ApiResponse({
-    status: 200,
-    description: 'OTP sent successfully',
-  })
-  @ApiResponse({
-    status: 404,
-    description: 'User not found',
-  })
-  async resendOtp(@Body() resendOtpDto: ResendOtpDto) {
-    return this.authService.resendOtp(resendOtpDto);
-  }
 
   @Public()
   @Throttle({

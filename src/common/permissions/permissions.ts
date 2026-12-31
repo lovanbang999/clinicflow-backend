@@ -22,7 +22,6 @@ export const PERMISSIONS = [
   'patient.contact', // phone, email, address, national ID, insurance number
   'patient.edit',
   'patient.health.edit', // allergies and long-term conditions on the profile
-  'patient.export',
   'patient.merge', // two profiles of one person
   // Medical records
   'emr.read', // for doctors: only patients in their care, see PatientAccessService
@@ -64,7 +63,6 @@ export const PERMISSIONS = [
   'timeoff.approve',
   // Figures
   'report.own',
-  'report.frontdesk',
   'report.cashdesk',
   'report.revenue',
 ] as const;
@@ -90,7 +88,6 @@ export const ROLE_PERMISSIONS: Record<StaffRole, readonly Permission[]> = {
     'order.read',
     'schedule.read',
     'incident.report',
-    'report.frontdesk',
   ],
   CASHIER: [
     'account.self',
@@ -163,7 +160,6 @@ export const ROLE_PERMISSIONS: Record<StaffRole, readonly Permission[]> = {
     'patient.contact',
     'patient.edit',
     'patient.health.edit',
-    'patient.export',
     'patient.merge',
     'emr.read',
     'emr.read.all',

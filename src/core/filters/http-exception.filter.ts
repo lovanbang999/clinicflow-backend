@@ -7,16 +7,11 @@ import {
 import { Response } from 'express';
 import { ApiResponse } from 'src/common/interfaces/api-response.interface';
 
-type ApiResponseLike = {
-  success: boolean;
-  messageCode: string;
-};
-
 type HttpExceptionResponseObject = {
   message?: string | string[];
   error?: string;
   statusCode?: number;
-  /** Set by coded() and by the ValidationPipe. */
+  /** Set by ApiException and by the ValidationPipe. */
   messageCode?: string;
   params?: ApiResponse['params'];
   errors?: ApiResponse['errors'];
@@ -44,14 +39,6 @@ function isHttpExceptionResponseObject(
   return messageOk && errorOk;
 }
 
-function isApiResponseLike(value: unknown): value is ApiResponseLike {
-  return (
-    isObject(value) &&
-    typeof value.success === 'boolean' &&
-    typeof value.messageCode === 'string'
-  );
-}
-
 @Catch(HttpException)
 export class HttpExceptionFilter implements ExceptionFilter {
   catch(exception: HttpException, host: ArgumentsHost) {
@@ -60,13 +47,6 @@ export class HttpExceptionFilter implements ExceptionFilter {
     const status = exception.getStatus();
     const exceptionResponse = exception.getResponse();
 
-    // If response is already in our ApiResponse format, use it directly
-    if (isApiResponseLike(exceptionResponse)) {
-      response.status(status).json(exceptionResponse);
-      return;
-    }
-
-    // Otherwise, format it to our standard
     let message = 'An error occurred';
     let errorMessage = 'Error';
     let messageCode = `HTTP.${status}`;

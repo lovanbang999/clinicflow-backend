@@ -2,11 +2,8 @@ import type { Request } from 'express';
 import { Test, TestingModule } from '@nestjs/testing';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
-import { BadRequestException, UnauthorizedException } from '@nestjs/common';
-import { RegisterDto } from './dto/register.dto';
+import { UnauthorizedException } from '@nestjs/common';
 import { LoginDto } from './dto/login.dto';
-import { VerifyEmailDto } from './dto/verify-email.dto';
-import { ResendOtpDto } from './dto/resend-otp.dto';
 import { ForgotPasswordDto } from './dto/forgot-password.dto';
 import { VerifyOtpDto } from './dto/verify-otp.dto';
 import { ResetPasswordDto } from './dto/reset-password.dto';
@@ -34,8 +31,6 @@ describe('AuthController', () => {
     jest.clearAllMocks();
     serviceMock = {
       register: jest.fn(),
-      verifyEmail: jest.fn(),
-      resendOtp: jest.fn(),
       forgotPassword: jest.fn(),
       verifyResetOtp: jest.fn(),
       resetPassword: jest.fn(),
@@ -57,35 +52,6 @@ describe('AuthController', () => {
     }).compile();
 
     controller = module.get<AuthController>(AuthController);
-  });
-
-  it('register should delegate to AuthService.register with registerDto', async () => {
-    const dto: RegisterDto = {
-      email: 'test@example.com',
-      password: 'password123',
-      fullName: 'Test User',
-      phone: '0901234567',
-    };
-    serviceMock.register.mockResolvedValue({ message: 'Success' });
-    const result = await controller.register(dto);
-    expect(result).toEqual({ message: 'Success' });
-    expect(serviceMock.register).toHaveBeenCalledWith(dto);
-  });
-
-  it('verifyEmail should delegate to AuthService.verifyEmail with verifyEmailDto', async () => {
-    const dto: VerifyEmailDto = { email: 'test@example.com', code: '123456' };
-    serviceMock.verifyEmail.mockResolvedValue(tokens);
-    const result = await controller.verifyEmail(dto, res as never);
-    expectOnlyCookie(result);
-    expect(serviceMock.verifyEmail).toHaveBeenCalledWith(dto);
-  });
-
-  it('resendOtp should delegate to AuthService.resendOtp with resendOtpDto', async () => {
-    const dto: ResendOtpDto = { email: 'test@example.com' };
-    serviceMock.resendOtp.mockResolvedValue({ message: 'OTP Resent' });
-    const result = await controller.resendOtp(dto);
-    expect(result).toEqual({ message: 'OTP Resent' });
-    expect(serviceMock.resendOtp).toHaveBeenCalledWith(dto);
   });
 
   it('forgotPassword should delegate to AuthService.forgotPassword', async () => {
@@ -167,16 +133,6 @@ describe('AuthController', () => {
     );
     await expect(controller.login(dto, res as never)).rejects.toThrow(
       UnauthorizedException,
-    );
-  });
-
-  it('should propagate BadRequestException from verify-email service', async () => {
-    const dto: VerifyEmailDto = { email: 'test@example.com', code: 'wrong' };
-    serviceMock.verifyEmail.mockRejectedValue(
-      new BadRequestException('Invalid OTP'),
-    );
-    await expect(controller.verifyEmail(dto, res as never)).rejects.toThrow(
-      BadRequestException,
     );
   });
 });

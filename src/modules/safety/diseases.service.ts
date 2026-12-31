@@ -1,8 +1,9 @@
-import { HttpStatus, Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { DiseaseReport, NotificationType, Prisma } from '@prisma/client';
 import { dayOf } from 'src/common/dto/fields';
 import { ApiException } from 'src/common/exceptions/api.exception';
+import type { ErrorCode } from 'src/common/exceptions/errors';
 import type { AuthUser } from 'src/common/types/express';
 import { CLINIC_TIMEZONE } from 'src/common/utils/date.util';
 import { PrismaService } from 'src/core/database/prisma/prisma.service';
@@ -151,11 +152,7 @@ export class DiseasesService {
     const report = await this.find(id, user);
     const { onsetOn, how, ...rest } = dto;
     if (dayOf(onsetOn) > report.visit.visitDate) {
-      throw new ApiException(
-        'DISEASE.ONSET',
-        'The first symptoms came before the visit',
-        HttpStatus.UNPROCESSABLE_ENTITY,
-      );
+      throw new ApiException('DISEASE.ONSET');
     }
     await this.change(
       report,
@@ -218,11 +215,7 @@ export class DiseasesService {
       include: withVisit,
     });
     if (report) return report;
-    throw new ApiException(
-      'DISEASE.UNKNOWN',
-      'There is no such report',
-      HttpStatus.NOT_FOUND,
-    );
+    throw new ApiException('DISEASE.UNKNOWN');
   }
 
   /** Two people may do the same step: the second one hears about it. */
@@ -230,18 +223,14 @@ export class DiseasesService {
     { id }: DiseaseReport,
     still: Prisma.DiseaseReportWhereInput,
     data: Prisma.DiseaseReportUpdateManyMutationInput,
-    code: string,
+    code: ErrorCode,
   ) {
     const { count } = await this.prisma.diseaseReport.updateMany({
       where: { id, ...still },
       data,
     });
     if (count > 0) return;
-    throw new ApiException(
-      code,
-      'The report is at another step by now',
-      HttpStatus.CONFLICT,
-    );
+    throw new ApiException(code);
   }
 
   private async logged(
@@ -295,13 +284,9 @@ export class DiseasesService {
     );
     const unknown = codes.filter((code) => !names.has(code));
     if (unknown.length > 0) {
-      throw new ApiException(
-        'DISEASE.CODE_UNKNOWN',
-        `Not in the ICD-10 catalogue: ${unknown.join(', ')}`,
-        HttpStatus.UNPROCESSABLE_ENTITY,
-        undefined,
-        { codes: unknown.join(', ') },
-      );
+      throw new ApiException('DISEASE.CODE_UNKNOWN', {
+        codes: unknown.join(', '),
+      });
     }
     const content = codes.map((code) => ({ code, name: names.get(code)! }));
     await this.prisma.$transaction([

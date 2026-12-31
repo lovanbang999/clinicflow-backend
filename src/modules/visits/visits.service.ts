@@ -1,4 +1,4 @@
-import { HttpStatus, Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import { currentLocale } from 'src/common/i18n/locale';
 import { ApiException } from 'src/common/exceptions/api.exception';
 import {
@@ -273,11 +273,7 @@ export class VisitsService {
   ) {
     if (status === 'DISPENSED') {
       if (!identityChecked) {
-        throw new ApiException(
-          'PRESCRIPTION.IDENTITY_FIRST',
-          'Compare the name and date of birth first',
-          HttpStatus.UNPROCESSABLE_ENTITY,
-        );
+        throw new ApiException('PRESCRIPTION.IDENTITY_FIRST');
       }
       await this.records.dispense(id, user.id);
       return this.done(id, user);
@@ -402,11 +398,7 @@ export class VisitsService {
   async printReceipt(receiptId: string, user: AuthUser): Promise<string> {
     const receipt = await this.reader.receipt(receiptId);
     if (!receipt) {
-      throw new ApiException(
-        'BILLING.RECEIPT_NOT_FOUND',
-        'Receipt not found',
-        HttpStatus.NOT_FOUND,
-      );
+      throw new ApiException('BILLING.RECEIPT_NOT_FOUND');
     }
     const clinic = await this.settings.getPrintedClinicProfile();
     // Counted: the second one says that it is a copy
@@ -528,11 +520,7 @@ export class VisitsService {
   private async visitOfOrder(orderId: string): Promise<string> {
     const order = await this.reader.visitOfOrder(orderId);
     if (!order?.visitId) {
-      throw new ApiException(
-        'EMR.ORDER_NOT_FOUND',
-        'Service order not found',
-        HttpStatus.NOT_FOUND,
-      );
+      throw new ApiException('EMR.ORDER_NOT_FOUND');
     }
     return order.visitId;
   }
@@ -546,11 +534,7 @@ export class VisitsService {
     return items.map((item) => {
       const service = services.find((s) => s.id === item.serviceId);
       if (!service) {
-        throw new ApiException(
-          'SERVICE.NOT_FOUND',
-          'Service not found',
-          HttpStatus.NOT_FOUND,
-        );
+        throw new ApiException('SERVICE.NOT_FOUND');
       }
       const usual = service.doctorServices[0]?.doctorProfile?.user.id;
       const performer =
@@ -569,10 +553,6 @@ export class VisitsService {
   }
 
   private refuseMissing(): never {
-    throw new ApiException(
-      'VISIT.NOT_FOUND',
-      'Visit not found',
-      HttpStatus.NOT_FOUND,
-    );
+    throw new ApiException('VISIT.NOT_FOUND');
   }
 }

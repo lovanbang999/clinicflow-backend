@@ -1,6 +1,6 @@
+import { AppointmentStatus } from 'src/core/database/interfaces/booking.repository.interface';
 import { Inject, Injectable } from '@nestjs/common';
 import { BookingStatus, OffDayStatus, StaffRole } from '@prisma/client';
-import { MessageCodes } from 'src/common/constants/message-codes.const';
 import { ApiException } from 'src/common/exceptions/api.exception';
 import {
   I_BOOKING_REPOSITORY,
@@ -63,23 +63,13 @@ export class BookingValidatorService {
     const requestedDate = new Date(bookingDate);
 
     if (requestedDate < today) {
-      throw new ApiException(
-        MessageCodes.BOOKING_INVALID_DATE,
-        'Booking date must be today or in the future',
-        400,
-        'Booking validation failed',
-      );
+      throw new ApiException('BOOKING.CREATE.INVALID_DATE');
     }
 
     // Check time if requested date is today
     if (startTime && requestedDate.getTime() === today.getTime()) {
       if (startTime < getClinicTimeString()) {
-        throw new ApiException(
-          MessageCodes.BOOKING_INVALID_DATE,
-          'Booking time must be in the future for today',
-          400,
-          'Booking validation failed',
-        );
+        throw new ApiException('BOOKING.CREATE.INVALID_DATE');
       }
     }
 
@@ -87,42 +77,22 @@ export class BookingValidatorService {
       await this.profileRepository.findPatientProfileById(patientProfileId);
 
     if (!patientProfile) {
-      throw new ApiException(
-        MessageCodes.USER_NOT_FOUND,
-        'Patient profile not found',
-        404,
-        'Booking validation failed',
-      );
+      throw new ApiException('PATIENT.NOT_FOUND');
     }
 
     // 3. Check doctor exists and is active
     const doctor = await this.userRepository.findById(doctorId);
 
     if (!doctor) {
-      throw new ApiException(
-        MessageCodes.USER_NOT_FOUND,
-        'Doctor not found',
-        404,
-        'Booking validation failed',
-      );
+      throw new ApiException('BOOKING.DOCTOR_NOT_FOUND');
     }
 
     if (!doctor.roles.includes(StaffRole.DOCTOR)) {
-      throw new ApiException(
-        MessageCodes.USER_NOT_FOUND,
-        'User is not a doctor',
-        400,
-        'Booking validation failed',
-      );
+      throw new ApiException('BOOKING.DOCTOR_NOT_FOUND');
     }
 
     if (!doctor.isActive) {
-      throw new ApiException(
-        MessageCodes.BOOKING_DOCTOR_INACTIVE,
-        'Doctor is not active',
-        400,
-        'Booking validation failed',
-      );
+      throw new ApiException('BOOKING.CREATE.DOCTOR_INACTIVE');
     }
 
     // 4. Check service exists and is active
@@ -130,12 +100,7 @@ export class BookingValidatorService {
       const service = await this.catalogRepository.findServiceById(serviceId);
 
       if (!service || !service.isActive) {
-        throw new ApiException(
-          MessageCodes.SERVICE_NOT_FOUND,
-          'Service not found or inactive',
-          404,
-          'Booking validation failed',
-        );
+        throw new ApiException('SERVICE.NOT_FOUND');
       }
     }
 
@@ -147,12 +112,7 @@ export class BookingValidatorService {
     );
 
     if (!workingHours) {
-      throw new ApiException(
-        MessageCodes.BOOKING_DOCTOR_OFF,
-        'Doctor does not work on this day',
-        400,
-        'Booking validation failed',
-      );
+      throw new ApiException('BOOKING.CREATE.DOCTOR_OFF');
     }
 
     await this.requireDoctorHere(doctorId, bookingDate, startTime);
@@ -163,13 +123,10 @@ export class BookingValidatorService {
         startTime < workingHours.startTime ||
         startTime >= workingHours.endTime
       ) {
-        throw new ApiException(
-          MessageCodes.BOOKING_OUTSIDE_HOURS,
-          `Time slot is outside doctor's working hours (${workingHours.startTime} - ${workingHours.endTime})`,
-          400,
-          'Booking validation failed',
-          { from: workingHours.startTime, to: workingHours.endTime },
-        );
+        throw new ApiException('BOOKING.CREATE.OUTSIDE_HOURS', {
+          from: workingHours.startTime,
+          to: workingHours.endTime,
+        });
       }
     }
 
@@ -182,12 +139,7 @@ export class BookingValidatorService {
       );
 
     if (existingBooking) {
-      throw new ApiException(
-        MessageCodes.BOOKING_DUPLICATE,
-        'This patient already has an active booking with this doctor on this date',
-        409,
-        'Booking validation failed',
-      );
+      throw new ApiException('BOOKING.CREATE.DUPLICATE');
     }
   }
 
@@ -207,12 +159,7 @@ export class BookingValidatorService {
       (!!startTime &&
         breaks.some((b) => b.startTime <= startTime && startTime < b.endTime));
     if (!isAway) return;
-    throw new ApiException(
-      MessageCodes.BOOKING_DOCTOR_OFF,
-      'Doctor is away at this time',
-      400,
-      'Booking validation failed',
-    );
+    throw new ApiException('BOOKING.CREATE.DOCTOR_OFF');
   }
 
   /**
@@ -259,51 +206,27 @@ export class BookingValidatorService {
     return `${endHours.toString().padStart(2, '0')}:${endMinutes.toString().padStart(2, '0')}`;
   }
 
-  /**
-   * Validate status transition
-   */
+  /** A signed, cancelled or missed booking stays as it is. */
   validateStatusTransition(
     currentStatus: BookingStatus,
-    newStatus: BookingStatus,
+    newStatus: AppointmentStatus,
   ) {
-    const validTransitions: Record<string, BookingStatus[]> = {
-      [BookingStatus.PENDING]: [
-        BookingStatus.CONFIRMED,
-        BookingStatus.CANCELLED,
-        BookingStatus.NO_SHOW,
-      ],
-      [BookingStatus.CONFIRMED]: [
-        BookingStatus.CHECKED_IN,
-        BookingStatus.CANCELLED,
-        BookingStatus.NO_SHOW,
-      ],
-      [BookingStatus.CHECKED_IN]: [
-        BookingStatus.IN_PROGRESS,
-        BookingStatus.CANCELLED,
-      ],
-      [BookingStatus.IN_PROGRESS]: [
-        BookingStatus.AWAITING_RESULTS, // Patient goes to lab after doctor orders tests
-        BookingStatus.COMPLETED, // Doctor finishes without ordering tests
-        BookingStatus.CANCELLED,
-      ],
-      [BookingStatus.AWAITING_RESULTS]: [
-        BookingStatus.IN_PROGRESS, // Patient returns to doctor after lab results are ready
-        BookingStatus.COMPLETED, // Doctor completes visit after reviewing results
-        BookingStatus.CANCELLED,
-      ],
+    const validTransitions: Record<string, AppointmentStatus[]> = {
+      [BookingStatus.PENDING]: ['CONFIRMED', 'CANCELLED', 'NO_SHOW'],
+      [BookingStatus.CONFIRMED]: ['CANCELLED', 'NO_SHOW'],
+      [BookingStatus.CHECKED_IN]: ['CANCELLED'],
+      [BookingStatus.IN_PROGRESS]: ['CANCELLED'],
+      [BookingStatus.AWAITING_RESULTS]: ['CANCELLED'],
       [BookingStatus.COMPLETED]: [],
       [BookingStatus.CANCELLED]: [],
       [BookingStatus.NO_SHOW]: [],
     };
 
     if (!validTransitions[currentStatus]?.includes(newStatus)) {
-      throw new ApiException(
-        MessageCodes.BOOKING_INVALID_STATUS_TRANSITION,
-        `Invalid status transition from ${currentStatus} to ${newStatus}`,
-        400,
-        'Status update failed',
-        { from: currentStatus, to: newStatus },
-      );
+      throw new ApiException('BOOKING.UPDATE.INVALID_TRANSITION', {
+        from: currentStatus,
+        to: newStatus,
+      });
     }
   }
 }

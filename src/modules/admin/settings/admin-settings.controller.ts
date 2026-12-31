@@ -2,9 +2,7 @@ import { Controller, Get, Patch, Body } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { AdminSettingsService } from './admin-settings.service';
 import { UpdateClinicProfileDto } from './dto/clinic-profile.dto';
-import { UpdateBookingRulesDto } from './dto/booking-rules.dto';
 import { UpdateFlowSettingsDto } from './dto/flow-settings.dto';
-import { UpdateNotificationConfigDto } from './dto/notification-config.dto';
 import { CurrentUser } from 'src/common/decorators/current-user.decorator';
 import { ResponseMessage } from 'src/common/decorators/response-message.decorator';
 import { MessageCodes } from 'src/common/constants/message-codes.const';
@@ -39,42 +37,6 @@ export class AdminSettingsController {
   ) {
     return this.settingsService.updateSettings(
       'CLINIC',
-      dto as unknown as Record<string, unknown>,
-      user,
-    );
-  }
-
-  @Patch('booking-rules')
-  @ResponseMessage(
-    MessageCodes.SETTINGS_UPDATED,
-    'Booking/scheduling rules updated successfully',
-  )
-  @ApiOperation({ summary: 'Update booking/scheduling rules' })
-  updateBookingRules(
-    @Body() dto: UpdateBookingRulesDto,
-    @CurrentUser() user: Express.User,
-  ) {
-    return this.settingsService.updateSettings(
-      'BOOKING',
-      dto as unknown as Record<string, unknown>,
-      user,
-    );
-  }
-
-  @Patch('notifications')
-  @ResponseMessage(
-    MessageCodes.SETTINGS_UPDATED,
-    'Notification settings updated successfully',
-  )
-  @ApiOperation({
-    summary: 'Update notification/communication settings',
-  })
-  updateNotifications(
-    @Body() dto: UpdateNotificationConfigDto,
-    @CurrentUser() user: Express.User,
-  ) {
-    return this.settingsService.updateSettings(
-      'NOTIFICATION',
       dto as unknown as Record<string, unknown>,
       user,
     );

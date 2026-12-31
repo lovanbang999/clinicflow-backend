@@ -1,4 +1,4 @@
-import { HttpStatus, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import {
   MedicineBatch,
   NotificationType,
@@ -76,11 +76,7 @@ export class StockService {
   async receive(dto: ReceiveBatchDto, user: AuthUser) {
     const expiry = dayOf(dto.expiry);
     if (expiry <= getClinicTodayUtc()) {
-      throw new ApiException(
-        'STOCK.EXPIRED',
-        'This batch is past its date',
-        HttpStatus.UNPROCESSABLE_ENTITY,
-      );
+      throw new ApiException('STOCK.EXPIRED');
     }
     await this.prisma.$transaction(async (tx) => {
       const medicine = await tx.$queryRaw<{ id: string }[]>`
@@ -94,13 +90,7 @@ export class StockService {
       });
       if (known?.heldAt) this.refuseHeld(known.lot);
       if (known && known.expiry?.getTime() !== expiry.getTime()) {
-        throw new ApiException(
-          'STOCK.OTHER_EXPIRY',
-          'This batch was received with another date',
-          HttpStatus.CONFLICT,
-          'Check the box',
-          { lot: known.lot },
-        );
+        throw new ApiException('STOCK.OTHER_EXPIRY', { lot: known.lot });
       }
       const batch = known
         ? await tx.medicineBatch.update({
@@ -128,13 +118,10 @@ export class StockService {
       const difference = counted - batch.quantity;
       if (difference === 0) return;
       if ((reason ?? '').length < 5) {
-        throw new ApiException(
-          'STOCK.COUNT_REASON',
-          'Say why the count differs',
-          HttpStatus.UNPROCESSABLE_ENTITY,
-          'Nothing was changed',
-          { expected: batch.quantity, counted },
-        );
+        throw new ApiException('STOCK.COUNT_REASON', {
+          expected: batch.quantity,
+          counted,
+        });
       }
       await this.move(tx, batch.id, 'COUNTED', difference, reason, user);
     });
@@ -304,20 +291,10 @@ export class StockService {
   }
 
   private refuseHeld(lot: string): never {
-    throw new ApiException(
-      'STOCK.HELD',
-      'This batch is recalled',
-      HttpStatus.CONFLICT,
-      'Keep it apart',
-      { lot },
-    );
+    throw new ApiException('STOCK.HELD', { lot });
   }
 
   private refuseMissing(): never {
-    throw new ApiException(
-      'STOCK.NOT_FOUND',
-      'Medicine or batch not found',
-      HttpStatus.NOT_FOUND,
-    );
+    throw new ApiException('STOCK.NOT_FOUND');
   }
 }

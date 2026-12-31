@@ -3,22 +3,9 @@ import { Injectable } from '@nestjs/common';
 import { AccountType, Prisma, StaffRole, User } from '@prisma/client';
 import {
   IUserRepository,
-  UserPaginationResult,
   UserWithProfile,
 } from '../interfaces/user.repository.interface';
 import { PrismaService } from '../prisma/prisma.service';
-import { UserFilterInput } from '../types/user.repository.types';
-import { getSkip } from 'src/common/utils/pagination.util';
-import { matchesSearch } from 'src/common/utils/search-text.util';
-
-const USER_SORT_FIELDS = new Set([
-  'createdAt',
-  'updatedAt',
-  'fullName',
-  'email',
-  'username',
-  'isActive',
-]);
 
 const MAX_LOGIN_ATTEMPTS = 5;
 const LOCK_MINUTES = 15;
@@ -55,37 +42,6 @@ export class PrismaUserRepository implements IUserRepository {
 
   async findByEmail(email: string): Promise<User | null> {
     return this.prisma.user.findUnique({ where: { email } });
-  }
-
-  async findByEmailWithProfile(email: string): Promise<UserWithProfile | null> {
-    return this.prisma.user.findUnique({
-      where: { email },
-      include: {
-        patientProfile: true,
-      },
-    });
-  }
-
-  async findByPhoneOrEmail(
-    phone?: string,
-    email?: string,
-  ): Promise<UserWithProfile | null> {
-    const OR: Prisma.UserWhereInput[] = [];
-    if (phone) OR.push({ phone });
-    if (email) OR.push({ email });
-
-    if (OR.length === 0) return null;
-
-    return this.prisma.user.findFirst({
-      where: {
-        OR,
-        accountType: AccountType.PATIENT,
-        deletedAt: null,
-      },
-      include: {
-        patientProfile: true,
-      },
-    });
   }
 
   async findByPhone(phone: string): Promise<UserWithProfile | null> {
@@ -128,124 +84,6 @@ export class PrismaUserRepository implements IUserRepository {
         },
       },
     }) as unknown as Promise<UserWithProfile | null>;
-  }
-
-  async findUsersWithPagination(
-    filters: UserFilterInput,
-  ): Promise<[UserPaginationResult[], number]> {
-    const {
-      role,
-      isActive,
-      isVerified,
-      search,
-      page = 1,
-      limit = 10,
-      sortBy = 'createdAt',
-      sortOrder = 'desc',
-    } = filters;
-
-    // Build where clause
-    const where: Prisma.UserWhereInput = {
-      accountType: AccountType.STAFF,
-      deletedAt: null,
-    };
-
-    if (role) where.roles = { has: role };
-
-    if (typeof isActive === 'boolean') {
-      where.isActive = isActive;
-    }
-
-    if (typeof isVerified === 'boolean') {
-      where.isVerified = isVerified;
-    }
-
-    if (search) {
-      Object.assign(where, matchesSearch(search));
-    }
-
-    const safeSortBy = USER_SORT_FIELDS.has(sortBy) ? sortBy : 'createdAt';
-    const skip = getSkip(page, limit);
-
-    const [users, total] = await Promise.all([
-      this.prisma.user.findMany({
-        where,
-        select: {
-          id: true,
-          email: true,
-          username: true,
-          fullName: true,
-          phone: true,
-          avatar: true,
-          dateOfBirth: true,
-          gender: true,
-          address: true,
-          roles: true,
-          licenseNumber: true,
-          licenseIssuedAt: true,
-          isActive: true,
-          isPasswordTemp: true,
-          createdAt: true,
-          updatedAt: true,
-          doctorProfile: {
-            select: {
-              specialties: true,
-              qualifications: true,
-              yearsOfExperience: true,
-              bio: true,
-              rating: true,
-              reviewCount: true,
-            },
-          },
-        },
-        skip,
-        take: limit,
-        orderBy: { [safeSortBy]: sortOrder },
-      }),
-      this.prisma.user.count({ where }),
-    ]);
-    return [users as UserPaginationResult[], total];
-  }
-
-  async createGuestAsUserTransaction(
-    guestProfileId: string,
-    userData: Prisma.UserCreateInput,
-    profileData: Prisma.PatientProfileUpdateInput,
-  ): Promise<UserWithProfile> {
-    return this.prisma.$transaction(async (tx) => {
-      const user = await tx.user.create({ data: userData });
-
-      await tx.patientProfile.update({
-        where: { id: guestProfileId },
-        data: {
-          ...profileData,
-          isGuest: false,
-          user: { connect: { id: user.id } },
-        },
-      });
-
-      return tx.user.findUnique({
-        where: { id: user.id },
-        include: { patientProfile: true },
-      });
-    }) as unknown as Promise<UserWithProfile>;
-  }
-
-  async createRegisteredPatient(
-    userData: Prisma.UserCreateInput,
-    profileData: Prisma.PatientProfileCreateWithoutUserInput,
-  ): Promise<UserWithProfile> {
-    return this.prisma.user.create({
-      data: {
-        ...userData,
-        patientProfile: {
-          create: { locale: userData.locale, ...profileData },
-        },
-      },
-      include: {
-        patientProfile: true,
-      },
-    }) as unknown as Promise<UserWithProfile>;
   }
 
   async createStaff(
@@ -360,22 +198,6 @@ export class PrismaUserRepository implements IUserRepository {
     return (await this.prisma.user.count({ where: { username } })) > 0;
   }
 
-  async verifyEmailTransaction(
-    userId: string,
-    verificationCodeId: string,
-  ): Promise<void> {
-    await this.prisma.$transaction([
-      this.prisma.verificationCode.update({
-        where: { id: verificationCodeId },
-        data: { isUsed: true },
-      }),
-      this.prisma.user.update({
-        where: { id: userId },
-        data: { isActive: true, isVerified: true },
-      }),
-    ]);
-  }
-
   async resetPasswordTransaction(
     userId: string,
     verificationCodeId: string,
@@ -407,40 +229,6 @@ export class PrismaUserRepository implements IUserRepository {
         doctorProfile: true,
       },
     });
-  }
-
-  async getUserStatistics(): Promise<{
-    totalUsers: number;
-    activeUsers: number;
-    inactiveUsers: number;
-    usersByRole: Record<string, number>;
-    doctorProfileCount: number;
-  }> {
-    const staff = { accountType: AccountType.STAFF, deletedAt: null };
-    const [totalUsers, activeUsers, usersByRole, doctorProfileCount] =
-      await Promise.all([
-        this.prisma.user.count({ where: staff }),
-        this.prisma.user.count({ where: { ...staff, isActive: true } }),
-        // Somebody with two roles counts in both
-        this.prisma.staffRoleAssignment.groupBy({
-          by: ['role'],
-          where: { user: staff },
-          _count: true,
-        }),
-        this.prisma.doctorProfile.count(),
-      ]);
-
-    const roleStats = Object.fromEntries(
-      usersByRole.map(({ role, _count }) => [role, _count]),
-    );
-
-    return {
-      totalUsers,
-      activeUsers,
-      inactiveUsers: totalUsers - activeUsers,
-      usersByRole: roleStats,
-      doctorProfileCount,
-    };
   }
 
   async findActiveUserIdsByRole(role: StaffRole): Promise<string[]> {
@@ -488,28 +276,5 @@ export class PrismaUserRepository implements IUserRepository {
         data: { locale },
       }),
     ]);
-  }
-
-  async findMany<T extends Prisma.UserFindManyArgs>(
-    args: Prisma.SelectSubset<T, Prisma.UserFindManyArgs>,
-  ): Promise<Prisma.UserGetPayload<T>[]> {
-    return this.prisma.user.findMany(args);
-  }
-
-  async count(args: Prisma.UserCountArgs): Promise<number> {
-    return this.prisma.user.count(args);
-  }
-
-  async findByEmailOrPhone(
-    email: string,
-    phone?: string | null,
-  ): Promise<User | null> {
-    const queryOr: Prisma.UserWhereInput[] = [{ email }];
-    if (phone) {
-      queryOr.push({ phone });
-    }
-    return this.prisma.user.findFirst({
-      where: { OR: queryOr },
-    });
   }
 }

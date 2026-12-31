@@ -1,7 +1,6 @@
 import type { AuthUser } from 'src/common/types/express';
 import { patientUser, staffUser } from 'src/common/testing/auth-user';
 import { NotificationsGateway } from './notifications.gateway';
-import { StaffRole } from '@prisma/client';
 
 describe('NotificationsGateway', () => {
   let gateway: NotificationsGateway;
@@ -29,23 +28,6 @@ describe('NotificationsGateway', () => {
       gateway.sendToUser('uuid-999', { message: 'hello' });
 
       expect(mockServer.to).toHaveBeenCalledWith('user_uuid-999');
-    });
-  });
-
-  describe('broadcastToRole', () => {
-    it('should emit newNotification to the correct role room', () => {
-      const payload = { id: 'n2', message: 'Role broadcast' };
-
-      gateway.broadcastToRole(StaffRole.DOCTOR, payload);
-
-      expect(mockServer.to).toHaveBeenCalledWith('role_DOCTOR');
-      expect(mockRoom.emit).toHaveBeenCalledWith('newNotification', payload);
-    });
-
-    it('should use the role string as room suffix', () => {
-      gateway.broadcastToRole(StaffRole.OWNER, { message: 'admin event' });
-
-      expect(mockServer.to).toHaveBeenCalledWith('role_OWNER');
     });
   });
 

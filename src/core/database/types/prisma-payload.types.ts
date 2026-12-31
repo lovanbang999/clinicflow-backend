@@ -2,7 +2,7 @@
  * Shared Prisma payload types for commonly-used booking queries with includes.
  * These allow services to use proper typing when accessing relations.
  */
-import { Prisma, ServiceOrderStatus } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 
 /** Standard select for PatientProfile in booking relations */
 export const PatientProfileSelect = {
@@ -53,18 +53,6 @@ export const BookingInclude = {
   },
 } as const;
 
-/** Tests and services the doctor ordered that are on no invoice yet */
-export const UnbilledOrdersInclude = {
-  medicalRecord: {
-    include: {
-      visitServiceOrders: {
-        where: { status: ServiceOrderStatus.PENDING, invoiceItem: null },
-        select: { service: { select: { price: true } } },
-      },
-    },
-  },
-} satisfies Prisma.BookingInclude;
-
 /** Booking with the standard include (patientProfile, doctor, service) */
 export type BookingWithRelations = Prisma.BookingGetPayload<{
   include: typeof BookingInclude;
@@ -114,40 +102,8 @@ export type BookingDetail = Prisma.BookingGetPayload<{
   };
 }>;
 
-/** Invoice with booking relation */
-export type InvoiceWithBooking = Prisma.InvoiceGetPayload<{
-  include: {
-    booking: {
-      select: {
-        id: true;
-        bookingCode: true;
-        bookingDate: true;
-        patientProfile: {
-          select: {
-            fullName: true;
-            phone: true;
-            email: true;
-            patientCode: true;
-          };
-        };
-      };
-    };
-    items: true;
-    payments: true;
-  };
-}>;
-
 /** Queue record with booking */
 export type QueueRecordWithRelations = Prisma.BookingQueueGetPayload<{
-  include: {
-    booking: {
-      include: typeof BookingInclude;
-    };
-  };
-}>;
-
-/** MedicalRecord with booking */
-export type MedicalRecordWithBooking = Prisma.MedicalRecordGetPayload<{
   include: {
     booking: {
       include: typeof BookingInclude;
@@ -181,56 +137,10 @@ export type ConfirmedBookingReminder = Prisma.BookingGetPayload<{
   };
 }>;
 
-export type PendingOffDayWithDoctor = Prisma.DoctorOffDayGetPayload<{
-  include: {
-    doctor: {
-      select: {
-        id: true;
-        fullName: true;
-        email: true;
-      };
-    };
-  };
-}>;
-
 export type BookingForQueue = Prisma.BookingGetPayload<{
   include: {
     service: true;
     patientProfile: true;
-  };
-}>;
-
-/** What decides the order of the queue, see visit-queue.ts. */
-export const VisitPlaceSelect = {
-  station: true,
-  stationSince: true,
-  urgent: true,
-  pausedAt: true,
-  priorityReason: true,
-  missedCalls: true,
-} as const satisfies Prisma.VisitSelect;
-
-export type QueueRecordDetail = Prisma.BookingQueueGetPayload<{
-  include: {
-    booking: {
-      include: typeof BookingInclude & {
-        visit: { select: typeof VisitPlaceSelect };
-        medicalRecord: {
-          select: {
-            id: true;
-            isFinalized: true;
-            chiefComplaint: true;
-            clinicalFindings: true;
-            diagnosisCode: true;
-            diagnosisName: true;
-            treatmentPlan: true;
-            doctorNotes: true;
-            followUpDate: true;
-            followUpNote: true;
-          };
-        };
-      };
-    };
   };
 }>;
 
@@ -240,58 +150,6 @@ export type ActiveWalkInQueueForRecalculation = Prisma.BookingQueueGetPayload<{
       select: {
         id: true;
         service: { select: { durationMinutes: true } };
-      };
-    };
-  };
-}>;
-
-export type DoctorSpecialistQueueItem = Prisma.VisitServiceOrderGetPayload<{
-  include: {
-    service: { select: { id: true; name: true } };
-    visit: { select: typeof VisitPlaceSelect };
-    medicalRecord: {
-      include: {
-        booking: {
-          include: {
-            patientProfile: true;
-            doctor: true;
-            service: true;
-            medicalRecord: {
-              select: {
-                id: true;
-                isFinalized: true;
-                chiefComplaint: true;
-                clinicalFindings: true;
-                diagnosisCode: true;
-                diagnosisName: true;
-                treatmentPlan: true;
-                doctorNotes: true;
-                followUpDate: true;
-                followUpNote: true;
-              };
-            };
-          };
-        };
-      };
-    };
-  };
-}>;
-
-export type MedicalRecordDetail = Prisma.MedicalRecordGetPayload<{
-  include: {
-    visitServiceOrders: {
-      include: { service: true; performer: true };
-    };
-    labOrders: {
-      include: { result: true; service: true };
-    };
-    prescription: {
-      include: { items: true };
-    };
-    booking: {
-      include: {
-        doctor: true;
-        patientProfile: true;
       };
     };
   };
@@ -321,79 +179,6 @@ export type PatientHistoryItem = Prisma.MedicalRecordGetPayload<{
   };
 }>;
 
-export type AdvancedMedicalRecordWithBooking = Prisma.MedicalRecordGetPayload<{
-  include: {
-    booking: {
-      include: { patientProfile: true };
-    };
-  };
-}>;
-
-export type UserWithProfile = Prisma.UserGetPayload<{
-  select: {
-    id: true;
-    email: true;
-    fullName: true;
-    phone: true;
-    role: true;
-    avatar: true;
-    isActive: true;
-    createdAt: true;
-    updatedAt: true;
-    patientProfile: {
-      select: { id: true; patientCode: true };
-    };
-  };
-}>;
-
-export type VisitServiceOrderWorklistItem = Prisma.VisitServiceOrderGetPayload<{
-  include: {
-    service: {
-      select: { id: true; name: true; category: true; serviceCode: true };
-    };
-    medicalRecord: {
-      include: {
-        booking: {
-          include: {
-            patientProfile: {
-              select: {
-                id: true;
-                patientCode: true;
-                fullName: true;
-                phone: true;
-                gender: true;
-                dateOfBirth: true;
-              };
-            };
-            doctor: { select: { id: true; fullName: true } };
-          };
-        };
-      };
-    };
-  };
-}>;
-
-export type VisitServiceOrderDetail = Prisma.VisitServiceOrderGetPayload<{
-  include: {
-    service: true;
-    medicalRecord: {
-      include: {
-        booking: {
-          include: {
-            patientProfile: true;
-            doctor: { select: { id: true; fullName: true } };
-          };
-        };
-      };
-    };
-  };
-}>;
-
-export type TechnicianSpecializationDetail =
-  Prisma.TechnicianSpecializationGetPayload<{
-    include: { category: { select: { id: true; name: true; code: true } } };
-  }>;
-
 export type ServiceWithFiltersResult = Prisma.ServiceGetPayload<{
   include: {
     category: true;
@@ -422,84 +207,6 @@ export type ServiceDetailResult = Prisma.ServiceGetPayload<{
                 email: true;
               };
             };
-          };
-        };
-      };
-    };
-  };
-}>;
-
-export type InvoiceDetailResult = Prisma.InvoiceGetPayload<{
-  include: {
-    items: {
-      include: {
-        labOrder: {
-          include: {
-            service: {
-              include: { category: true };
-            };
-          };
-        };
-        visitServiceOrder: {
-          include: {
-            performer: true;
-            service: {
-              include: { category: true };
-            };
-          };
-        };
-      };
-    };
-    payments: true;
-    booking: {
-      include: {
-        doctor: { select: { id: true; fullName: true } };
-        patientProfile: {
-          select: {
-            id: true;
-            fullName: true;
-            patientCode: true;
-            phone: true;
-          };
-        };
-        service: { select: { id: true; name: true } };
-        medicalRecord: true;
-      };
-    };
-  };
-}>;
-
-export type InvoiceDetailForPaymentResult = Prisma.InvoiceGetPayload<{
-  include: {
-    payments: true;
-    booking: {
-      include: {
-        patientProfile: { select: { fullName: true; userId: true } };
-        medicalRecord: true;
-      };
-    };
-  };
-}>;
-
-export type InvoiceDetailPostPaymentResult = Prisma.InvoiceGetPayload<{
-  include: {
-    items: {
-      include: {
-        labOrder: true;
-        visitServiceOrder: {
-          include: { performer: true; service: true };
-        };
-      };
-    };
-    payments: true;
-    booking: {
-      include: {
-        patientProfile: {
-          select: {
-            id: true;
-            userId: true;
-            fullName: true;
-            user: { select: { email: true } };
           };
         };
       };

@@ -1,67 +1,36 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { AccountType, BookingStatus, NotificationType } from '@prisma/client';
-import { MessageCodes } from 'src/common/constants/message-codes.const';
+import { AccountType, BookingStatus } from '@prisma/client';
 import { ApiException } from 'src/common/exceptions/api.exception';
 import { QueueGateway } from 'src/modules/queue/queue.gateway';
 import { QueueService } from 'src/modules/queue/queue.service';
-import { FilterBookingDto } from './dto/filter-booking.dto';
-import { UpdateBookingStatusDto } from './dto/update-booking-status.dto';
 import { BookingNotificationService } from './services/booking-notification.service';
 import { BookingValidatorService } from './services/booking-validator.service';
 
 import { buildPagination } from 'src/common/utils/pagination.util';
 import {
-  I_BOOKING_ANALYTICS_REPOSITORY,
-  IBookingAnalyticsRepository,
-} from 'src/core/database/interfaces/booking-analytics.repository.interface';
-import {
+  AppointmentStatus,
   I_BOOKING_REPOSITORY,
   IBookingRepository,
 } from 'src/core/database/interfaces/booking.repository.interface';
-import {
-  I_CATALOG_REPOSITORY,
-  ICatalogRepository,
-} from 'src/core/database/interfaces/catalog.repository.interface';
-import {
-  I_PROFILE_REPOSITORY,
-  IProfileRepository,
-} from 'src/core/database/interfaces/profile.repository.interface';
 import {
   I_VISIT_SERVICE_ORDER_REPOSITORY,
   IVisitServiceOrderRepository,
 } from 'src/core/database/interfaces/visit-service-order.repository.interface';
 import { BookingDetail } from 'src/core/database/types/prisma-payload.types';
-import { redact } from 'src/common/permissions/data-classes';
 import { RedisService } from 'src/core/redis/redis.service';
-import { VisitNoticesService } from 'src/modules/visits/visit-notices.service';
-import {
-  hasPermission,
-  permissionsBesidesDoctor,
-} from 'src/common/permissions/permissions';
+import { hasPermission } from 'src/common/permissions/permissions';
 import type { AuthUser } from 'src/common/types/express';
 import { FamilyService } from 'src/modules/access/family.service';
 import { PatientAccessService } from 'src/modules/access/patient-access.service';
-import { AuditService } from 'src/modules/access/audit.service';
-import { accountOf } from 'src/modules/notifications/utils/booking-email.util';
-import { NotificationsService } from 'src/modules/notifications/notifications.service';
 import { invalidateDoctorSlotsCache } from 'src/modules/schedules/utils/slots-cache.util';
 import {
   I_VISIT_ANALYTICS_REPOSITORY,
   IVisitAnalyticsRepository,
 } from 'src/core/database/interfaces/visit-analytics.repository.interface';
-import { startOfClinicDay } from 'src/common/utils/date.util';
-
-const EXAMINATION_STATUSES: BookingStatus[] = [
-  BookingStatus.IN_PROGRESS,
-  BookingStatus.AWAITING_RESULTS,
-  BookingStatus.COMPLETED,
-];
 
 /** Changes the front desk wants to hear about. */
 const REPORTED_STATUSES = new Set<BookingStatus>([
   BookingStatus.CONFIRMED,
-  BookingStatus.CHECKED_IN,
-  BookingStatus.COMPLETED,
   BookingStatus.CANCELLED,
 ]);
 
@@ -72,77 +41,23 @@ export class BookingsService {
   constructor(
     @Inject(I_BOOKING_REPOSITORY)
     private readonly bookingRepository: IBookingRepository,
-    @Inject(I_BOOKING_ANALYTICS_REPOSITORY)
-    private readonly bookingAnalyticsRepository: IBookingAnalyticsRepository,
     @Inject(I_VISIT_ANALYTICS_REPOSITORY)
     private readonly visitAnalyticsRepository: IVisitAnalyticsRepository,
-    @Inject(I_CATALOG_REPOSITORY)
-    private readonly catalogRepository: ICatalogRepository,
-    @Inject(I_PROFILE_REPOSITORY)
-    private readonly profileRepository: IProfileRepository,
     private readonly validator: BookingValidatorService,
     private readonly bookingNotification: BookingNotificationService,
     private readonly queueGateway: QueueGateway,
     private readonly queueService: QueueService,
-    private readonly visitNotices: VisitNoticesService,
     @Inject(I_VISIT_SERVICE_ORDER_REPOSITORY)
     private readonly visitServiceOrderRepository: IVisitServiceOrderRepository,
-    private readonly notificationsService: NotificationsService,
     private readonly redisService: RedisService,
     private readonly patientAccess: PatientAccessService,
-    private readonly auditService: AuditService,
     private readonly family: FamilyService,
   ) {}
-
-  async findAll(filterDto: FilterBookingDto, user: AuthUser) {
-    // A doctor without another role that handles appointments sees only their own
-    const filter = permissionsBesidesDoctor(user).includes('appointment.read')
-      ? filterDto
-      : { ...filterDto, doctorId: user.id };
-    const { page = 1, limit = 10 } = filter;
-    const [bookings, total] =
-      await this.bookingRepository.findBookingsPaginated(filter);
-
-    return {
-      bookings: this.patientAccess.redactOthers(user, bookings),
-      pagination: buildPagination(total, page, limit),
-    };
-  }
-
-  /** One booking, with what this person may see of the visit. */
-  async findOne(id: string, user: AuthUser) {
-    const booking = await this.getBooking(id);
-    const entry = {
-      action: 'RECORD_VIEW',
-      entityType: 'Booking',
-      entityId: id,
-    } as const;
-    const permissions = await this.patientAccess.check(
-      user,
-      booking.patientProfileId,
-      ['appointment.read', 'care.self'],
-      entry,
-    );
-    if (
-      booking.medicalRecord &&
-      hasPermission({ permissions }, 'emr.read', 'vitals.read', 'care.self')
-    ) {
-      await this.auditService.record(user, {
-        ...entry,
-        patientProfileId: booking.patientProfileId,
-      });
-    }
-    return redact(booking, permissions);
-  }
 
   private async getBooking(id: string) {
     const booking = await this.bookingRepository.findBookingById(id);
     if (!booking) {
-      throw new ApiException(
-        MessageCodes.BOOKING_NOT_FOUND,
-        'Booking not found',
-        404,
-      );
+      throw new ApiException('BOOKING.NOT_FOUND');
     }
     return booking;
   }
@@ -173,47 +88,19 @@ export class BookingsService {
     }
   }
 
-  /** Examining a patient, and writing about it, is not for the front desk. */
-  private assertMaySetStatus(
-    { status, doctorNotes }: UpdateBookingStatusDto,
-    user: AuthUser,
-  ): void {
-    if (
-      (doctorNotes && !hasPermission(user, 'emr.write')) ||
-      (EXAMINATION_STATUSES.includes(status) &&
-        !hasPermission(user, 'visit.examine'))
-    ) {
-      throw new ApiException(
-        MessageCodes.PERMISSION_DENIED,
-        'Only the doctor of the visit can do this',
-        403,
-      );
-    }
-  }
-
   /**
-   * Update booking status
+   * Confirm or cancel an appointment, or note that nobody came. What happens
+   * after the patient arrives belongs to the visit.
    */
   async updateStatus(
     id: string,
-    updateStatusDto: UpdateBookingStatusDto,
+    { status, reason }: { status: AppointmentStatus; reason?: string },
     changedById?: string | null,
     currentUser?: Express.User,
   ) {
-    const { status, reason, doctorNotes } = updateStatusDto;
-
     const booking = await this.getBooking(id);
     if (currentUser) {
       await this.assertMayChange(booking, currentUser);
-      this.assertMaySetStatus(updateStatusDto, currentUser);
-      if (doctorNotes) {
-        await this.auditService.record(currentUser, {
-          action: 'RECORD_EDIT',
-          entityType: 'Booking',
-          entityId: id,
-          patientProfileId: booking.patientProfileId,
-        });
-      }
     }
 
     this.validator.validateStatusTransition(booking.status, status);
@@ -223,12 +110,10 @@ export class BookingsService {
       status,
       changedById ?? null,
       reason ?? 'Status changed',
-      doctorNotes,
     );
 
     if (
       status === BookingStatus.CANCELLED ||
-      status === BookingStatus.COMPLETED ||
       status === BookingStatus.NO_SHOW
     ) {
       await this.handleBookingCompletion({
@@ -237,43 +122,6 @@ export class BookingsService {
         bookingDate: booking.bookingDate,
         startTime: booking.startTime ?? '',
       });
-    }
-
-    if (
-      status === BookingStatus.IN_PROGRESS ||
-      status === BookingStatus.AWAITING_RESULTS
-    ) {
-      this.queueGateway.broadcastQueueUpdate(
-        updatedBooking.doctorId,
-        'UPDATE',
-        {
-          booking: updatedBooking,
-        },
-      );
-    }
-
-    if (status === BookingStatus.IN_PROGRESS) {
-      const patientUserId = accountOf(updatedBooking);
-      if (patientUserId) {
-        this.notificationsService
-          .createInAppNotification({
-            userId: patientUserId,
-            code: 'PATIENT_TURN',
-            params: { doctorName: updatedBooking.doctor?.fullName },
-            type: NotificationType.SYSTEM,
-            metadata: {
-              bookingId: updatedBooking.id,
-              roomId: updatedBooking.roomId,
-            },
-          })
-          .catch((err) =>
-            this.logger.error('Failed to notify patient of IN_PROGRESS', err),
-          );
-      }
-    }
-
-    if (status === BookingStatus.COMPLETED) {
-      await this.visitNotices.signedBooking(id);
     }
 
     if (status === BookingStatus.CANCELLED) {
@@ -347,60 +195,6 @@ export class BookingsService {
   }
 
   /**
-   * Delete booking (soft delete — effectively cancel)
-   */
-  async remove(id: string, userId: string, currentUser?: Express.User) {
-    const booking = await this.cancelBooking(
-      id,
-      userId,
-      'Booking deleted',
-      currentUser,
-    );
-
-    return booking;
-  }
-
-  /**
-   * Start examination (Move from CHECKED_IN to IN_PROGRESS)
-   */
-  async startExamination(
-    id: string,
-    userId: string,
-    currentUser?: Express.User,
-  ) {
-    return this.updateStatus(
-      id,
-      {
-        status: BookingStatus.IN_PROGRESS,
-        reason: 'Examination started by doctor',
-      },
-      userId, // This is the currentUser.id passed from controller
-      currentUser,
-    );
-  }
-
-  /**
-   * Complete visit (Move from IN_PROGRESS to COMPLETED)
-   */
-  async completeVisit(
-    id: string,
-    userId: string,
-    doctorNotes: string,
-    currentUser?: Express.User,
-  ) {
-    return this.updateStatus(
-      id,
-      {
-        status: BookingStatus.COMPLETED,
-        reason: 'Consultation finished',
-        doctorNotes,
-      },
-      userId,
-      currentUser,
-    );
-  }
-
-  /**
    * Mark as no-show (Move from CHECKED_IN to NO_SHOW)
    */
   async markNoShow(
@@ -471,20 +265,5 @@ export class BookingsService {
       bookingId: booking.id,
       status: 'REMOVED',
     });
-  }
-
-  async getReceptionistDashboardStats() {
-    const result = await this.bookingAnalyticsRepository.getReceptionistStats(
-      startOfClinicDay(),
-      startOfClinicDay(new Date(), 1),
-    );
-
-    return {
-      total: { value: result.total, trend: 0, trendDir: 'neutral' },
-      pending: { value: result.pending, trend: 0, trendDir: 'neutral' },
-      confirmed: { value: result.confirmed, trend: 0, trendDir: 'neutral' },
-      completed: { value: result.completed, trend: 0, trendDir: 'neutral' },
-      cancelled: { value: result.cancelled, trend: 0, trendDir: 'neutral' },
-    };
   }
 }

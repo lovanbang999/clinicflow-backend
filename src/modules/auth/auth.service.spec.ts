@@ -1,4 +1,3 @@
-import { UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { Test, TestingModule } from '@nestjs/testing';
@@ -10,7 +9,6 @@ import { I_USER_REPOSITORY } from 'src/core/database/interfaces/user.repository.
 import { I_VERIFICATION_REPOSITORY } from 'src/core/database/interfaces/verification.repository.interface';
 import { RedisService } from 'src/core/redis/redis.service';
 import { MailService } from 'src/modules/notifications/mail.service';
-import { NotificationsService } from 'src/modules/notifications/notifications.service';
 import { AuthService } from './auth.service';
 import { OtpService } from './services/otp.service';
 import { TokenService } from './services/token.service';
@@ -30,15 +28,11 @@ describe('AuthService', () => {
   let jwtServiceMock: Record<string, jest.Mock>;
   let configServiceMock: Record<string, jest.Mock>;
   let mailServiceMock: Record<string, jest.Mock>;
-  let notificationsServiceMock: Record<string, jest.Mock>;
   let redisServiceMock: Record<string, jest.Mock>;
 
   beforeEach(async () => {
     userRepositoryMock = {
       findByEmail: jest.fn(),
-      findByEmailWithProfile: jest.fn(),
-      createRegisteredPatient: jest.fn(),
-      verifyEmailTransaction: jest.fn(),
       resetPasswordTransaction: jest.fn(),
       findByIdWithProfile: jest.fn(),
       findForLogin: jest.fn(),
@@ -82,13 +76,7 @@ describe('AuthService', () => {
     };
 
     mailServiceMock = {
-      sendVerificationEmail: jest.fn().mockResolvedValue(undefined),
-      sendWelcomeEmail: jest.fn().mockResolvedValue(undefined),
       sendPasswordResetEmail: jest.fn().mockResolvedValue(undefined),
-    };
-
-    notificationsServiceMock = {
-      notifyRole: jest.fn().mockResolvedValue(undefined),
     };
 
     redisServiceMock = {
@@ -116,7 +104,6 @@ describe('AuthService', () => {
         { provide: JwtService, useValue: jwtServiceMock },
         { provide: ConfigService, useValue: configServiceMock },
         { provide: MailService, useValue: mailServiceMock },
-        { provide: NotificationsService, useValue: notificationsServiceMock },
         { provide: RedisService, useValue: redisServiceMock },
       ],
     }).compile();
@@ -137,7 +124,7 @@ describe('AuthService', () => {
           'user-1',
           VerificationType.EMAIL_VERIFICATION,
         ),
-      ).rejects.toThrow(ApiException);
+      ).rejects.toThrow('Less than 60 seconds since the last code');
     });
 
     it('should throw Rate Limit Daily count error (Postgres path) if OTP count today >= 5', async () => {
@@ -150,7 +137,7 @@ describe('AuthService', () => {
           'user-1',
           VerificationType.EMAIL_VERIFICATION,
         ),
-      ).rejects.toThrow(ApiException);
+      ).rejects.toThrow('Already sent 5 codes today');
     });
 
     it('should throw Rate Limit Cooldown error (Redis path) if cooldown key exists', async () => {
@@ -162,7 +149,7 @@ describe('AuthService', () => {
           'user-1',
           VerificationType.EMAIL_VERIFICATION,
         ),
-      ).rejects.toThrow(ApiException);
+      ).rejects.toThrow('Less than 60 seconds since the last code');
     });
 
     it('should throw Rate Limit Daily count error (Redis path) if daily count >= 5', async () => {
@@ -178,208 +165,7 @@ describe('AuthService', () => {
           'user-1',
           VerificationType.EMAIL_VERIFICATION,
         ),
-      ).rejects.toThrow(ApiException);
-    });
-  });
-
-  describe('register', () => {
-    const registerDto = {
-      email: 'new@example.com',
-      password: 'password123',
-      fullName: 'New User',
-      phone: '0987654321',
-    };
-
-    it('should throw CONFLICT if email already registered', async () => {
-      userRepositoryMock.findByEmail.mockResolvedValue({ id: 'user-1' });
-
-      await expect(service.register(registerDto)).rejects.toThrow(ApiException);
-    });
-
-    it('should successfully register a patient, hash password, create verification OTP and notify admins', async () => {
-      userRepositoryMock.findByEmail.mockResolvedValue(null);
-      (bcrypt.hash as jest.Mock).mockResolvedValue('hashed-pass');
-      userRepositoryMock.createRegisteredPatient.mockResolvedValue({
-        id: 'new-user-id',
-        fullName: 'New User',
-      });
-      verificationRepositoryMock.findLatestCode.mockResolvedValue(null);
-      verificationRepositoryMock.countCodesSince.mockResolvedValue(0);
-      verificationRepositoryMock.create.mockResolvedValue({
-        id: 'otp-1',
-        code: '123456',
-      });
-
-      const result = await service.register(registerDto);
-      expect(result).toEqual({ email: 'new@example.com' });
-      expect(bcrypt.hash).toHaveBeenCalledWith('password123', 10);
-      expect(userRepositoryMock.createRegisteredPatient).toHaveBeenCalled();
-      expect(mailServiceMock.sendVerificationEmail).toHaveBeenCalled();
-      expect(notificationsServiceMock.notifyRole).toHaveBeenCalled();
-    });
-  });
-
-  describe('verifyEmail', () => {
-    it('should throw NOT_FOUND if user not found', async () => {
-      userRepositoryMock.findByEmailWithProfile.mockResolvedValue(null);
-
-      await expect(
-        service.verifyEmail({ email: 'wrong@example.com', code: '123456' }),
-      ).rejects.toThrow(ApiException);
-    });
-
-    it('should throw BAD_REQUEST if no OTP code found', async () => {
-      userRepositoryMock.findByEmailWithProfile.mockResolvedValue({
-        id: 'user-1',
-      });
-      verificationRepositoryMock.findLatestCode.mockResolvedValue(null);
-
-      await expect(
-        service.verifyEmail({ email: 'user@example.com', code: '123456' }),
-      ).rejects.toThrow(ApiException);
-    });
-
-    it('should throw BAD_REQUEST if OTP already used', async () => {
-      userRepositoryMock.findByEmailWithProfile.mockResolvedValue({
-        id: 'user-1',
-      });
-      verificationRepositoryMock.findLatestCode.mockResolvedValue({
-        code: '123456',
-        isUsed: true,
-        expiresAt: new Date(Date.now() + 60000),
-      });
-
-      await expect(
-        service.verifyEmail({ email: 'user@example.com', code: '123456' }),
-      ).rejects.toThrow(ApiException);
-    });
-
-    it('should throw BAD_REQUEST if OTP is expired', async () => {
-      userRepositoryMock.findByEmailWithProfile.mockResolvedValue({
-        id: 'user-1',
-      });
-      verificationRepositoryMock.findLatestCode.mockResolvedValue({
-        code: '123456',
-        isUsed: false,
-        expiresAt: new Date(Date.now() - 60000), // expired 1m ago
-      });
-
-      await expect(
-        service.verifyEmail({ email: 'user@example.com', code: '123456' }),
-      ).rejects.toThrow(ApiException);
-    });
-
-    it('should increment attempts and throw if OTP code is incorrect', async () => {
-      userRepositoryMock.findByEmailWithProfile.mockResolvedValue({
-        id: 'user-1',
-      });
-      verificationRepositoryMock.findLatestCode.mockResolvedValue({
-        id: 'otp-1',
-        code: '123456',
-        isUsed: false,
-        attempts: 1,
-        expiresAt: new Date(Date.now() + 60000),
-      });
-
-      await expect(
-        service.verifyEmail({ email: 'user@example.com', code: '000000' }),
-      ).rejects.toThrow(ApiException);
-
-      expect(verificationRepositoryMock.updateAttempts).toHaveBeenCalledWith(
-        'otp-1',
-        2,
-      );
-    });
-
-    it('should invalidate OTP and throw if attempts exceed 5 times', async () => {
-      userRepositoryMock.findByEmailWithProfile.mockResolvedValue({
-        id: 'user-1',
-      });
-      verificationRepositoryMock.findLatestCode.mockResolvedValue({
-        id: 'otp-1',
-        code: '123456',
-        isUsed: false,
-        attempts: 4,
-        expiresAt: new Date(Date.now() + 60000),
-      });
-
-      await expect(
-        service.verifyEmail({ email: 'user@example.com', code: '000000' }),
-      ).rejects.toThrow(ApiException);
-
-      expect(verificationRepositoryMock.invalidateCode).toHaveBeenCalledWith(
-        'otp-1',
-      );
-    });
-
-    it('should successfully verify email, activate user, send welcome mail, and return tokens', async () => {
-      const mockUser = {
-        id: 'user-1',
-        accountType: 'PATIENT',
-        roles: [],
-        email: 'user@example.com',
-        fullName: 'Test User',
-      };
-      userRepositoryMock.findByEmailWithProfile.mockResolvedValue(mockUser);
-      verificationRepositoryMock.findLatestCode.mockResolvedValue({
-        id: 'otp-1',
-        code: '123456',
-        isUsed: false,
-        attempts: 0,
-        expiresAt: new Date(Date.now() + 60000),
-      });
-
-      const result = await service.verifyEmail({
-        email: 'user@example.com',
-        code: '123456',
-      });
-      expect(result.accessToken).toBeDefined();
-      expect(result.refreshToken).toBeDefined();
-      expect(userRepositoryMock.verifyEmailTransaction).toHaveBeenCalledWith(
-        'user-1',
-        'otp-1',
-      );
-      expect(mailServiceMock.sendWelcomeEmail).toHaveBeenCalled();
-    });
-  });
-
-  describe('resendOtp', () => {
-    it('should throw NOT_FOUND if user not found', async () => {
-      userRepositoryMock.findByEmail.mockResolvedValue(null);
-
-      await expect(
-        service.resendOtp({ email: 'wrong@example.com' }),
-      ).rejects.toThrow(ApiException);
-    });
-
-    it('should throw BAD_REQUEST if user is already verified', async () => {
-      userRepositoryMock.findByEmail.mockResolvedValue({
-        id: 'user-1',
-        isActive: true,
-      });
-
-      await expect(
-        service.resendOtp({ email: 'user@example.com' }),
-      ).rejects.toThrow(ApiException);
-    });
-
-    it('should send new OTP verification email if user is not verified', async () => {
-      userRepositoryMock.findByEmail.mockResolvedValue({
-        id: 'user-1',
-        email: 'user@example.com',
-        fullName: 'Test User',
-        isActive: false,
-      });
-      verificationRepositoryMock.findLatestCode.mockResolvedValue(null);
-      verificationRepositoryMock.countCodesSince.mockResolvedValue(0);
-      verificationRepositoryMock.create.mockResolvedValue({
-        id: 'otp-2',
-        code: '654321',
-      });
-
-      const result = await service.resendOtp({ email: 'user@example.com' });
-      expect(result).toEqual({ email: 'user@example.com' });
-      expect(mailServiceMock.sendVerificationEmail).toHaveBeenCalled();
+      ).rejects.toThrow('Already sent 5 codes today');
     });
   });
 
@@ -402,6 +188,7 @@ describe('AuthService', () => {
         email: 'user@example.com',
       });
       expect(result).toEqual({ email: 'user@example.com' });
+      await new Promise((resolve) => setImmediate(resolve));
       expect(mailServiceMock.sendPasswordResetEmail).toHaveBeenCalled();
     });
 
@@ -427,119 +214,86 @@ describe('AuthService', () => {
       expect(mailServiceMock.sendPasswordResetEmail).not.toHaveBeenCalled();
     });
 
-    it('should throw NOT_FOUND on verifyResetOtp if user not found', async () => {
-      userRepositoryMock.findByEmail.mockResolvedValue(null);
-
-      await expect(
-        service.verifyResetOtp({
-          email: 'nonexistent@example.com',
-          code: '111222',
-        }),
-      ).rejects.toThrow(ApiException);
-    });
-
-    it('should throw BAD_REQUEST on verifyResetOtp if reset OTP is not found', async () => {
+    it('answers before the code is made, and hides that it could not be', async () => {
       userRepositoryMock.findByEmail.mockResolvedValue({
         id: 'user-1',
-        email: 'user@example.com',
+        accountType: 'PATIENT',
       });
-      verificationRepositoryMock.findLatestCode.mockResolvedValue(null);
+      jest
+        .spyOn(otpService, 'createVerificationCode')
+        .mockRejectedValue(new Error('Too soon'));
 
       await expect(
-        service.verifyResetOtp({
-          email: 'user@example.com',
-          code: '111222',
-        }),
-      ).rejects.toThrow(ApiException);
+        service.forgotPassword({ email: 'user@example.com' }),
+      ).resolves.toEqual({ email: 'user@example.com' });
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(mailServiceMock.sendPasswordResetEmail).not.toHaveBeenCalled();
     });
 
-    it('should throw BAD_REQUEST on verifyResetOtp if reset OTP is already used', async () => {
-      userRepositoryMock.findByEmail.mockResolvedValue({
-        id: 'user-1',
-        email: 'user@example.com',
-      });
-      verificationRepositoryMock.findLatestCode.mockResolvedValue({
-        code: '111222',
-        isUsed: true,
-        expiresAt: new Date(Date.now() + 60000),
-      });
-
-      await expect(
-        service.verifyResetOtp({
-          email: 'user@example.com',
-          code: '111222',
-        }),
-      ).rejects.toThrow(ApiException);
-    });
-
-    it('should throw BAD_REQUEST on verifyResetOtp if reset OTP is expired', async () => {
-      userRepositoryMock.findByEmail.mockResolvedValue({
-        id: 'user-1',
-        email: 'user@example.com',
-      });
-      verificationRepositoryMock.findLatestCode.mockResolvedValue({
-        code: '111222',
-        isUsed: false,
-        expiresAt: new Date(Date.now() - 60000), // expired 1m ago
-      });
-
-      await expect(
-        service.verifyResetOtp({
-          email: 'user@example.com',
-          code: '111222',
-        }),
-      ).rejects.toThrow(ApiException);
-    });
-
-    it('should increment attempts and throw if reset OTP code is incorrect', async () => {
-      userRepositoryMock.findByEmail.mockResolvedValue({
-        id: 'user-1',
-        email: 'user@example.com',
-      });
-      verificationRepositoryMock.findLatestCode.mockResolvedValue({
+    describe('a code that does not work', () => {
+      const user = { id: 'user-1', email: 'user@example.com' };
+      const code = (more: object = {}) => ({
         id: 'otp-reset',
         code: '111222',
         isUsed: false,
-        attempts: 1,
-        expiresAt: new Date(Date.now() + 60000),
+        attempts: 0,
+        expiresAt: new Date(Date.now() + 60_000),
+        ...more,
       });
 
-      await expect(
-        service.verifyResetOtp({
-          email: 'user@example.com',
-          code: '000000',
-        }),
-      ).rejects.toThrow(ApiException);
+      it.each([
+        ['nobody has this email', null, null],
+        ['no code was requested', user, null],
+        ['the code was used', user, code({ isUsed: true })],
+        ['the code is too old', user, code({ expiresAt: new Date(0) })],
+        ['the code is wrong', user, code({ code: '999999' })],
+        ['it was the last try', user, code({ code: '999999', attempts: 4 })],
+      ])('gets the same answer when %s', async (_why, found, latest) => {
+        userRepositoryMock.findByEmail.mockResolvedValue(found);
+        verificationRepositoryMock.findLatestCode.mockResolvedValue(latest);
+        const input = { email: 'user@example.com', code: '111222' };
 
-      expect(verificationRepositoryMock.updateAttempts).toHaveBeenCalledWith(
-        'otp-reset',
-        2,
-      );
-    });
-
-    it('should invalidate OTP and throw if attempts exceed 5 times on verifyResetOtp', async () => {
-      userRepositoryMock.findByEmail.mockResolvedValue({
-        id: 'user-1',
-        email: 'user@example.com',
+        for (const refused of [
+          service.verifyResetOtp(input),
+          service.resetPassword({ ...input, newPassword: 'pass' }),
+        ]) {
+          const error = await refused.catch((e: ApiException) => e);
+          expect(error).toBeInstanceOf(ApiException);
+          expect((error as ApiException).getResponse()).toEqual({
+            messageCode: 'AUTH.VERIFY.INVALID_OTP',
+            message: 'The code is wrong or no longer works',
+          });
+          expect((error as ApiException).getStatus()).toBe(400);
+        }
+        expect(
+          userRepositoryMock.resetPasswordTransaction,
+        ).not.toHaveBeenCalled();
       });
-      verificationRepositoryMock.findLatestCode.mockResolvedValue({
-        id: 'otp-reset',
-        code: '111222',
-        isUsed: false,
-        attempts: 4,
-        expiresAt: new Date(Date.now() + 60000),
+
+      it('counts the wrong tries and blocks the code at the fifth', async () => {
+        userRepositoryMock.findByEmail.mockResolvedValue(user);
+        const attempt = async (attempts: number) => {
+          verificationRepositoryMock.findLatestCode.mockResolvedValue(
+            code({ attempts }),
+          );
+          await service
+            .verifyResetOtp({ email: user.email, code: '000000' })
+            .catch(() => null);
+        };
+
+        await attempt(1);
+        expect(verificationRepositoryMock.updateAttempts).toHaveBeenCalledWith(
+          'otp-reset',
+          2,
+        );
+        expect(
+          verificationRepositoryMock.invalidateCode,
+        ).not.toHaveBeenCalled();
+        await attempt(4);
+        expect(verificationRepositoryMock.invalidateCode).toHaveBeenCalledWith(
+          'otp-reset',
+        );
       });
-
-      await expect(
-        service.verifyResetOtp({
-          email: 'user@example.com',
-          code: '000000',
-        }),
-      ).rejects.toThrow(ApiException);
-
-      expect(verificationRepositoryMock.invalidateCode).toHaveBeenCalledWith(
-        'otp-reset',
-      );
     });
 
     it('should successfully verify reset OTP code', async () => {
@@ -560,34 +314,6 @@ describe('AuthService', () => {
         code: '111222',
       });
       expect(result).toEqual({ email: 'user@example.com' });
-    });
-
-    it('should throw NOT_FOUND on resetPassword if user not found', async () => {
-      userRepositoryMock.findByEmail.mockResolvedValue(null);
-
-      await expect(
-        service.resetPassword({
-          email: 'nonexistent@example.com',
-          code: '111222',
-          newPassword: 'pass',
-        }),
-      ).rejects.toThrow(ApiException);
-    });
-
-    it('should throw BAD_REQUEST on resetPassword if OTP is invalid/not found', async () => {
-      userRepositoryMock.findByEmail.mockResolvedValue({
-        id: 'user-1',
-        email: 'user@example.com',
-      });
-      verificationRepositoryMock.findLatestCode.mockResolvedValue(null);
-
-      await expect(
-        service.resetPassword({
-          email: 'user@example.com',
-          code: '111222',
-          newPassword: 'pass',
-        }),
-      ).rejects.toThrow(ApiException);
     });
 
     it('should successfully reset password, hashing new password and consummating transaction', async () => {
@@ -833,7 +559,7 @@ describe('AuthService', () => {
       userRepositoryMock.findByIdWithProfile.mockResolvedValue(null);
 
       await expect(service.validateUser('user-1')).rejects.toThrow(
-        UnauthorizedException,
+        'AUTH.REFRESH.INVALID_TOKEN',
       );
     });
 
@@ -844,7 +570,7 @@ describe('AuthService', () => {
       });
 
       await expect(service.validateUser('user-1')).rejects.toThrow(
-        UnauthorizedException,
+        'AUTH.LOGIN.ACCOUNT_INACTIVE',
       );
     });
 
@@ -863,7 +589,7 @@ describe('AuthService', () => {
       jwtServiceMock.verifyAsync.mockRejectedValue(new Error('Invalid token'));
 
       await expect(service.verifyAccessToken('invalid-token')).rejects.toThrow(
-        UnauthorizedException,
+        'AUTH.REFRESH.INVALID_TOKEN',
       );
     });
 

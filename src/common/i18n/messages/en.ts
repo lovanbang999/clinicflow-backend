@@ -314,40 +314,15 @@ export const en: Messages = {
         'You can move or cancel for free under Appointments until the appointment begins.',
       help: 'If you have any questions, please contact the clinic.',
     },
-    verification: {
-      subject: 'Your confirmation code - {brandName}',
-      heading: 'Confirm your account',
-      intro:
-        'Thank you for creating an account at {brandName}. Please use this code to confirm your email:',
-      warningTitle: 'Please note',
-      warning: 'The code works for 15 minutes. Do not share it with anybody.',
-      ignore: 'If you did not create an account, please ignore this email.',
-    },
     passwordReset: {
       subject: 'Reset your password - {brandName}',
       heading: 'Reset your password',
       intro:
         'We received a request to reset the password of your {brandName} account. Please use this code:',
+      warningTitle: 'Please note',
+      warning: 'The code works for 15 minutes. Do not share it with anybody.',
       ignore:
         'If you did not ask for this, please ignore this email. Your password stays the same.',
-    },
-    welcome: {
-      subject: 'Welcome to {brandName}',
-      heading: 'Your account is ready',
-      intro: 'Your {brandName} account is active. You can now:',
-      book: 'Book a visit online with the doctor and time you choose.',
-      queue: 'Follow your queue number and expected waiting time.',
-      records:
-        'Look up your medical records, test results, prescriptions and invoices.',
-      action: 'Sign in',
-    },
-    tempPassword: {
-      subject: 'Your {brandName} account is ready',
-      heading: 'Account and temporary password',
-      intro:
-        'The clinic has created a {brandName} account for you. Your sign-in details:',
-      warning: 'You need to change this password the first time you sign in.',
-      action: 'Sign in and change password',
     },
     bookingConfirmation: {
       subject: 'Appointment confirmed - {brandName}',
@@ -359,13 +334,6 @@ export const en: Messages = {
       pending: 'We have received your appointment and are scheduling it.',
       confirmedTitle: 'Confirmed',
       confirmed: 'Your appointment at {brandName} is confirmed.',
-    },
-    queuePromotion: {
-      subject: 'Your appointment is confirmed - {brandName}',
-      heading: 'Appointment confirmed',
-      statusTitle: 'Confirmed',
-      status:
-        'A place became free. Your appointment moved from the waiting list to confirmed.',
     },
     bookingCancellation: {
       subject: 'Appointment cancelled - {brandName}',
@@ -396,14 +364,6 @@ export const en: Messages = {
       intro:
         'Thank you for visiting {brandName}. Your record is ready. Sign in to read it.',
       action: 'See my record',
-    },
-    invoice: {
-      subject: 'Invoice {invoiceNumber} - {brandName}',
-      heading: 'Your invoice',
-      intro: 'This is the invoice for the services you used at {brandName}.',
-      details: 'Invoice details',
-      action: 'See the invoice',
-      help: 'If you have questions about the cost, please contact the cashier.',
     },
   },
 

@@ -1,6 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { BookingStatus } from '@prisma/client';
-import { MessageCodes } from 'src/common/constants/message-codes.const';
 import { ApiException } from 'src/common/exceptions/api.exception';
 import {
   I_BOOKING_REPOSITORY,
@@ -100,7 +99,7 @@ describe('BookingValidatorService', () => {
         }),
       ).rejects.toMatchObject({
         response: expect.objectContaining({
-          messageCode: MessageCodes.BOOKING_INVALID_DATE,
+          messageCode: 'BOOKING.CREATE.INVALID_DATE',
         }) as unknown,
       });
     });
@@ -130,24 +129,23 @@ describe('BookingValidatorService', () => {
           }),
         ).rejects.toMatchObject({
           response: expect.objectContaining({
-            messageCode: MessageCodes.BOOKING_INVALID_DATE,
+            messageCode: 'BOOKING.CREATE.INVALID_DATE',
           }) as unknown,
         });
       }
     });
 
-    it('should throw USER_NOT_FOUND if patient profile not found', async () => {
+    it('should throw PATIENT.NOT_FOUND if patient profile not found', async () => {
       profileRepository.findPatientProfileById!.mockResolvedValue(null);
 
       await expect(service.validateBooking(mockDto)).rejects.toMatchObject({
         response: expect.objectContaining({
-          messageCode: MessageCodes.USER_NOT_FOUND,
-          errorMessage: 'Patient profile not found',
+          messageCode: 'PATIENT.NOT_FOUND',
         }) as unknown,
       });
     });
 
-    it('should throw USER_NOT_FOUND if doctor not found', async () => {
+    it('should throw BOOKING.DOCTOR_NOT_FOUND if doctor not found', async () => {
       profileRepository.findPatientProfileById!.mockResolvedValue({
         id: 'patient-1',
       });
@@ -155,13 +153,12 @@ describe('BookingValidatorService', () => {
 
       await expect(service.validateBooking(mockDto)).rejects.toMatchObject({
         response: expect.objectContaining({
-          messageCode: MessageCodes.USER_NOT_FOUND,
-          errorMessage: 'Doctor not found',
+          messageCode: 'BOOKING.DOCTOR_NOT_FOUND',
         }) as unknown,
       });
     });
 
-    it('should throw USER_NOT_FOUND if user is not a doctor', async () => {
+    it('should throw BOOKING.DOCTOR_NOT_FOUND if user is not a doctor', async () => {
       profileRepository.findPatientProfileById!.mockResolvedValue({
         id: 'patient-1',
       });
@@ -173,8 +170,7 @@ describe('BookingValidatorService', () => {
 
       await expect(service.validateBooking(mockDto)).rejects.toMatchObject({
         response: expect.objectContaining({
-          messageCode: MessageCodes.USER_NOT_FOUND,
-          errorMessage: 'User is not a doctor',
+          messageCode: 'BOOKING.DOCTOR_NOT_FOUND',
         }) as unknown,
       });
     });
@@ -192,8 +188,7 @@ describe('BookingValidatorService', () => {
 
       await expect(service.validateBooking(mockDto)).rejects.toMatchObject({
         response: expect.objectContaining({
-          messageCode: MessageCodes.BOOKING_DOCTOR_INACTIVE,
-          errorMessage: 'Doctor is not active',
+          messageCode: 'BOOKING.CREATE.DOCTOR_INACTIVE',
         }) as unknown,
       });
     });
@@ -212,7 +207,7 @@ describe('BookingValidatorService', () => {
 
       await expect(service.validateBooking(mockDto)).rejects.toMatchObject({
         response: expect.objectContaining({
-          messageCode: MessageCodes.SERVICE_NOT_FOUND,
+          messageCode: 'SERVICE.NOT_FOUND',
         }) as unknown,
       });
     });
@@ -235,7 +230,7 @@ describe('BookingValidatorService', () => {
 
       await expect(service.validateBooking(mockDto)).rejects.toMatchObject({
         response: expect.objectContaining({
-          messageCode: MessageCodes.BOOKING_DOCTOR_OFF,
+          messageCode: 'BOOKING.CREATE.DOCTOR_OFF',
         }) as unknown,
       });
     });
@@ -266,7 +261,7 @@ describe('BookingValidatorService', () => {
         }),
       ).rejects.toMatchObject({
         response: expect.objectContaining({
-          messageCode: MessageCodes.BOOKING_OUTSIDE_HOURS,
+          messageCode: 'BOOKING.CREATE.OUTSIDE_HOURS',
           params: { from: '08:00', to: '17:00' },
         }) as unknown,
       });
@@ -296,7 +291,7 @@ describe('BookingValidatorService', () => {
 
       await expect(service.validateBooking(mockDto)).rejects.toMatchObject({
         response: expect.objectContaining({
-          messageCode: MessageCodes.BOOKING_DUPLICATE,
+          messageCode: 'BOOKING.CREATE.DUPLICATE',
         }) as unknown,
       });
     });
@@ -349,7 +344,7 @@ describe('BookingValidatorService', () => {
       });
       await expect(service.validateBooking(mockDto)).rejects.toMatchObject({
         response: expect.objectContaining({
-          messageCode: MessageCodes.BOOKING_DOCTOR_OFF,
+          messageCode: 'BOOKING.CREATE.DOCTOR_OFF',
         }) as unknown,
       });
     });
