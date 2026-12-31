@@ -6,18 +6,6 @@ export const I_BOOKING_ANALYTICS_REPOSITORY = 'IBookingAnalyticsRepository';
 export interface IBookingAnalyticsRepository {
   countCheckInsForDateRange(gte: Date, lte?: Date): Promise<number>;
   countActiveAppointmentsGroup(startDate: Date): Promise<number>;
-  getPatientStatsAndNextBooking(
-    patientProfileId: string,
-    today: Date,
-  ): Promise<{
-    stats: {
-      upcomingBookings: number;
-      completedBookings: number;
-      waitingBookings: number;
-      totalBookings: number;
-    };
-    nextBooking: any;
-  }>;
   getReceptionistStats(
     today: Date,
     tomorrow: Date,

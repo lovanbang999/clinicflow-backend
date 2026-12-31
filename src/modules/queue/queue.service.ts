@@ -70,7 +70,7 @@ export interface QueueRecordMixed {
     } | null;
     doctor: {
       id: string;
-      email: string;
+      email: string | null;
       fullName: string;
     } | null;
     service: {

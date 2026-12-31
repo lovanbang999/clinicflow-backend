@@ -71,6 +71,7 @@ export class OrderWorkService {
   async approve(orderId: string, user: AuthUser) {
     await this.orders.approve(orderId, user.id);
     await this.resultsReady(orderId);
+    await this.notices.resultForPatient(orderId);
     return this.changed(orderId);
   }
 
@@ -133,6 +134,7 @@ export class OrderWorkService {
       );
     }
     await this.orders.explain(orderId, explanation);
+    await this.notices.resultForPatient(orderId);
     return this.changed(orderId);
   }
 

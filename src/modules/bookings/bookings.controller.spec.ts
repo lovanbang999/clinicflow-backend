@@ -1,9 +1,5 @@
 import { patientUser, staffUser } from 'src/common/testing/auth-user';
-import {
-  BadRequestException,
-  ConflictException,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { BookingCreationService } from 'src/modules/bookings/services/booking-creation.service';
 import { BookingsController } from './bookings.controller';
@@ -36,7 +32,6 @@ describe('BookingsController', () => {
       markNoShow: jest.fn(),
       cancelBooking: jest.fn(),
       remove: jest.fn(),
-      getPatientDashboardStats: jest.fn(),
       getReceptionistDashboardStats: jest.fn(),
     };
 
@@ -55,20 +50,6 @@ describe('BookingsController', () => {
     }).compile();
 
     controller = module.get<BookingsController>(BookingsController);
-  });
-
-  it('create should delegate to bookingsService.create with dto and userId', async () => {
-    const dto: CreateBookingDto = {
-      patientProfileId: 'p-1',
-      doctorId: 'd-1',
-      serviceId: 's-1',
-      bookingDate: '2028-12-01',
-      startTime: '09:00',
-    };
-    serviceMock.create.mockResolvedValue({ id: 'b-1' });
-    const result = await controller.create(dto, 'u-1');
-    expect(result).toEqual({ id: 'b-1' });
-    expect(serviceMock.create).toHaveBeenCalledWith(dto, 'u-1');
   });
 
   it('createByReceptionist should delegate to bookingsService.createByReceptionist', async () => {
@@ -118,22 +99,6 @@ describe('BookingsController', () => {
     const result = await controller.findAll(query, mockUser);
     expect(result).toEqual([]);
     expect(serviceMock.findAll).toHaveBeenCalledWith(query, mockUser);
-  });
-
-  it('getMyBookings should delegate to bookingsService.findMyBookings', async () => {
-    serviceMock.findMyBookings.mockResolvedValue([]);
-    const result = await controller.getMyBookings(
-      'CONFIRMED',
-      '2',
-      '5',
-      mockUser,
-    );
-    expect(result).toEqual([]);
-    expect(serviceMock.findMyBookings).toHaveBeenCalledWith('u-1', {
-      status: 'CONFIRMED',
-      page: 2,
-      limit: 5,
-    });
   });
 
   it('findOne should delegate to bookingsService.findOne with id and user', async () => {
@@ -224,13 +189,6 @@ describe('BookingsController', () => {
     );
   });
 
-  it('getPatientDashboardStats should delegate to bookingsService.getPatientDashboardStats', async () => {
-    serviceMock.getPatientDashboardStats.mockResolvedValue({});
-    const result = await controller.getPatientDashboardStats('u-1');
-    expect(result).toEqual({});
-    expect(serviceMock.getPatientDashboardStats).toHaveBeenCalledWith('u-1');
-  });
-
   it('getReceptionistDashboardStats should delegate to bookingsService.getReceptionistDashboardStats', async () => {
     serviceMock.getReceptionistDashboardStats.mockResolvedValue({});
     const result = await controller.getReceptionistDashboardStats();
@@ -244,20 +202,6 @@ describe('BookingsController', () => {
     );
     await expect(controller.findOne('non-existent', mockUser)).rejects.toThrow(
       NotFoundException,
-    );
-  });
-
-  it('should propagate ConflictException from create service', async () => {
-    const dto: CreateBookingDto = {
-      patientProfileId: 'p-1',
-      doctorId: 'd-1',
-      serviceId: 's-1',
-      bookingDate: '2028-12-01',
-      startTime: '09:00',
-    };
-    serviceMock.create.mockRejectedValue(new ConflictException('Slot taken'));
-    await expect(controller.create(dto, 'u-1')).rejects.toThrow(
-      ConflictException,
     );
   });
 

@@ -36,8 +36,6 @@ describe('MedicalRecordsController', () => {
       searchICD10: jest.fn(),
       searchMedicines: jest.fn(),
       getPatientHistory: jest.fn(),
-      getMyVisits: jest.fn(),
-      getPatientStats: jest.fn(),
       getDoctorStats: jest.fn(),
       startSpecialistExamination: jest.fn(),
       completeSpecialistExamination: jest.fn(),
@@ -172,20 +170,6 @@ describe('MedicalRecordsController', () => {
       5,
       mockUser,
     );
-  });
-
-  it('getMyVisits should delegate to medicalRecordsService.getMyVisits', async () => {
-    serviceMock.getMyVisits.mockResolvedValue([]);
-    const result = await controller.getMyVisits(mockUser, 2, 5);
-    expect(result).toEqual([]);
-    expect(serviceMock.getMyVisits).toHaveBeenCalledWith(mockUser, 2, 5);
-  });
-
-  it('getPatientStats should delegate to medicalRecordsService.getPatientStats', async () => {
-    serviceMock.getPatientStats.mockResolvedValue({});
-    const result = await controller.getPatientStats(mockUser);
-    expect(result).toEqual({});
-    expect(serviceMock.getPatientStats).toHaveBeenCalledWith('u-1');
   });
 
   it('getDoctorStats should delegate to medicalRecordsService.getDoctorStats', async () => {

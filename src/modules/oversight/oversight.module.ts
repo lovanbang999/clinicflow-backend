@@ -6,5 +6,6 @@ import { ReviewService } from './review.service';
 @Module({
   controllers: [ReviewController, ComplianceController],
   providers: [ReviewService, ComplianceService],
+  exports: [ComplianceService],
 })
 export class OversightModule {}

@@ -37,7 +37,6 @@ describe('BillingController', () => {
       addInvoiceItem: jest.fn(),
       removeInvoiceItem: jest.fn(),
       addPayment: jest.fn(),
-      listMyInvoices: jest.fn(),
     };
 
     const module: TestingModule = await Test.createTestingModule({
@@ -212,22 +211,6 @@ describe('BillingController', () => {
     const result = await controller.addPayment('inv-1', dto, mockUser);
     expect(result).toEqual({ success: true });
     expect(serviceMock.addPayment).toHaveBeenCalledWith('inv-1', dto, 'u-1');
-  });
-
-  it('listMyInvoices should delegate to billingService.listMyInvoices', async () => {
-    serviceMock.listMyInvoices.mockResolvedValue([]);
-    const result = await controller.listMyInvoices(
-      { id: 'u-1' },
-      InvoiceStatus.PAID,
-      '2',
-      '10',
-    );
-    expect(result).toEqual([]);
-    expect(serviceMock.listMyInvoices).toHaveBeenCalledWith('u-1', {
-      status: InvoiceStatus.PAID,
-      page: 2,
-      limit: 10,
-    });
   });
 
   it('should propagate NotFoundException from getInvoiceById service', async () => {

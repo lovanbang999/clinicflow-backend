@@ -7,7 +7,7 @@ declare global {
   namespace Express {
     interface User {
       id: string;
-      email: string;
+      email: string | null;
       fullName: string;
       accountType: AccountType;
       roles: StaffRole[];

@@ -517,13 +517,11 @@ describe('Auth + Booking + Queue Flow (e2e)', () => {
   it('should reject unauthorized request to protected booking endpoint with 401', async () => {
     assertSharedState();
     await request(app.getHttpServer())
-      .post('/bookings')
+      .post('/me/appointments')
       .send({
         doctorId,
-        serviceId,
-        bookingDate: bookingDateStr,
+        date: bookingDateStr,
         startTime: mainStartTime,
-        endTime: mainEndTime,
         patientProfileId,
       })
       .expect(401);
@@ -545,14 +543,12 @@ describe('Auth + Booking + Queue Flow (e2e)', () => {
     assertSharedState();
     const payload = {
       doctorId,
-      serviceId,
-      bookingDate: bookingDateStr,
+      date: bookingDateStr,
       startTime: mainStartTime,
-      endTime: mainEndTime,
       patientProfileId,
     };
     const res = await request(app.getHttpServer())
-      .post('/bookings')
+      .post('/me/appointments')
       .set('Authorization', `Bearer ${patientToken}`)
       .send(payload);
 
@@ -580,14 +576,12 @@ describe('Auth + Booking + Queue Flow (e2e)', () => {
     assertSharedState();
     assertBookingId();
     await request(app.getHttpServer())
-      .post('/bookings')
+      .post('/me/appointments')
       .set('Authorization', `Bearer ${patientToken}`)
       .send({
         doctorId,
-        serviceId,
-        bookingDate: bookingDateStr,
+        date: bookingDateStr,
         startTime: mainStartTime,
-        endTime: mainEndTime,
         patientProfileId,
       })
       .expect(409);

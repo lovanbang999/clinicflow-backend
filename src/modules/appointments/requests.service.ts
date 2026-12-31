@@ -1,5 +1,6 @@
 import { HttpStatus, Injectable, Logger } from '@nestjs/common';
 import {
+  AccountType,
   BookingSource,
   BookingStatus,
   Prisma,
@@ -9,6 +10,7 @@ import {
 import { ApiException } from 'src/common/exceptions/api.exception';
 import type { AuthUser } from 'src/common/types/express';
 import { PrismaService } from 'src/core/database/prisma/prisma.service';
+import { FASTING_UNTIL, mayStartAt } from 'src/core/patients/fasting';
 import { OrderInput, VisitStore } from 'src/core/visits/visit-store';
 import { toOrderInput } from 'src/core/visits/visit-orders';
 import { BookingsService } from 'src/modules/bookings/bookings.service';
@@ -41,6 +43,7 @@ const requestRow = {
         },
       },
       visit: { select: { id: true, status: true, station: true } },
+      bookedByUser: { select: { id: true, accountType: true } },
     },
   },
 } as const satisfies Prisma.ServiceRequestInclude;
@@ -81,9 +84,26 @@ export class RequestsService {
         { service: xray.name },
       );
     }
-    if (services.some((s) => !s.bookableOnline)) this.refuseService();
+    if (
+      services.some(
+        (s) => !s.bookableOnline || s.performerType !== 'TECHNICIAN',
+      )
+    ) {
+      this.refuseService();
+    }
+    if (!mayStartAt(dto.startTime, services, dto.hasDiabetes ?? false)) {
+      throw new ApiException(
+        'REQUEST.MORNING_ONLY',
+        'Tests on an empty stomach are done in the morning',
+        HttpStatus.UNPROCESSABLE_ENTITY,
+        'The request was not sent',
+        { time: FASTING_UNTIL },
+      );
+    }
     const profile = await this.prisma.patientProfile.findUnique({
-      where: { userId: user.id },
+      where: dto.patientProfileId
+        ? { id: dto.patientProfileId }
+        : { userId: user.id },
       select: { id: true, fullName: true },
     });
     if (!profile) this.refuseMissing();
@@ -125,15 +145,6 @@ export class RequestsService {
       }),
     );
     return this.shown(request);
-  }
-
-  async mine(user: AuthUser) {
-    const requests = await this.prisma.serviceRequest.findMany({
-      where: { booking: { patientProfile: { userId: user.id } } },
-      include: requestRow,
-      orderBy: { createdAt: 'desc' },
-    });
-    return requests.map((r) => this.shown(r));
   }
 
   // ── The front desk ─────────────────────────────────────────────────────
@@ -394,7 +405,12 @@ export class RequestsService {
     code: 'REQUEST_CONFIRMED' | 'REQUEST_DECLINED' | 'REQUEST_REVIEWED',
     params: Record<string, string>,
   ): Promise<void> {
-    const { userId } = booking.patientProfile;
+    const { bookedByUser, patientProfile } = booking;
+    // Whoever booked for a relative hears about it
+    const userId =
+      bookedByUser?.accountType === AccountType.PATIENT
+        ? bookedByUser.id
+        : patientProfile.userId;
     if (!userId) return;
     await this.quietly(() =>
       this.notifications.createInAppNotification({

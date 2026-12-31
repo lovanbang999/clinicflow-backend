@@ -18,15 +18,12 @@ import {
   ICatalogRepository,
 } from 'src/core/database/interfaces/catalog.repository.interface';
 import {
-  I_PROFILE_REPOSITORY,
-  IProfileRepository,
-} from 'src/core/database/interfaces/profile.repository.interface';
-import {
   I_SCHEDULE_REPOSITORY,
   IScheduleRepository,
 } from 'src/core/database/interfaces/schedule.repository.interface';
 import { SequenceService } from 'src/core/database/sequence.service';
 import { RedisService } from 'src/core/redis/redis.service';
+import { FamilyService } from 'src/modules/access/family.service';
 import { BillingService } from 'src/modules/billing/billing.service';
 import { NotificationsService } from 'src/modules/notifications/notifications.service';
 import { invalidateDoctorSlotsCache } from 'src/modules/schedules/utils/slots-cache.util';
@@ -45,14 +42,13 @@ export class BookingCreationService {
     private readonly scheduleRepository: IScheduleRepository,
     @Inject(I_CATALOG_REPOSITORY)
     private readonly catalogRepository: ICatalogRepository,
-    @Inject(I_PROFILE_REPOSITORY)
-    private readonly profileRepository: IProfileRepository,
     private readonly validator: BookingValidatorService,
     private readonly bookingNotification: BookingNotificationService,
     private readonly billingService: BillingService,
     private readonly notificationsService: NotificationsService,
     private readonly sequenceService: SequenceService,
     private readonly redisService: RedisService,
+    private readonly family: FamilyService,
   ) {}
 
   /**
@@ -80,13 +76,11 @@ export class BookingCreationService {
       );
     }
 
-    // Ownership check: prevent IDOR where a patient books under another patient's profile
-    const patientProfile =
-      await this.profileRepository.findPatientProfileById(patientProfileId);
-    if (patientProfile && patientProfile.userId !== createdById) {
+    // For themselves or a relative on their list, never for anybody else
+    if (!(await this.family.mayBookFor(createdById, patientProfileId))) {
       throw new ApiException(
         MessageCodes.BOOKING_ACCESS_FORBIDDEN,
-        'You can only create bookings for your own patient profile',
+        'You can only book for yourself and your relatives',
         403,
         'Booking creation failed',
       );

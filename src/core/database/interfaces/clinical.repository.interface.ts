@@ -79,14 +79,6 @@ export interface IClinicalRepository {
     skip: number,
     limit: number,
   ): Promise<[PatientHistoryItem[], number]>;
-  getPatientClinicalStats(
-    patientProfileId: string,
-    startOfYear: Date,
-  ): Promise<{
-    totalVisits: number;
-    visitsThisYear: number;
-    abnormalResults: number;
-  }>;
   getDoctorClinicalStats(
     doctorId: string,
     startOfToday: Date,
@@ -105,10 +97,6 @@ export interface IClinicalRepository {
   // Lab Orders business methods
   // Visit Service Orders business methods
   // Analytics-oriented methods
-  findMedicalRecordsForVisitTrend(filter: {
-    patientProfileId: string;
-    gte: Date;
-  }): Promise<Array<{ createdAt: Date }>>;
 
   findDiagnosisRecords(filter: {
     patientProfileId?: string;

@@ -135,6 +135,12 @@ export class ComplianceService {
   }
 
   async addRequest(dto: NewDataRequestDto, user: AuthUser) {
+    await this.receive(dto, user);
+    return this.requests();
+  }
+
+  /** From the lead, who was told in person, or from the patient's account. */
+  async receive(dto: NewDataRequestDto, user: AuthUser): Promise<void> {
     const today = getClinicDateString();
     const receivedOn = dto.receivedOn ?? today;
     if (receivedOn > today) {
@@ -172,7 +178,6 @@ export class ComplianceService {
       },
     });
     await this.log(user, 'DATA_REQUEST_NEW', request, { kind: dto.kind });
-    return this.requests();
   }
 
   async finishRequest(id: string, dto: DataRequestDoneDto, user: AuthUser) {

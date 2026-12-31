@@ -21,5 +21,6 @@ import { RequestsService } from './requests.service';
     RequestsController,
   ],
   providers: [CalendarService, CallsService, LeavesService, RequestsService],
+  exports: [CalendarService],
 })
 export class AppointmentsModule {}

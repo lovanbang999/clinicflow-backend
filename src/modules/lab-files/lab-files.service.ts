@@ -5,7 +5,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { StaffRole } from '@prisma/client';
+import { AccountType, StaffRole } from '@prisma/client';
 import {
   I_LAB_ORDER_REPOSITORY,
   ILabOrderRepository,
@@ -38,6 +38,11 @@ export class LabFilesService {
         ['result.read', 'care.self'],
         { action: 'RECORD_VIEW', entityType: 'LabFile', entityId: name },
       );
+      if (user.accountType === AccountType.PATIENT && !owner.isForPatient) {
+        throw new NotFoundException(
+          coded('UPLOAD.NOT_FOUND', 'File not found'),
+        );
+      }
     } else if (!user.roles.includes(StaffRole.TECHNICIAN)) {
       // Only who records results previews a file that is not attached yet
       throw new ForbiddenException(

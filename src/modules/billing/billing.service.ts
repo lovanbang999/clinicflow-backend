@@ -486,39 +486,6 @@ export class BillingService {
     return updated;
   }
 
-  /**
-   * List invoices for the logged-in patient.
-   */
-  async listMyInvoices(
-    userId: string,
-    params: {
-      status?: InvoiceStatus;
-      page?: number;
-      limit?: number;
-    },
-  ) {
-    const patientProfile =
-      await this.profileRepository.findPatientProfileByUserId(userId);
-
-    if (!patientProfile) {
-      // If user has no patient profile, return empty list
-      return {
-        invoices: [],
-        pagination: {
-          total: 0,
-          page: params.page ?? 1,
-          limit: params.limit ?? 10,
-          totalPages: 0,
-        },
-      };
-    }
-
-    return this.listInvoices({
-      ...params,
-      patientProfileId: patientProfile.id,
-    });
-  }
-
   /** The medicines of a prescription, with nothing else of the medical record. */
   async getMedicinesToBill(bookingId: string) {
     const record =

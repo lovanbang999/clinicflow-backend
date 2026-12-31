@@ -39,8 +39,10 @@ import {
   permissionsBesidesDoctor,
 } from 'src/common/permissions/permissions';
 import type { AuthUser } from 'src/common/types/express';
+import { FamilyService } from 'src/modules/access/family.service';
 import { PatientAccessService } from 'src/modules/access/patient-access.service';
 import { AuditService } from 'src/modules/access/audit.service';
+import { accountOf } from 'src/modules/notifications/utils/booking-email.util';
 import { NotificationsService } from 'src/modules/notifications/notifications.service';
 import { invalidateDoctorSlotsCache } from 'src/modules/schedules/utils/slots-cache.util';
 import {
@@ -89,6 +91,7 @@ export class BookingsService {
     private readonly redisService: RedisService,
     private readonly patientAccess: PatientAccessService,
     private readonly auditService: AuditService,
+    private readonly family: FamilyService,
   ) {}
 
   async findAll(filterDto: FilterBookingDto, user: AuthUser) {
@@ -154,7 +157,7 @@ export class BookingsService {
   ): Promise<void> {
     const allowed =
       user.accountType === AccountType.PATIENT
-        ? booking.patientProfile.userId === user.id
+        ? await this.family.mayBookFor(user.id, booking.patientProfileId)
         : hasPermission(user, 'appointment.manage') ||
           booking.doctorId === user.id ||
           (await this.visitServiceOrderRepository.hasAccessToVisitServiceOrder(
@@ -250,7 +253,7 @@ export class BookingsService {
     }
 
     if (status === BookingStatus.IN_PROGRESS) {
-      const patientUserId = updatedBooking.patientProfile?.userId;
+      const patientUserId = accountOf(updatedBooking);
       if (patientUserId) {
         this.notificationsService
           .createInAppNotification({
@@ -337,7 +340,7 @@ export class BookingsService {
     await this.bookingNotification.notifyFrontDeskOfBooking(
       booking,
       'CANCELLED',
-      reason ? `Lý do: ${reason}` : undefined,
+      reason,
     );
 
     return booking;
@@ -413,70 +416,6 @@ export class BookingsService {
       },
       userId,
       currentUser,
-    );
-  }
-
-  /**
-   * Get my bookings (for current patient — filter by patientProfile.userId)
-   */
-  async findMyBookings(
-    userId: string,
-    options: {
-      status?: string;
-      page?: number;
-      limit?: number;
-    },
-  ) {
-    const { status, page = 1, limit = 10 } = options;
-
-    // Find the PatientProfile belonging to this user
-    const profile =
-      await this.profileRepository.findPatientProfileByUserId(userId);
-
-    if (!profile) {
-      return {
-        bookings: [],
-        pagination: { total: 0, page, limit, totalPages: 0 },
-      };
-    }
-
-    const [bookings, total] =
-      await this.bookingRepository.findPatientBookingsPaginated(
-        profile.id,
-        status,
-        page,
-        limit,
-      );
-
-    return {
-      bookings,
-      pagination: buildPagination(total, page, limit),
-    };
-  }
-
-  /**
-   * Get patient dashboard statistics
-   */
-  async getPatientDashboardStats(userId: string) {
-    // Find the PatientProfile belonging to this user
-    const profile =
-      await this.profileRepository.findPatientProfileByUserId(userId);
-
-    if (!profile) {
-      return {
-        stats: {
-          upcomingBookings: 0,
-          completedBookings: 0,
-          waitingBookings: 0,
-          totalBookings: 0,
-        },
-        nextBooking: null,
-      };
-    }
-
-    return this.bookingAnalyticsRepository.getPatientStatsAndNextBooking(
-      profile.id,
-      startOfClinicDay(),
     );
   }
 

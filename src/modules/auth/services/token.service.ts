@@ -21,7 +21,7 @@ export const DEFAULT_ACCESS_TOKEN_LIFETIME = '15m';
 
 interface JwtPayload {
   sub: string;
-  email: string;
+  email: string | null;
 }
 
 type DecodedJwtWithExp = {
@@ -52,7 +52,7 @@ export class TokenService {
    */
   async generateTokenPair(user: {
     id: string;
-    email: string;
+    email: string | null;
     accountType: AccountType;
   }): Promise<TokenPair> {
     const isStaff = user.accountType === AccountType.STAFF;

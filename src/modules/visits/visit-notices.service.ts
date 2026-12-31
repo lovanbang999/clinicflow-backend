@@ -9,6 +9,8 @@ import {
   I_BOOKING_REPOSITORY,
   IBookingRepository,
 } from 'src/core/database/interfaces/booking.repository.interface';
+import { isForPatient } from 'src/core/patients/result-rules';
+import { FamilyService } from 'src/modules/access/family.service';
 import { VisitStore } from 'src/core/visits/visit-store';
 import { VisitReader } from 'src/core/visits/visit-reader';
 import { NotificationsService } from 'src/modules/notifications/notifications.service';
@@ -23,6 +25,7 @@ export class VisitNoticesService {
     private readonly reader: VisitReader,
     private readonly store: VisitStore,
     private readonly notifications: NotificationsService,
+    private readonly family: FamilyService,
     private readonly queueGateway: QueueGateway,
     @Inject(I_BOOKING_REPOSITORY)
     private readonly bookingRepository: IBookingRepository,
@@ -155,13 +158,17 @@ export class VisitNoticesService {
       }
     }
 
+    await this.tellFamily(
+      visit,
+      visitId,
+      hasPrescription ? 'PRESCRIPTION_READY' : 'VISIT_FINISHED',
+    );
     const booking = bookingId
       ? await this.bookingRepository.findBookingForPostVisitEmail(bookingId)
       : null;
     if (!booking?.patientProfile?.user?.email) return;
     await this.notifications.sendPostVisitEmail({
       bookingId: booking.bookingCode ?? booking.id,
-      patientId: booking.patientProfile.userId ?? undefined,
       patientName: booking.patientProfile.fullName,
       patientEmail: booking.patientProfile.user.email,
       doctorName: booking.doctor.fullName,
@@ -175,5 +182,40 @@ export class VisitNoticesService {
       diagnosisName: medicalRecord?.diagnosisName ?? undefined,
       hasPrescription,
     });
+  }
+
+  /** A result that came, or was explained, after the record was signed. */
+  resultForPatient(orderId: string): Promise<void> {
+    return this.quietly(async () => {
+      const order = await this.reader.visitOfOrder(orderId);
+      const visit = order?.visitId && (await this.reader.signed(order.visitId));
+      if (!order?.visitId || !visit || !visit.medicalRecord?.signedAt) return;
+      if (!isForPatient(order, visit.medicalRecord.signedAt)) return;
+      await this.tellFamily(visit, order.visitId, 'RESULT_NEW');
+    });
+  }
+
+  /** Everybody whose account may open this record. No disease in the text. */
+  private async tellFamily(
+    visit: {
+      visitDate: Date;
+      patientProfileId: string;
+      patientProfile: { fullName: string };
+    },
+    visitId: string,
+    code: 'PRESCRIPTION_READY' | 'VISIT_FINISHED' | 'RESULT_NEW',
+  ): Promise<void> {
+    for (const userId of await this.family.accountsOf(visit.patientProfileId)) {
+      await this.notifications.createInAppNotification({
+        userId,
+        code,
+        params: {
+          patientName: visit.patientProfile.fullName,
+          date: visit.visitDate.toISOString(),
+        },
+        type: NotificationType.SYSTEM,
+        metadata: { visitId },
+      });
+    }
   }
 }

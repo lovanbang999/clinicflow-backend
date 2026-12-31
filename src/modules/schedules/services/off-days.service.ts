@@ -29,6 +29,7 @@ import {
 } from 'src/core/database/interfaces/user.repository.interface';
 import { PendingOffDayWithDoctor } from 'src/core/database/types/prisma-payload.types';
 import { RedisService } from 'src/core/redis/redis.service';
+import { buildBookingEmailData } from 'src/modules/notifications/utils/booking-email.util';
 import { NotificationsService } from 'src/modules/notifications/notifications.service';
 import { CreateOffDayDto } from '../dto/create-off-day.dto';
 import { invalidateDoctorSlotsCache } from '../utils/slots-cache.util';
@@ -291,23 +292,10 @@ export class OffDaysService {
           `Bác sĩ nghỉ phép vào ngày ${format(offDateObj, 'dd/MM/yyyy')}: ${offDay.reason || 'Nghỉ phép'}`,
         );
 
-        // Send email
-        const patientEmail = booking.patientProfile?.email || '';
-        if (patientEmail) {
-          await this.notificationsService.sendBookingCancellation({
-            bookingId: booking.id,
-            patientId: booking.patientProfile?.userId || undefined,
-            patientName: booking.patientProfile?.fullName ?? '',
-            patientEmail,
-            doctorName: booking.doctor?.fullName,
-            serviceName: booking.service?.name,
-            serviceId: booking.serviceId,
-            bookingDate: booking.bookingDate,
-            startTime: booking.startTime,
-            duration: booking.service?.durationMinutes || 30,
-            status: 'CANCELLED',
-          });
-        }
+        await this.notificationsService.sendBookingCancellation({
+          ...buildBookingEmailData(booking, booking.patientProfile?.email),
+          status: 'CANCELLED',
+        });
       } catch (err) {
         this.logger.error(
           `Failed to cancel affected booking ${booking.id}:`,

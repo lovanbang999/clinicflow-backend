@@ -11,7 +11,12 @@ import { PrismaExceptionFilter } from '../src/core/filters/prisma-exception.filt
 import { ValidationPipe } from '../src/core/pipes/validation.pipe';
 import { TokenService } from '../src/modules/auth/services/token.service';
 import { MailService } from '../src/modules/notifications/mail.service';
+import { getClinicDateString } from '../src/common/utils/date.util';
 import { removePatients } from './remove-patients';
+
+const DAY_MS = 86_400_000;
+export const dayFromNow = (days: number) =>
+  getClinicDateString(new Date(Date.now() + days * DAY_MS));
 
 export type Method = 'get' | 'post' | 'put' | 'patch' | 'delete';
 export interface Order {

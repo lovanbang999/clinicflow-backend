@@ -141,7 +141,7 @@ describe('NotificationsService', () => {
       id: 'notif-1',
       title: 'Lịch hẹn đã bị hủy',
       content: 'cũ',
-      code: 'BOOKING_CANCELLED',
+      code: 'BOOKING_PROMOTED',
       params: {
         serviceId: 'svc-1',
         serviceName: 'Khám tim mạch',
@@ -162,10 +162,10 @@ describe('NotificationsService', () => {
       );
 
       expect(english.notifications[0].content).toBe(
-        'Your appointment for Cardiology on 28 Dec 2026 was cancelled.',
+        'Your appointment for Cardiology moved from the waiting list to confirmed.',
       );
       expect(vietnamese.notifications[0].content).toBe(
-        'Lịch hẹn Khám tim mạch ngày 28/12/2026 đã bị hủy.',
+        'Lịch hẹn Khám tim mạch của bạn đã chuyển từ danh sách chờ sang xác nhận.',
       );
     });
 

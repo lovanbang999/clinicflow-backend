@@ -1,17 +1,14 @@
 import { Workbook } from 'exceljs';
 import * as request from 'supertest';
-import { getClinicDateString } from '../src/common/utils/date.util';
 import { PricesService } from '../src/modules/price-list/prices.service';
 import { DiseasesService } from '../src/modules/safety/diseases.service';
-import { openClinic } from './clinic';
+import { dayFromNow, openClinic } from './clinic';
 import type { Clinic, Visit } from './clinic';
 
 /** The owner and the clinical lead, as the screens of Phase 7 see the clinic. */
 const RUN = `mgmt${Date.now()}`;
 const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
-const dayFromNow = (days: number) =>
-  getClinicDateString(new Date(Date.now() + days * DAY_MS));
 const today = dayFromNow(0);
 
 interface Report {

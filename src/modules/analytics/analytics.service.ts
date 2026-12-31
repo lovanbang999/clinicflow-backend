@@ -1,6 +1,4 @@
-import { HttpStatus, Inject, Injectable } from '@nestjs/common';
-import { MessageCodes } from 'src/common/constants/message-codes.const';
-import { ApiException } from 'src/common/exceptions/api.exception';
+import { Inject, Injectable } from '@nestjs/common';
 import {
   getClinicTimeString,
   getClinicTodayUtc,
@@ -11,14 +9,6 @@ import {
   I_CLINICAL_REPOSITORY,
   IClinicalRepository,
 } from 'src/core/database/interfaces/clinical.repository.interface';
-import {
-  I_FINANCE_ANALYTICS_REPOSITORY,
-  IFinanceAnalyticsRepository,
-} from 'src/core/database/interfaces/finance-analytics.repository.interface';
-import {
-  I_PROFILE_REPOSITORY,
-  IProfileRepository,
-} from 'src/core/database/interfaces/profile.repository.interface';
 import {
   I_VISIT_ANALYTICS_REPOSITORY,
   IVisitAnalyticsRepository,
@@ -63,66 +53,11 @@ const growth = (now: number, before: number) => percent(now - before, before);
 @Injectable()
 export class AnalyticsService {
   constructor(
-    @Inject(I_PROFILE_REPOSITORY)
-    private readonly profileRepository: IProfileRepository,
     @Inject(I_CLINICAL_REPOSITORY)
     private readonly clinicalRepository: IClinicalRepository,
-    @Inject(I_FINANCE_ANALYTICS_REPOSITORY)
-    private readonly financeAnalyticsRepository: IFinanceAnalyticsRepository,
     @Inject(I_VISIT_ANALYTICS_REPOSITORY)
     private readonly visits: IVisitAnalyticsRepository,
   ) {}
-
-  // PATIENT ANALYTICS
-
-  async getPatientVisitTrend(userId: string) {
-    const profile = await this.getPatientProfile(userId);
-
-    const now = new Date();
-    const twelveMonthsAgo = new Date(now.getFullYear(), now.getMonth() - 11, 1);
-
-    const records =
-      await this.clinicalRepository.findMedicalRecordsForVisitTrend({
-        patientProfileId: profile.id,
-        gte: twelveMonthsAgo,
-      });
-
-    return countByMonth(
-      records.map((r) => r.createdAt),
-      12,
-      now,
-    );
-  }
-
-  async getPatientTopDiseases(userId: string) {
-    const profile = await this.getPatientProfile(userId);
-
-    const records = await this.clinicalRepository.findDiagnosisRecords({
-      patientProfileId: profile.id,
-    });
-
-    return rankDiagnoses(records);
-  }
-
-  async getPatientTotalSpending(userId: string) {
-    const profile = await this.getPatientProfile(userId);
-
-    const now = new Date();
-    const startOfYear = new Date(now.getFullYear(), 0, 1);
-
-    const [total, thisYear] = await Promise.all([
-      this.financeAnalyticsRepository.getPatientRevenueStats(profile.id),
-      this.financeAnalyticsRepository.getPatientRevenueStats(
-        profile.id,
-        startOfYear,
-      ),
-    ]);
-
-    return {
-      total,
-      thisYear,
-    };
-  }
 
   // DOCTOR ANALYTICS
 
@@ -328,18 +263,5 @@ export class AnalyticsService {
       count: visits.filter(({ visitDate }) => visitDate.getUTCDay() === dow)
         .length,
     }));
-  }
-
-  private async getPatientProfile(userId: string) {
-    const profile =
-      await this.profileRepository.findPatientProfileByUserId(userId);
-    if (!profile) {
-      throw new ApiException(
-        MessageCodes.PATIENT_NOT_FOUND,
-        'Patient profile not found',
-        HttpStatus.NOT_FOUND,
-      );
-    }
-    return profile;
   }
 }

@@ -130,7 +130,7 @@ export class BillingController {
   }
 
   @Get('invoices/booking/:bookingId')
-  @RequirePermission('invoice.read', 'care.self')
+  @RequirePermission('invoice.read')
   @ResponseMessage(
     MessageCodes.INVOICES_RETRIEVED,
     'Booking invoices list retrieved successfully',
@@ -210,7 +210,7 @@ export class BillingController {
   }
 
   @Get('invoices/:id')
-  @RequirePermission('invoice.read', 'care.self')
+  @RequirePermission('invoice.read')
   @ResponseMessage(
     MessageCodes.INVOICE_RETRIEVED,
     'Invoice retrieved successfully',
@@ -268,28 +268,5 @@ export class BillingController {
     @CurrentUser() user: Express.User,
   ) {
     return this.billingService.addPayment(id, dto, user.id);
-  }
-
-  @Get('my-invoices')
-  @RequirePermission('care.self')
-  @ResponseMessage(
-    MessageCodes.INVOICES_RETRIEVED,
-    'Your invoices list retrieved successfully',
-  )
-  @ApiOperation({ summary: 'List invoices for the logged-in patient' })
-  @ApiQuery({ name: 'status', required: false, enum: InvoiceStatus })
-  @ApiQuery({ name: 'page', required: false })
-  @ApiQuery({ name: 'limit', required: false })
-  listMyInvoices(
-    @CurrentUser() user: { id: string },
-    @Query('status') status?: InvoiceStatus,
-    @Query('page') page?: string,
-    @Query('limit') limit?: string,
-  ) {
-    return this.billingService.listMyInvoices(user.id, {
-      status,
-      page: page ? parseInt(page, 10) : 1,
-      limit: limit ? parseInt(limit, 10) : 20,
-    });
   }
 }

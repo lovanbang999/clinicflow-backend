@@ -110,7 +110,6 @@ describe('MedicalRecordsService', () => {
       searchICD10: jest.fn(),
       searchMedicines: jest.fn(),
       findPatientHistory: jest.fn(),
-      getPatientClinicalStats: jest.fn(),
       getDoctorClinicalStats: jest.fn(),
       findResultsReady: jest.fn(),
       dispensePrescription: jest.fn(),
@@ -121,7 +120,6 @@ describe('MedicalRecordsService', () => {
     bookingRepository = {
       findBookingById: jest.fn(),
       findBookingForPostVisitEmail: jest.fn(),
-      countActiveBookingsForPatient: jest.fn(),
       getDoctorBookingStats: jest.fn(),
     };
 

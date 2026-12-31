@@ -62,12 +62,6 @@ export interface IBookingRepository {
     page?: number;
     limit?: number;
   }): Promise<[BookingWithRelations[], number]>;
-  findPatientBookingsPaginated(
-    patientProfileId: string,
-    statusFilter: string | undefined,
-    page: number,
-    limit: number,
-  ): Promise<[BookingWithRelations[], number]>;
   findBookingById(id: string): Promise<BookingDetail | null>;
   findBookingWithRelations(id: string): Promise<BookingWithRelations | null>;
   findBookingsByDoctorAndDate(
@@ -123,7 +117,6 @@ export interface IBookingRepository {
       select: { id: true };
     }>[]
   >;
-  countActiveBookingsForPatient(patientProfileId: string): Promise<number>;
   countActiveWalkInBookings(
     doctorId: string,
     bookingDate: Date,

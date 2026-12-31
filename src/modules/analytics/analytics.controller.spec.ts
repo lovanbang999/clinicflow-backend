@@ -8,9 +8,6 @@ describe('AnalyticsController', () => {
 
   beforeEach(async () => {
     serviceMock = {
-      getPatientVisitTrend: jest.fn(),
-      getPatientTopDiseases: jest.fn(),
-      getPatientTotalSpending: jest.fn(),
       getDoctorTopDiagnoses: jest.fn(),
       getDoctorBookingStatusBreakdown: jest.fn(),
       getDoctorPatientsPerMonth: jest.fn(),
@@ -34,36 +31,6 @@ describe('AnalyticsController', () => {
     }).compile();
 
     controller = module.get<AnalyticsController>(AnalyticsController);
-  });
-
-  describe('patient endpoints', () => {
-    const req = { user: { id: 'pat-1' } };
-
-    it('getPatientVisitTrend should delegate to service', async () => {
-      serviceMock.getPatientVisitTrend.mockResolvedValue([
-        { month: '2028-12', count: 1 },
-      ]);
-      const result = await controller.getPatientVisitTrend(req);
-      expect(result).toEqual([{ month: '2028-12', count: 1 }]);
-      expect(serviceMock.getPatientVisitTrend).toHaveBeenCalledWith('pat-1');
-    });
-
-    it('getPatientTopDiseases should delegate to service', async () => {
-      serviceMock.getPatientTopDiseases.mockResolvedValue([]);
-      const result = await controller.getPatientTopDiseases(req);
-      expect(result).toEqual([]);
-      expect(serviceMock.getPatientTopDiseases).toHaveBeenCalledWith('pat-1');
-    });
-
-    it('getPatientTotalSpending should delegate to service', async () => {
-      serviceMock.getPatientTotalSpending.mockResolvedValue({
-        total: 1000,
-        thisYear: 500,
-      });
-      const result = await controller.getPatientTotalSpending(req);
-      expect(result).toEqual({ total: 1000, thisYear: 500 });
-      expect(serviceMock.getPatientTotalSpending).toHaveBeenCalledWith('pat-1');
-    });
   });
 
   describe('doctor endpoints', () => {

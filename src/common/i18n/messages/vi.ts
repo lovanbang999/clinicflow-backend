@@ -18,6 +18,12 @@ export const vi = {
       CANCELLED: 'đã hủy',
       NO_SHOW: 'không đến',
     },
+    cancelReasons: {
+      BUSY: 'bận việc',
+      FEELS_BETTER: 'đã đỡ',
+      ELSEWHERE: 'khám nơi khác',
+      OTHER: 'lý do khác',
+    },
     invoiceType: {
       CONSULTATION: 'Khám bệnh',
       SERVICE: 'Dịch vụ, xét nghiệm',
@@ -35,6 +41,22 @@ export const vi = {
   },
 
   notifications: {
+    BOOKING_MOVED_DESK: {
+      title: 'Bệnh nhân đổi giờ hẹn',
+      content: '{patientName} đổi lịch sang {time}, ngày {date}.',
+    },
+    RESULT_NEW: {
+      title: 'Có kết quả mới',
+      content: '{patientName}: có thêm kết quả của lần khám ngày {date}.',
+    },
+    FAMILY_VERIFIED: {
+      title: 'Đã mở hồ sơ người thân',
+      content: 'Bạn xem được hồ sơ khám của {patientName} từ bây giờ.',
+    },
+    FAMILY_REFUSED: {
+      title: 'Chưa mở được hồ sơ người thân',
+      content: 'Hồ sơ của {patientName} chưa mở được. Lý do: {reason}',
+    },
     RESULT_CRITICAL: {
       title: 'Kết quả nguy hiểm',
       content:
@@ -171,12 +193,13 @@ export const vi = {
         'Bệnh nhân {patientName} đã khám xong bước tư vấn. Cần thu tiền dịch vụ: {serviceName}.',
     },
     BOOKING_PROCESSING: {
-      title: 'Lịch hẹn đang được xử lý',
-      content: 'Lịch hẹn {serviceName} của bạn đang được xử lý.',
+      title: 'Đã giữ giờ hẹn',
+      content:
+        '{patientName}: hẹn {doctorName} ngày {date} lúc {time}. Phòng khám sẽ xác nhận.',
     },
     BOOKING_CONFIRMED: {
       title: 'Lịch hẹn đã được xác nhận',
-      content: 'Lịch hẹn {serviceName} của bạn đã được xác nhận.',
+      content: '{patientName}: hẹn {doctorName} ngày {date} lúc {time}.',
     },
     BOOKING_PROMOTED: {
       title: 'Lịch hẹn đã được xác nhận',
@@ -185,19 +208,20 @@ export const vi = {
     },
     BOOKING_CANCELLED: {
       title: 'Lịch hẹn đã bị hủy',
-      content: 'Lịch hẹn {serviceName} ngày {date} đã bị hủy.',
+      content: 'Lịch hẹn của {patientName} ngày {date} đã bị hủy.',
     },
     BOOKING_REMINDER: {
       title: 'Nhắc lịch khám',
-      content: 'Bạn có lịch hẹn {serviceName} ngày {date}, lúc {time}.',
+      content: '{patientName}: hẹn {doctorName} ngày {date} lúc {time}.',
     },
     PRESCRIPTION_READY: {
-      title: 'Đơn thuốc đã sẵn sàng',
-      content: 'Đơn thuốc cho lần khám {serviceName} đã sẵn sàng.',
+      title: 'Có đơn thuốc mới',
+      content: '{patientName}: bác sĩ đã kê đơn trong lần khám ngày {date}.',
     },
     VISIT_FINISHED: {
-      title: 'Đã khám xong',
-      content: 'Cảm ơn bạn đã đến {brandName}. Lần khám {serviceName} đã xong.',
+      title: 'Bác sĩ đã ký hồ sơ',
+      content:
+        'Xem lời dặn của lần khám ngày {date}, người khám: {patientName}.',
     },
     INVOICE_ISSUED: {
       title: 'Hóa đơn mới',
@@ -616,6 +640,32 @@ export const vi = {
     original: 'Theo phiếu thu',
     signature: 'Người nhận tiền ký tên',
     notInvoice: 'Phiếu này không thay cho hóa đơn điện tử.',
+  },
+
+  messages: {
+    loginCode:
+      '{clinic}: mã đăng nhập của bạn là {code}, dùng trong {minutes} phút. Không đưa mã cho ai, kể cả nhân viên phòng khám.',
+  },
+
+  taxInvoice: {
+    kinds: {
+      SINGLE: 'HÓA ĐƠN ĐIỆN TỬ',
+      DAILY: 'HÓA ĐƠN ĐIỆN TỬ',
+      REPLACEMENT: 'HÓA ĐƠN ĐIỆN TỬ THAY THẾ',
+      ADJUSTMENT: 'HÓA ĐƠN ĐIỆN TỬ ĐIỀU CHỈNH',
+    },
+    waiting:
+      'Hóa đơn đang chờ gửi đi. Bản này để xem trước, chưa có giá trị kê khai thuế.',
+    taxCode: 'Mã số thuế',
+    buyer: 'Người mua',
+    address: 'Địa chỉ',
+    original: 'Theo hóa đơn',
+    reason: 'Lý do',
+    number: 'STT',
+    name: 'Tên dịch vụ, hàng hóa',
+    quantity: 'Số lượng',
+    amount: 'Thành tiền',
+    total: 'Tổng cộng',
   },
 
   invoiceExport: {

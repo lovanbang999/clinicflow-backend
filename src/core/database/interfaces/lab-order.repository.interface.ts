@@ -2,6 +2,13 @@ import { LabOrder, Prisma } from '@prisma/client';
 
 export const I_LAB_ORDER_REPOSITORY = 'ILabOrderRepository';
 
+export interface LabFileOwner {
+  patientProfileId: string;
+  doctorId: string;
+  /** Published, see result-rules.ts. */
+  isForPatient: boolean;
+}
+
 export interface ILabOrderRepository {
   // Visit Service Order
   // Prescription
@@ -227,9 +234,7 @@ export interface ILabOrderRepository {
     actorId: string,
   ): Promise<LabOrder>;
   /** Patient and doctor of the result a stored file is attached to, if any. */
-  findLabFileOwner(
-    fileName: string,
-  ): Promise<{ patientProfileId: string; doctorId: string } | null>;
+  findLabFileOwner(fileName: string): Promise<LabFileOwner | null>;
   findLabOrderForDeletion(id: string): Promise<Prisma.LabOrderGetPayload<{
     include: {
       invoiceItem: {

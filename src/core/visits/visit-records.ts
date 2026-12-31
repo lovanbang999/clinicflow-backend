@@ -9,6 +9,7 @@ import {
 } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import { ApiException } from 'src/common/exceptions/api.exception';
+import { toSearchTerm } from 'src/common/utils/search-text.util';
 import { getClinicTodayUtc } from 'src/common/utils/date.util';
 import { takeFromStock } from '../stock/stock';
 import {
@@ -137,6 +138,15 @@ const patientRows = {
     allergyList: { select: { substance: true, reaction: true } },
   },
 } as const satisfies Prisma.PatientProfileDefaultArgs;
+
+const MAX_ALLERGIES = 30;
+
+const allergyText = (
+  list: { substance: string; reaction?: string | null }[],
+): string | null =>
+  list
+    .map((a) => (a.reaction ? `${a.substance} (${a.reaction})` : a.substance))
+    .join(', ') || null;
 
 /**
  * What is written about a visit: vital signs, the record, the prescription and
@@ -870,13 +880,44 @@ export class VisitRecords {
           allergiesAskedAt: status === 'UNKNOWN' ? null : now,
           allergiesAskedById: status === 'UNKNOWN' ? null : actorId,
           // For screens of before Phase 6. Empty for NONE: they cannot tell the two apart
-          allergies: listed.length
-            ? listed
-                .map((a) =>
-                  a.reaction ? `${a.substance} (${a.reaction})` : a.substance,
-                )
-                .join(', ')
-            : null,
+          allergies: allergyText(listed),
+        },
+      });
+    });
+  }
+
+  /** Added to the list by the patient, for somebody at the clinic to confirm. */
+  reportAllergy(
+    patientProfileId: string,
+    { substance, reaction }: { substance: string; reaction?: string },
+    actorId: string,
+  ): Promise<void> {
+    return this.store.transaction(async (tx) => {
+      await tx.$executeRaw`SELECT set_config('sclinic.allergy_list', 'on', true)`;
+      await tx.$queryRaw`SELECT id FROM patient_profiles WHERE id = ${patientProfileId} FOR NO KEY UPDATE`;
+      const { allergyList } = await tx.patientProfile.findUniqueOrThrow({
+        where: { id: patientProfileId },
+        select: { allergyList: { orderBy: { createdAt: 'asc' } } },
+      });
+      const isKnown = allergyList.some(
+        (a) => toSearchTerm(a.substance) === toSearchTerm(substance),
+      );
+      if (isKnown || allergyList.length >= MAX_ALLERGIES) return;
+      await tx.patientAllergy.create({
+        data: {
+          patientProfileId,
+          substance,
+          reaction,
+          source: AllergySource.PATIENT,
+          needsConfirming: true,
+          createdById: actorId,
+        },
+      });
+      await tx.patientProfile.update({
+        where: { id: patientProfileId },
+        data: {
+          allergyStatus: 'KNOWN',
+          allergies: allergyText([...allergyList, { substance, reaction }]),
         },
       });
     });

@@ -30,9 +30,9 @@ describe('PatientAccessService', () => {
   });
 
   it('gives patients permissions on themselves only', async () => {
-    access.repository.findPatientProfileId.mockResolvedValue('profile-2');
+    access.repository.mayOpenAsPatient.mockResolvedValue(false);
     expect(await on(patientUser())).toEqual([]);
-    access.repository.findPatientProfileId.mockResolvedValue('profile-1');
+    access.repository.mayOpenAsPatient.mockResolvedValue(true);
     expect(await on(patientUser())).toContain('care.self');
   });
 

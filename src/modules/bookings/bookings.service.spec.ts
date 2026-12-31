@@ -232,6 +232,7 @@ describe('BookingsService Unit Tests', () => {
         id: 'other-patient-profile-id',
         userId: 'other-user-id',
       });
+      access.family.mayBookFor.mockResolvedValue(false);
 
       await expect(
         bookingCreationService.create(
@@ -371,7 +372,7 @@ describe('BookingsService Unit Tests', () => {
     });
 
     it('should allow patient to view their own booking', async () => {
-      access.repository.findPatientProfileId.mockResolvedValue('profile-1');
+      access.repository.mayOpenAsPatient.mockResolvedValue(true);
       const mockBooking = {
         id: 'booking-1',
         patientProfileId: 'profile-1',
@@ -389,7 +390,7 @@ describe('BookingsService Unit Tests', () => {
     });
 
     it('should restrict patient from viewing others bookings', async () => {
-      access.repository.findPatientProfileId.mockResolvedValue('profile-2');
+      access.repository.mayOpenAsPatient.mockResolvedValue(false);
       const mockBooking = {
         id: 'booking-1',
         patientProfileId: 'profile-1',

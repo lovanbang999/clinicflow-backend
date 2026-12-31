@@ -130,37 +130,6 @@ describe('Lab Orders, VSO & Analytics (e2e)', () => {
     expect([400, 404]).toContain(res.status);
   });
 
-  // ---- Analytics — Patient ----
-
-  it('GET /analytics/patient/me/visit-trend => 200 (patient)', async () => {
-    const res = await request(app.getHttpServer())
-      .get('/analytics/patient/me/visit-trend')
-      .set('Authorization', `Bearer ${patientToken}`);
-    expect(res.status).toBe(200);
-    expect((res.body as ApiResponse).success).toBe(true);
-  });
-
-  it('GET /analytics/patient/me/top-diseases => 200 (patient)', async () => {
-    const res = await request(app.getHttpServer())
-      .get('/analytics/patient/me/top-diseases')
-      .set('Authorization', `Bearer ${patientToken}`);
-    expect(res.status).toBe(200);
-  });
-
-  it('GET /analytics/patient/me/total-spending => 200 (patient)', async () => {
-    const res = await request(app.getHttpServer())
-      .get('/analytics/patient/me/total-spending')
-      .set('Authorization', `Bearer ${patientToken}`);
-    expect(res.status).toBe(200);
-  });
-
-  it('GET /analytics/patient/me/visit-trend => 403 (doctor)', async () => {
-    const res = await request(app.getHttpServer())
-      .get('/analytics/patient/me/visit-trend')
-      .set('Authorization', `Bearer ${doctorToken}`);
-    expect(res.status).toBe(403);
-  });
-
   // ---- Analytics — Doctor ----
 
   it('GET /analytics/doctor/me/summary => 200 (doctor)', async () => {

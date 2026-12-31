@@ -11,24 +11,13 @@ import {
   ValidateIf,
   ValidateNested,
 } from 'class-validator';
+import { RELATIONS } from 'src/common/constants/relations.const';
 import { TEXT_LIMIT } from 'src/common/constants/text-limit.const';
 import { Day, Id, OneOf, Text, Yes } from 'src/common/dto/fields';
 import { MERGE_FIELDS, MergeField } from 'src/core/visits/patient-merge';
 
 const { SHORT, NOTE } = TEXT_LIMIT;
 const PHONE = /^0\d{9}$/;
-
-/** Screens translate these. */
-export const RELATIONS = [
-  'FATHER',
-  'MOTHER',
-  'SPOUSE',
-  'CHILD',
-  'SIBLING',
-  'GRANDPARENT',
-  'GUARDIAN',
-  'OTHER',
-] as const;
 
 export class PatientSearchDto {
   @Text({ max: SHORT, optional: true })
@@ -124,6 +113,14 @@ export class PatientDetailsDto extends PartialType(NewPatientDto) {
 
   @Yes({ optional: true })
   allowsStatistics?: boolean;
+}
+
+export class VerifyFamilyDto {
+  @Text({ min: 3, description: 'Which papers were compared' })
+  note: string;
+
+  @Yes({ optional: true, description: 'Needed from 18 on, in person' })
+  agrees?: boolean;
 }
 
 export class PairDto {

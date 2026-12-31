@@ -22,7 +22,9 @@ const patient = {
     gender: true,
     phone: true,
     allergyStatus: true,
-    allergyList: { select: { substance: true, reaction: true } },
+    allergyList: {
+      select: { substance: true, reaction: true, needsConfirming: true },
+    },
   },
 } as const;
 

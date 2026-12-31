@@ -167,11 +167,16 @@ export const isDue = (c: FlowCharge) =>
 export const amountDue = (state: VisitState) =>
   state.charges.filter(isDue).reduce((sum, c) => sum + c.amount, 0);
 
-const isWaiting = (state: VisitState) =>
+const isWaiting = (state: Pick<VisitState, 'station'>) =>
   state.station === 'WAITING_VITALS' || state.station === 'WAITING_DOCTOR';
 
 /** Waiting for the consultation fee, when this clinic takes it first. */
-export function heldForFee(state: VisitState, config: FlowConfig): boolean {
+export function heldForFee(
+  state: Pick<VisitState, 'urgent' | 'station' | 'currentDoctorId'> & {
+    charges: Pick<FlowCharge, 'kind' | 'status' | 'refId'>[];
+  },
+  config: Pick<FlowConfig, 'payBefore'>,
+): boolean {
   return (
     config.payBefore &&
     !state.urgent &&

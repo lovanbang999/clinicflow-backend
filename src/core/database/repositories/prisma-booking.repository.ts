@@ -167,7 +167,7 @@ export class PrismaBookingRepository implements IBookingRepository {
           source: input.source,
           priority: input.priority,
           patientNotes: input.patientNotes,
-          bookedBy: null,
+          bookedBy: input.createdById,
           bookingMode: 'CONSULTATION_FIRST',
         },
         include: bookingInclude,
@@ -603,66 +603,6 @@ export class PrismaBookingRepository implements IBookingRepository {
     return [bookings as unknown as BookingWithRelations[], total];
   }
 
-  async findPatientBookingsPaginated(
-    patientProfileId: string,
-    statusFilter: string | undefined,
-    page: number,
-    limit: number,
-  ): Promise<[BookingWithRelations[], number]> {
-    const where: Prisma.BookingWhereInput = {
-      patientProfileId,
-    };
-
-    if (statusFilter) {
-      if (statusFilter === 'upcoming') {
-        where.status = {
-          in: ['PENDING', 'CONFIRMED', 'CHECKED_IN', 'QUEUED', 'IN_PROGRESS'],
-        };
-      } else if (statusFilter === 'completed') {
-        where.status = 'COMPLETED';
-      } else if (statusFilter === 'cancelled') {
-        where.status = { in: ['CANCELLED', 'NO_SHOW'] };
-      } else if (statusFilter !== 'all') {
-        where.status = statusFilter as BookingStatus;
-      }
-    }
-
-    const [bookings, total] = await Promise.all([
-      this.prisma.booking.findMany({
-        where,
-        include: {
-          service: {
-            select: {
-              id: true,
-              name: true,
-              durationMinutes: true,
-              price: true,
-              iconUrl: true,
-            },
-          },
-          doctor: {
-            select: {
-              id: true,
-              fullName: true,
-              email: true,
-              avatar: true,
-            },
-          },
-          queueRecord: true,
-        },
-        skip: getSkip(page, limit),
-        take: limit,
-        orderBy: [
-          { bookingDate: 'desc' },
-          { startTime: { sort: 'desc', nulls: 'last' } },
-        ],
-      }),
-      this.prisma.booking.count({ where }),
-    ]);
-
-    return [bookings as unknown as BookingWithRelations[], total];
-  }
-
   async findBookingById(id: string): Promise<BookingDetail | null> {
     const booking = await this.prisma.booking.findUnique({
       where: { id },
@@ -862,19 +802,6 @@ export class PrismaBookingRepository implements IBookingRepository {
     return this.prisma.user.findMany({
       where: { roles: { has: StaffRole.TECHNICIAN } },
       select: { id: true },
-    });
-  }
-
-  async countActiveBookingsForPatient(
-    patientProfileId: string,
-  ): Promise<number> {
-    return this.prisma.booking.count({
-      where: {
-        patientProfileId,
-        status: {
-          in: ['PENDING', 'CONFIRMED', 'CHECKED_IN', 'IN_PROGRESS'],
-        },
-      },
     });
   }
 

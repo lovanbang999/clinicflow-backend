@@ -39,56 +39,6 @@ export class BookingsController {
     private readonly bookingCreationService: BookingCreationService,
   ) {}
 
-  @Post()
-  @RequirePermission('care.self')
-  @ResponseMessage(MessageCodes.BOOKING_CREATED, 'Booking created successfully')
-  @ApiOperation({
-    summary: 'Create a new online booking',
-    description:
-      'Create an online booking for a registered patient profile. Initial status will be PENDING.',
-  })
-  @ApiResponse({
-    status: 201,
-    description: 'Booking created successfully',
-    schema: {
-      example: {
-        success: true,
-        statusCode: 201,
-        message: 'Booking created successfully',
-        messageCode: 'BOOKING.CREATED.SUCCESS',
-        data: {
-          id: 'uuid',
-          bookingCode: 'BK-20241230-0001',
-          patientProfileId: 'uuid',
-          doctorId: 'uuid',
-          serviceId: 'uuid',
-          bookingDate: '2024-12-30',
-          startTime: '09:00',
-          endTime: '09:30',
-          status: 'PENDING',
-          source: 'ONLINE',
-          priority: 'NORMAL',
-          patientNotes: '...',
-        },
-      },
-    },
-  })
-  @ApiResponse({
-    status: 400,
-    description: 'Invalid booking data (date/slot/profile)',
-  })
-  @ApiResponse({ status: 404, description: 'Doctor or Service not found' })
-  @ApiResponse({
-    status: 409,
-    description: 'Booking conflict (duplicate or slot full)',
-  })
-  create(
-    @Body() createBookingDto: CreateBookingDto,
-    @CurrentUser('id') userId: string,
-  ) {
-    return this.bookingCreationService.create(createBookingDto, userId);
-  }
-
   @Post('receptionist')
   @RequirePermission('appointment.manage')
   @ResponseMessage(MessageCodes.BOOKING_CREATED, 'Booking created successfully')
@@ -224,69 +174,8 @@ export class BookingsController {
     return this.bookingsService.findAll(filterDto, user);
   }
 
-  @Get('my-bookings')
-  @RequirePermission('care.self')
-  @ResponseMessage(
-    MessageCodes.BOOKING_LIST_RETRIEVED,
-    'My bookings retrieved successfully',
-  )
-  @ApiOperation({
-    summary: 'Get current user bookings',
-    description:
-      'Retrieve paginated appointments for the authenticated patient.',
-  })
-  @ApiQuery({
-    name: 'status',
-    required: false,
-    description: 'Filter by booking status',
-  })
-  @ApiQuery({
-    name: 'page',
-    required: false,
-    description: 'Page number (default: 1)',
-  })
-  @ApiQuery({
-    name: 'limit',
-    required: false,
-    description: 'Items per page (default: 10)',
-  })
-  @ApiResponse({
-    status: 200,
-    description: 'My bookings retrieved successfully',
-    schema: {
-      example: {
-        success: true,
-        statusCode: 200,
-        data: {
-          bookings: [
-            {
-              id: 'uuid',
-              bookingDate: '2024-12-30',
-              status: 'CONFIRMED',
-              service: { name: 'Consultation' },
-              doctor: { fullName: 'Dr. House' },
-            },
-          ],
-          pagination: { total: 5, page: 1, limit: 10, totalPages: 1 },
-        },
-      },
-    },
-  })
-  getMyBookings(
-    @Query('status') status?: string,
-    @Query('page') page?: string,
-    @Query('limit') limit?: string,
-    @CurrentUser() user?: Express.User,
-  ) {
-    return this.bookingsService.findMyBookings(user!.id, {
-      status,
-      page: page ? parseInt(page, 10) : 1,
-      limit: limit ? parseInt(limit, 10) : 10,
-    });
-  }
-
   @Get(':id')
-  @RequirePermission('appointment.read', 'care.self')
+  @RequirePermission('appointment.read')
   @ResponseMessage(
     MessageCodes.BOOKING_RETRIEVED,
     'Booking details retrieved successfully',
@@ -442,7 +331,7 @@ export class BookingsController {
   }
 
   @Patch(':id/cancel')
-  @RequirePermission('appointment.manage', 'visit.examine', 'care.self')
+  @RequirePermission('appointment.manage', 'visit.examine')
   @HttpCode(HttpStatus.OK)
   @ResponseMessage(
     MessageCodes.BOOKING_CANCELLED,
@@ -490,47 +379,6 @@ export class BookingsController {
   })
   remove(@Param('id') id: string, @CurrentUser() user: Express.User) {
     return this.bookingsService.remove(id, user.id, user);
-  }
-
-  @Get('dashboard/stats')
-  @RequirePermission('care.self')
-  @ResponseMessage(
-    MessageCodes.BOOKING_LIST_RETRIEVED,
-    'Patient dashboard statistics retrieved successfully',
-  )
-  @ApiOperation({
-    summary: 'Get patient dashboard stats',
-    description:
-      'Retrieve summary counts (upcoming, completed, waiting) and the next closest appointment for the patient dashboard.',
-  })
-  @ApiResponse({
-    status: 200,
-    description: 'Statistics retrieved successfully',
-    schema: {
-      example: {
-        success: true,
-        statusCode: 200,
-        data: {
-          stats: {
-            upcomingBookings: 2,
-            completedBookings: 12,
-            waitingBookings: 1,
-            totalBookings: 15,
-          },
-          nextBooking: {
-            id: 'uuid',
-            bookingDate: '2024-12-30',
-            startTime: '09:00',
-            status: 'CONFIRMED',
-            service: { name: 'General Checkup' },
-            doctor: { fullName: 'Dr. An' },
-          },
-        },
-      },
-    },
-  })
-  getPatientDashboardStats(@CurrentUser('id') patientId: string) {
-    return this.bookingsService.getPatientDashboardStats(patientId);
   }
 
   @Get('dashboard/receptionist-stats')

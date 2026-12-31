@@ -542,11 +542,15 @@ export class VisitOrders {
   }
 
   /** What a result means, in the doctor's words for the patient. */
+  /**
+   * Fixed with the signature, except what is still missing: a result can come
+   * later, and a critical one stays hidden from the patient without this.
+   */
   explain(orderId: string, explanation: string): Promise<void> {
     return this.store.transaction(async (tx) => {
-      const { visitId } = await this.find(tx, orderId);
+      const { visitId, explanation: before } = await this.find(tx, orderId);
       const { state } = await this.store.read(tx, visitId);
-      if (state.signed) {
+      if (state.signed && before?.trim()) {
         throw new ApiException(
           'VISIT.ENDED',
           'The record with this result is signed',
@@ -601,7 +605,12 @@ export class VisitOrders {
   private async find(tx: Tx, orderId: string) {
     const order = await tx.visitServiceOrder.findUnique({
       where: { id: orderId },
-      select: { visitId: true, progress: true, serviceId: true },
+      select: {
+        visitId: true,
+        explanation: true,
+        progress: true,
+        serviceId: true,
+      },
     });
     if (!order) {
       throw new ApiException(

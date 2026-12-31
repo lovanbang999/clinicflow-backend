@@ -42,6 +42,15 @@ export const AUDIT_ACTIONS = [
   'DATA_REQUEST_NEW',
   'DATA_REQUEST_DONE',
   'DUTY_CHANGE',
+  'FAMILY_ADD',
+  'FAMILY_REMOVE',
+  'FAMILY_VERIFY',
+  'FAMILY_REFUSE',
+  'PHONE_CHANGE',
+  'PHONE_CHECKED',
+  'CONSENT_CHANGE',
+  'ALLERGY_REPORT',
+  'SCREEN_CHANGE',
 ] as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];

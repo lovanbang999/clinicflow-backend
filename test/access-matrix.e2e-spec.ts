@@ -164,6 +164,8 @@ describe('Who may call what (e2e)', () => {
   /** The path with the ids of the other patient's visit. */
   function withRealIds(path: string): string {
     const own: [RegExp, string][] = [
+      [/^\/me\/visits\/:id/, ids.visit],
+      [/^\/me\/appointments\/:id/, ids.booking],
       [/^\/(bookings|queue)\/.*:(id|bookingId)/, ids.booking],
       [/^\/lab-orders\/booking\/:id/, ids.booking],
       [/^\/lab-orders\/:id/, ids.labOrder],
@@ -571,10 +573,14 @@ describe('Who may call what (e2e)', () => {
         expect(text).toContain(SECRET[kind]);
       }
       const patient = await call(
-        { method: 'get', path: '/medical-records/patient/my-visits' },
+        { method: 'get', path: `/me/visits/${ids.visit}` },
         tokens.PATIENT,
       );
-      expect(JSON.stringify(patient.body)).toContain(SECRET.diagnosis);
+      // Nobody has signed this record: the patient learns that they were here
+      expect(patient.status).toBe(200);
+      for (const kind of ['diagnosis', 'result', 'prescription'] as const) {
+        expect(JSON.stringify(patient.body)).not.toContain(SECRET[kind]);
+      }
     });
 
     it('a doctor cannot read or change the visit of a colleague', async () => {
