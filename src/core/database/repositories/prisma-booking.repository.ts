@@ -29,7 +29,6 @@ import {
   CreateReceptionistBookingInput,
 } from '../types/repository-input.types';
 import { lockDoctor } from '../row-lock';
-import { toDateColumn } from 'src/common/utils/date.util';
 
 const bookingInclude = BookingInclude;
 
@@ -66,16 +65,12 @@ export class PrismaBookingRepository implements IBookingRepository {
     });
   }
 
-  async findConfirmedBookingsInTimeRange(
-    startTime: Date,
-    endTime: Date,
+  async findConfirmedBookingsOn(
+    day: Date,
   ): Promise<ConfirmedBookingReminder[]> {
     return this.prisma.booking.findMany({
       where: {
-        bookingDate: {
-          gte: toDateColumn(startTime),
-          lte: toDateColumn(endTime),
-        },
+        bookingDate: day,
         isPreBooked: true,
         startTime: { not: null },
         status: { in: [BookingStatus.CONFIRMED, BookingStatus.CHECKED_IN] },

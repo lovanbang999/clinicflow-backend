@@ -25,7 +25,14 @@ interface AvailableSlotsResult {
   message?: string;
 }
 
+/** 03:15 on 11 May in Vietnam, but still 10 May in UTC, where the CI runs. */
+const NIGHT_AT_THE_CLINIC = new Date('2026-05-10T20:15:00Z');
+
 describe('SchedulesService', () => {
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
   let service: SchedulesService;
   let slotsService: SlotsService;
   let bookingRepositoryMock: Record<string, jest.Mock>;
@@ -184,8 +191,7 @@ describe('SchedulesService', () => {
     });
 
     it('should filter past slots if querying for today', async () => {
-      // Mock Date or get today's date formatted
-      const todayStr = new Date().toISOString().split('T')[0];
+      jest.useFakeTimers({ now: NIGHT_AT_THE_CLINIC });
       catalogRepositoryMock.findServiceById.mockResolvedValue({
         durationMinutes: 30,
         maxSlotsPerHour: 1,
@@ -201,19 +207,14 @@ describe('SchedulesService', () => {
 
       const result = (await slotsService.getAvailableSlots({
         ...query,
-        date: todayStr,
+        date: '2026-05-11',
       })) as AvailableSlotsResult;
 
-      // Some slots before current time should have available = false
-      const currentHour = new Date().getHours();
-      if (currentHour > 1) {
-        const earlySlot = result.availableSlots.find(
-          (s: Slot) => parseInt(s.time.split(':')[0]) < currentHour - 1,
-        );
-        if (earlySlot) {
-          expect(earlySlot.available).toBe(false);
-        }
-      }
+      const slotAt = (time: string) =>
+        result.availableSlots.find((slot) => slot.time === time);
+      expect(slotAt('00:00')?.available).toBe(false);
+      expect(slotAt('03:00')?.available).toBe(false);
+      expect(slotAt('03:30')?.available).toBe(true);
     });
   });
 
@@ -236,12 +237,12 @@ describe('SchedulesService', () => {
     });
 
     it('should throw bad request if reserving a past slot on today', async () => {
-      const todayStr = new Date().toISOString().split('T')[0];
+      jest.useFakeTimers({ now: NIGHT_AT_THE_CLINIC });
       await expect(
         slotsService.reserveSlot(
           'doc-1',
-          todayStr,
-          '00:01',
+          '2026-05-11',
+          '03:00',
           'profile-own',
           staffUser('OWNER', { id: 'usr-1' }),
         ),

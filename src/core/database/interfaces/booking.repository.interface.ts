@@ -22,10 +22,8 @@ export interface IBookingRepository {
     date: Date,
     startTime: string,
   ): Promise<number>;
-  findConfirmedBookingsInTimeRange(
-    startTime: Date,
-    endTime: Date,
-  ): Promise<ConfirmedBookingReminder[]>;
+  /** `day` as `bookingDate` stores it: see toDateColumn(). */
+  findConfirmedBookingsOn(day: Date): Promise<ConfirmedBookingReminder[]>;
   // === Slot Reservations ===
   // === Bookings ===
   createOnlinePreBookingTransaction(
