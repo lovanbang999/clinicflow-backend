@@ -4,6 +4,7 @@ import {
   Prisma,
   AccountType,
   StaffRole,
+  FamilyLinkStatus,
   Gender,
   DayOfWeek,
   RoomType,
@@ -245,7 +246,7 @@ const DOCTORS = [
     specialties: ['Nội khoa', 'Khám sức khỏe tổng quát'],
     qualifications: ['Bác sĩ CK1', 'Thạc sĩ Y khoa'],
     experience: 15,
-    consultationFee: 0,
+    consultationFee: 300000,
     bio: 'Bác sĩ có 15 năm kinh nghiệm trong lĩnh vực nội tổng quát, tận tâm với bệnh nhân.',
   },
   {
@@ -281,7 +282,7 @@ const DOCTORS = [
     specialties: ['Nhi khoa'],
     qualifications: ['Thạc sĩ Nhi khoa'],
     experience: 8,
-    consultationFee: 0,
+    consultationFee: 250000,
     bio: 'Bác sĩ Nhi khoa tận tâm, yêu trẻ, có kinh nghiệm xử lý các bệnh lý nhi khoa phổ biến.',
   },
   {
@@ -341,7 +342,7 @@ const DOCTORS = [
     specialties: ['Tai Mũi Họng'],
     qualifications: ['Bác sĩ CK1'],
     experience: 9,
-    consultationFee: 0,
+    consultationFee: 250000,
     bio: 'Bác sĩ chuyên khoa Tai Mũi Họng, giàu kinh nghiệm điều trị viêm xoang, viêm họng mãn tính.',
   },
   {
@@ -607,9 +608,12 @@ function staffAccount(email: string, roles: StaffRole[]) {
   };
 }
 
+/** Two sign in with their phone. The others still have to confirm theirs. */
 const PATIENTS = [
   {
     email: 'patient.khang@gmail.com',
+    signsInByPhone: true,
+    dateOfBirth: '1990-05-14',
     fullName: 'Nguyễn Tuấn Khang',
     phone: '0988888888',
     gender: Gender.MALE,
@@ -617,6 +621,8 @@ const PATIENTS = [
   },
   {
     email: 'patient.linh@gmail.com',
+    signsInByPhone: true,
+    dateOfBirth: '1988-10-02',
     fullName: 'Lê Thị Linh',
     phone: '0989999999',
     gender: Gender.FEMALE,
@@ -624,6 +630,7 @@ const PATIENTS = [
   },
   {
     email: 'patient.tuan@gmail.com',
+    dateOfBirth: '1979-03-21',
     fullName: 'Trần Anh Tuấn',
     phone: '0981111111',
     gender: Gender.MALE,
@@ -631,10 +638,28 @@ const PATIENTS = [
   },
   {
     email: 'patient.mai@gmail.com',
+    dateOfBirth: '1996-12-08',
     fullName: 'Phạm Thị Mai',
     phone: '0982222222',
     gender: Gender.FEMALE,
     bloodType: 'AB+',
+  },
+];
+
+const RELATIVES = [
+  {
+    fullName: 'Trần Minh Khôi',
+    dateOfBirth: '2018-06-15',
+    gender: Gender.MALE,
+    relation: 'CHILD',
+    status: FamilyLinkStatus.VERIFIED,
+  },
+  {
+    fullName: 'Nguyễn Thị Hoa',
+    dateOfBirth: '1958-02-20',
+    gender: Gender.FEMALE,
+    relation: 'MOTHER',
+    status: FamilyLinkStatus.WAITING,
   },
 ];
 
@@ -1065,8 +1090,8 @@ async function main() {
         performerType: s.pType,
         examFormType: s.eType || ExamFormType.GENERAL,
         labFormType: s.lType || LabFormType.GENERAL,
-        // Except X-rays, see addReference
-        bookableOnline: true,
+        // Tests only, except X-rays (see addReference): a doctor is seen by appointment
+        bookableOnline: s.pType === PerformerType.TECHNICIAN,
         tags: [],
       },
       include: { category: true },
@@ -1348,6 +1373,7 @@ async function main() {
         accountType: AccountType.PATIENT,
         fullName: p.fullName,
         phone: p.phone,
+        loginPhone: p.signsInByPhone ? p.phone : null,
         gender: p.gender,
         isActive: true,
         isVerified: true,
@@ -1357,8 +1383,33 @@ async function main() {
             fullName: p.fullName,
             phone: p.phone,
             email: p.email,
+            dateOfBirth: new Date(p.dateOfBirth),
             gender: p.gender,
             bloodType: p.bloodType,
+            dataNoticeAt: new Date(),
+            consents: { create: { purpose: 'DATA_NOTICE', given: true } },
+            patientCode: generatePatientCode(),
+          },
+        },
+      },
+    });
+  }
+  // A child whose record the front desk has opened, and a mother it has not
+  const linh = await prisma.user.findUniqueOrThrow({
+    where: { email: 'patient.linh@gmail.com' },
+  });
+  for (const relative of RELATIVES) {
+    const { relation, status, dateOfBirth, ...person } = relative;
+    await prisma.familyLink.create({
+      data: {
+        relation,
+        status,
+        user: { connect: { id: linh.id } },
+        patientProfile: {
+          create: {
+            ...person,
+            dateOfBirth: new Date(dateOfBirth),
+            isGuest: true,
             patientCode: generatePatientCode(),
           },
         },

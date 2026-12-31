@@ -226,39 +226,6 @@ export class PrismaClinicalRepository implements IClinicalRepository {
     ];
   }
 
-  async getPatientClinicalStats(
-    patientProfileId: string,
-    startOfYear: Date,
-  ): Promise<{
-    totalVisits: number;
-    visitsThisYear: number;
-    abnormalResults: number;
-  }> {
-    const [totalVisits, visitsThisYear, abnormalResults] = await Promise.all([
-      this.prisma.medicalRecord.count({
-        where: { patientProfileId },
-      }),
-      this.prisma.medicalRecord.count({
-        where: {
-          patientProfileId,
-          createdAt: { gte: startOfYear },
-        },
-      }),
-      this.prisma.visitServiceOrder.count({
-        where: {
-          patientProfileId,
-          isAbnormal: true,
-        },
-      }),
-    ]);
-
-    return {
-      totalVisits,
-      visitsThisYear,
-      abnormalResults,
-    };
-  }
-
   async getDoctorClinicalStats(
     doctorId: string,
     startOfToday: Date,
@@ -323,19 +290,6 @@ export class PrismaClinicalRepository implements IClinicalRepository {
       });
     });
     return this.detailOf(bookingId);
-  }
-
-  async findMedicalRecordsForVisitTrend(filter: {
-    patientProfileId: string;
-    gte: Date;
-  }): Promise<Array<{ createdAt: Date }>> {
-    return this.prisma.medicalRecord.findMany({
-      where: {
-        patientProfileId: filter.patientProfileId,
-        createdAt: { gte: filter.gte },
-      },
-      select: { createdAt: true },
-    });
   }
 
   async findDiagnosisRecords(filter: {

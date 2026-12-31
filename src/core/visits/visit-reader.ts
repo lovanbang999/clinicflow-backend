@@ -135,7 +135,12 @@ export class VisitReader {
   visitOfOrder(orderId: string) {
     return this.prisma.visitServiceOrder.findUnique({
       where: { id: orderId },
-      select: { visitId: true },
+      select: {
+        visitId: true,
+        progress: true,
+        explanation: true,
+        alert: { select: { id: true } },
+      },
     });
   }
 
@@ -286,9 +291,12 @@ export class VisitReader {
       where: { id: visitId },
       select: {
         bookingId: true,
+        visitDate: true,
+        patientProfileId: true,
         patientProfile: { select: { fullName: true } },
         medicalRecord: {
           select: {
+            signedAt: true,
             diagnosisName: true,
             prescription: { select: { id: true } },
           },

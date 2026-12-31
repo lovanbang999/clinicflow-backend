@@ -1,3 +1,4 @@
+import { fakeAccess } from 'src/modules/access/testing/fake-access';
 import { staffUser } from 'src/common/testing/auth-user';
 import { BadRequestException, HttpStatus } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
@@ -36,6 +37,8 @@ describe('SchedulesService', () => {
   let catalogRepositoryMock: Record<string, jest.Mock>;
   let redisServiceMock: Record<string, jest.Mock>;
   let notificationsServiceMock: Record<string, jest.Mock>;
+
+  const access = fakeAccess();
 
   beforeEach(async () => {
     bookingRepositoryMock = {
@@ -91,6 +94,7 @@ describe('SchedulesService', () => {
         SchedulesService,
         OffDaysService,
         SlotsService,
+        ...access.providers,
         { provide: I_BOOKING_REPOSITORY, useValue: bookingRepositoryMock },
         { provide: I_SCHEDULE_REPOSITORY, useValue: bookingRepositoryMock },
         { provide: I_USER_REPOSITORY, useValue: userRepositoryMock },
@@ -706,9 +710,7 @@ describe('SchedulesService', () => {
     const date = '2028-12-01';
 
     it('should throw forbidden if patient reserves for another profile', async () => {
-      userRepositoryMock.findByIdWithProfile.mockResolvedValue({
-        patientProfile: { id: 'profile-own' },
-      });
+      access.family.mayBookFor.mockResolvedValueOnce(false);
 
       await expect(
         slotsService.reserveSlot(
@@ -721,7 +723,7 @@ describe('SchedulesService', () => {
       ).rejects.toThrow(
         new ApiException(
           'SCHEDULE.FORBIDDEN',
-          'You can only reserve slots for your own profile',
+          'You can only hold a time for yourself and your relatives',
           HttpStatus.FORBIDDEN,
         ),
       );
@@ -799,9 +801,7 @@ describe('SchedulesService', () => {
     const user = { id: 'usr-1', accountType: 'PATIENT', roles: [] };
 
     it('should throw forbidden if patient releases for another profile', async () => {
-      userRepositoryMock.findByIdWithProfile.mockResolvedValue({
-        patientProfile: { id: 'profile-own' },
-      });
+      access.family.mayBookFor.mockResolvedValueOnce(false);
 
       await expect(
         slotsService.releaseSlot(

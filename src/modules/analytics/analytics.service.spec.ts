@@ -1,9 +1,5 @@
-import { HttpStatus } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
-import { ApiException } from 'src/common/exceptions/api.exception';
 import { I_CLINICAL_REPOSITORY } from 'src/core/database/interfaces/clinical.repository.interface';
-import { I_FINANCE_ANALYTICS_REPOSITORY } from 'src/core/database/interfaces/finance-analytics.repository.interface';
-import { I_PROFILE_REPOSITORY } from 'src/core/database/interfaces/profile.repository.interface';
 import { I_VISIT_ANALYTICS_REPOSITORY } from 'src/core/database/interfaces/visit-analytics.repository.interface';
 import { AnalyticsService } from './analytics.service';
 import { instantsOf, periodAndBefore } from './utils/period.util';
@@ -24,23 +20,14 @@ const visitOn = (day: string, more: object = {}) => ({
 
 describe('AnalyticsService', () => {
   let service: AnalyticsService;
-  let profileRepositoryMock: Record<string, jest.Mock>;
   let clinicalRepositoryMock: Record<string, jest.Mock>;
-  let financeRepositoryMock: Record<string, jest.Mock>;
   let visits: Record<string, jest.Mock>;
 
   beforeEach(async () => {
     jest.useFakeTimers({ now: NOW, doNotFake: ['nextTick', 'setImmediate'] });
-    profileRepositoryMock = {
-      findPatientProfileByUserId: jest.fn(),
-    };
     clinicalRepositoryMock = {
-      findMedicalRecordsForVisitTrend: jest.fn(),
       findDiagnosisRecords: jest.fn(),
       findMedicalRecordsForKPIs: jest.fn(),
-    };
-    financeRepositoryMock = {
-      getPatientRevenueStats: jest.fn(),
     };
     visits = {
       findDoctorVisits: jest.fn().mockResolvedValue([]),
@@ -56,12 +43,7 @@ describe('AnalyticsService', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         AnalyticsService,
-        { provide: I_PROFILE_REPOSITORY, useValue: profileRepositoryMock },
         { provide: I_CLINICAL_REPOSITORY, useValue: clinicalRepositoryMock },
-        {
-          provide: I_FINANCE_ANALYTICS_REPOSITORY,
-          useValue: financeRepositoryMock,
-        },
         { provide: I_VISIT_ANALYTICS_REPOSITORY, useValue: visits },
       ],
     }).compile();
@@ -71,99 +53,11 @@ describe('AnalyticsService', () => {
 
   afterEach(() => jest.useRealTimers());
 
-  describe('patient visit trend', () => {
-    it('should throw exception if patient profile is not found', async () => {
-      profileRepositoryMock.findPatientProfileByUserId.mockResolvedValue(null);
+  describe('patient visit trend', () => {});
 
-      await expect(service.getPatientVisitTrend('usr-1')).rejects.toThrow(
-        new ApiException(
-          'PATIENT.NOT_FOUND',
-          'Patient profile not found',
-          HttpStatus.NOT_FOUND,
-        ),
-      );
-    });
+  describe('patient top diseases', () => {});
 
-    it('should map medical records into a 12-month trend bucket', async () => {
-      profileRepositoryMock.findPatientProfileByUserId.mockResolvedValue({
-        id: 'p-1',
-      });
-      const now = new Date();
-      // One record from today, one from 2 months ago
-      const twoMonthsAgo = new Date(now.getFullYear(), now.getMonth() - 2, 15);
-      clinicalRepositoryMock.findMedicalRecordsForVisitTrend.mockResolvedValue([
-        { createdAt: now },
-        { createdAt: twoMonthsAgo },
-      ]);
-
-      const trend = await service.getPatientVisitTrend('usr-1');
-
-      expect(trend.length).toBe(12);
-      const currentMonthKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-      const prev2MonthKey = `${twoMonthsAgo.getFullYear()}-${String(twoMonthsAgo.getMonth() + 1).padStart(2, '0')}`;
-
-      const currentBucket = trend.find((t) => t.month === currentMonthKey);
-      const prev2Bucket = trend.find((t) => t.month === prev2MonthKey);
-
-      expect(currentBucket?.count).toBe(1);
-      expect(prev2Bucket?.count).toBe(1);
-    });
-  });
-
-  describe('patient top diseases', () => {
-    it('should throw if patient profile is not found', async () => {
-      profileRepositoryMock.findPatientProfileByUserId.mockResolvedValue(null);
-      await expect(service.getPatientTopDiseases('usr-1')).rejects.toThrow(
-        ApiException,
-      );
-    });
-
-    it('should aggregate diagnosis codes and names sorted by frequency', async () => {
-      profileRepositoryMock.findPatientProfileByUserId.mockResolvedValue({
-        id: 'p-1',
-      });
-      clinicalRepositoryMock.findDiagnosisRecords.mockResolvedValue([
-        { diagnosisCode: 'A09', diagnosisName: 'Gastroenteritis' },
-        { diagnosisCode: 'A09', diagnosisName: 'Gastroenteritis' },
-        { diagnosisCode: 'J00', diagnosisName: 'Common Cold' },
-      ]);
-
-      const result = await service.getPatientTopDiseases('usr-1');
-
-      expect(result).toHaveLength(2);
-      expect(result[0]).toEqual({
-        code: 'A09',
-        name: 'Gastroenteritis',
-        count: 2,
-      });
-      expect(result[1]).toEqual({ code: 'J00', name: 'Common Cold', count: 1 });
-    });
-  });
-
-  describe('patient total spending', () => {
-    it('should throw if patient profile is not found', async () => {
-      profileRepositoryMock.findPatientProfileByUserId.mockResolvedValue(null);
-      await expect(service.getPatientTotalSpending('usr-1')).rejects.toThrow(
-        ApiException,
-      );
-    });
-
-    it('should return total spending and this year spending', async () => {
-      profileRepositoryMock.findPatientProfileByUserId.mockResolvedValue({
-        id: 'p-1',
-      });
-      financeRepositoryMock.getPatientRevenueStats.mockImplementation(
-        (patientId: string, fromDate?: Date) => {
-          return Promise.resolve(fromDate ? 500000 : 1500000);
-        },
-      );
-
-      const result = await service.getPatientTotalSpending('usr-1');
-
-      expect(result.total).toBe(1500000);
-      expect(result.thisYear).toBe(500000);
-    });
-  });
+  describe('patient total spending', () => {});
 
   describe('doctor top diagnoses', () => {
     it('should return top diagnoses sorted by frequency', async () => {

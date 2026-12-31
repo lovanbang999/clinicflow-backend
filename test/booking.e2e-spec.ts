@@ -202,14 +202,12 @@ describe('Booking Clinical Flow Integration (e2e)', () => {
     }
 
     const res = await request(app.getHttpServer())
-      .post('/bookings')
+      .post('/me/appointments')
       .set('Authorization', `Bearer ${patientToken}`)
       .send({
         doctorId,
-        serviceId,
-        bookingDate: '2026-06-01',
+        date: '2026-06-01',
         startTime: '09:00',
-        endTime: '09:30',
         patientProfileId,
       });
 
@@ -225,7 +223,7 @@ describe('Booking Clinical Flow Integration (e2e)', () => {
     if (!bookingId) return;
 
     const res = await request(app.getHttpServer())
-      .get(`/bookings/${bookingId}`)
+      .get(`/me/appointments/${bookingId}`)
       .set('Authorization', `Bearer ${patientToken}`)
       .expect(200);
 

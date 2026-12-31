@@ -49,6 +49,9 @@ export class NewAppointmentDto extends SlotDto {
 // ── Services asked for on the website ─────────────────────────────────────
 
 export class NewRequestDto extends SlotDto {
+  @Id({ optional: true, description: 'A relative. Empty: the account holder' })
+  patientProfileId?: string;
+
   @ApiProperty({ type: [String] })
   @IsArray()
   @ArrayNotEmpty()

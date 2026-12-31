@@ -35,8 +35,11 @@ export class PatientAccessService {
     patientProfileId: string,
   ): Promise<Permission[]> {
     if (user.accountType === AccountType.PATIENT) {
-      const own = await this.accessRepository.findPatientProfileId(user.id);
-      return own === patientProfileId ? user.permissions : [];
+      const mayOpen = await this.accessRepository.mayOpenAsPatient(
+        user.id,
+        patientProfileId,
+      );
+      return mayOpen ? user.permissions : [];
     }
     if (
       !user.roles.includes(StaffRole.DOCTOR) ||
@@ -89,7 +92,9 @@ export class PatientAccessService {
       patientProfileId,
     });
     throw new ApiException(
-      MessageCodes.RECORD_NOT_IN_CARE,
+      user.accountType === AccountType.PATIENT
+        ? 'FAMILY.RECORD_CLOSED'
+        : MessageCodes.RECORD_NOT_IN_CARE,
       'This patient is not in your care',
       HttpStatus.FORBIDDEN,
     );

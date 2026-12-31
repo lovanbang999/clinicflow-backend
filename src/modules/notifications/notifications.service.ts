@@ -40,7 +40,8 @@ export interface BookingEmailData {
   bookingId: string;
   patientId?: string; // Added to link in-app notification
   patientName: string;
-  patientEmail: string;
+  /** Without an address only the notification is sent. */
+  patientEmail?: string | null;
   doctorName?: string;
   /** Vietnamese name; sent in the language of the patient when it has one. */
   serviceName?: string;
@@ -331,6 +332,23 @@ export class NotificationsService {
       const minutes = (count?: number) =>
         count ? translate(locale, 'terms.minutes', { count }) : undefined;
 
+      if (data.patientId) {
+        await this.createInAppNotification({
+          userId: data.patientId,
+          code: message.code,
+          params: {
+            patientName: data.patientName,
+            doctorName: data.doctorName,
+            serviceId: data.serviceId,
+            serviceName: data.serviceName,
+            date,
+            time: data.startTime,
+          },
+          type: message.type,
+          metadata: { bookingId: data.bookingId },
+        });
+      }
+      if (!data.patientEmail) return;
       await this.sendEmail(locale, data.patientEmail, {
         ...message,
         name: data.patientName,
@@ -351,21 +369,6 @@ export class NotificationsService {
           ...message.values?.(locale),
         },
       });
-
-      if (data.patientId) {
-        await this.createInAppNotification({
-          userId: data.patientId,
-          code: message.code,
-          params: {
-            serviceId: data.serviceId,
-            serviceName: data.serviceName,
-            date,
-            time: data.startTime,
-          },
-          type: message.type,
-          metadata: { bookingId: data.bookingId },
-        });
-      }
     } catch (error) {
       this.logger.error(`Failed to send ${what} email:`, error);
     }
@@ -407,10 +410,13 @@ export class NotificationsService {
     this.logger.log(`Email ${template} sent to ${to}`);
   }
 
-  private recipientLocale(data: { patientId?: string; patientEmail: string }) {
+  private recipientLocale(data: {
+    patientId?: string;
+    patientEmail?: string | null;
+  }) {
     return this.userRepository.findLocale({
       id: data.patientId,
-      email: data.patientEmail,
+      email: data.patientEmail ?? undefined,
     });
   }
 

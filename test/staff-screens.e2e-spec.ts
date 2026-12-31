@@ -1,7 +1,6 @@
 import { randomUUID } from 'crypto';
-import { getClinicDateString } from '../src/common/utils/date.util';
 import { OrderWorkService } from '../src/modules/visits/order-work.service';
-import { openClinic } from './clinic';
+import { dayFromNow, openClinic } from './clinic';
 import type { Clinic, Visit } from './clinic';
 
 /**
@@ -9,9 +8,6 @@ import type { Clinic, Visit } from './clinic';
  * the role that does it. Needs the demo data of the seed.
  */
 const RUN = `staff${Date.now()}`;
-const DAY_MS = 86_400_000;
-const dayFromNow = (days: number) =>
-  getClinicDateString(new Date(Date.now() + days * DAY_MS));
 
 describe('Staff screens (e2e)', () => {
   let app: Clinic['app'];

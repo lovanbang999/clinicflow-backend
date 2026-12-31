@@ -26,10 +26,13 @@ model Icd10Code {
 
 model User {
   id                            String                     @id @default(uuid())
-  email                         String                     @unique
+  /// Empty for patients who sign in with their phone
+  email                         String?                    @unique
+  /// Patients sign in with this number. Set only after they typed the code sent to it.
+  loginPhone                    String?                    @unique
   /// Staff sign in with this name. Lower case. Patients have none and sign in with their email.
   username                      String?                    @unique
-  password                      String
+  password                      String?
   accountType                   AccountType                @default(PATIENT)
   /// Filled in by a database trigger from StaffRoleAssignment. Never write to it.
   roles                         StaffRole[]                @default([])
@@ -85,6 +88,8 @@ model User {
   visitsNow                     Visit[]                    @relation("VisitCurrentDoctor")
   visitParts                    VisitDoctor[]              @relation("VisitDoctors")
   receiptsMade                  Receipt[]                  @relation("ReceiptsMade")
+  familyLinks                   FamilyLink[]
+  visitReads                    VisitRead[]
 
   @@index([email])
   @@index([accountType])
@@ -336,6 +341,11 @@ model PatientProfile {
   mergedFrom               PatientProfile[]  @relation("MergedProfiles")
   relatives                PatientRelative[]
   dataRequests             DataRequest[]
+  familyLinks              FamilyLink[]
+  consents                 Consent[]
+  /// The front desk compared this new online profile with others that have the same number
+  phoneCheckedAt           DateTime?
+  phoneCheckedById         String?
 
   @@index([userId])
   @@index([patientCode])
@@ -1447,6 +1457,7 @@ model Visit {
   discountRequests  DiscountRequest[]
   diseaseReports    DiseaseReport[]
   medicineQuestions MedicineQuestion[]
+  reads             VisitRead[]
 
   @@index([patientProfileId, visitDate])
   @@index([currentDoctorId, visitDate, status])
@@ -2456,4 +2467,118 @@ model DutyMark {
   doneAt   DateTime @default(now())
 
   @@map("duty_marks")
+}
+
+// ── Phase 8: patient area ────────────────────────────────────────────────
+
+enum FamilyLinkStatus {
+  WAITING
+  VERIFIED
+  REFUSED
+}
+
+/// An account that looks after somebody else. It opens their record only after
+/// the front desk has seen the papers of both, see canOpenRelative().
+model FamilyLink {
+  id               String           @id @default(uuid())
+  userId           String
+  patientProfileId String
+  /// What the relative is to the account holder: CHILD, MOTHER...
+  relation         String
+  status           FamilyLinkStatus @default(WAITING)
+  /// What the front desk compared, or why it said no
+  note             String?
+  /// From 18 on the relative has to agree in person
+  agreedAt         DateTime?
+  decidedById      String?
+  decidedAt        DateTime?
+  createdAt        DateTime         @default(now())
+  user             User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  patientProfile   PatientProfile   @relation(fields: [patientProfileId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([patientProfileId])
+  @@index([status])
+  @@map("family_links")
+}
+
+enum ConsentPurpose {
+  DATA_NOTICE
+  REMINDERS
+  STATISTICS
+}
+
+/// Every yes and every withdrawal. What counts now is on the profile.
+model Consent {
+  id               String         @id @default(uuid())
+  patientProfileId String
+  purpose          ConsentPurpose
+  given            Boolean
+  /// The patient, or whoever at the clinic wrote it down
+  byId             String?
+  createdAt        DateTime       @default(now())
+  patientProfile   PatientProfile @relation(fields: [patientProfileId], references: [id], onDelete: Cascade)
+
+  @@index([patientProfileId, createdAt])
+  @@map("consents")
+}
+
+/// A one-time code for a phone number. There may be no account behind it.
+model PhoneCode {
+  id         String    @id @default(uuid())
+  phone      String
+  codeHash   String
+  ipAddress  String?
+  attempts   Int       @default(0)
+  expiresAt  DateTime
+  usedAt     DateTime?
+  /// Lets somebody without an account register, once, after the right code
+  ticketHash String?   @unique
+  createdAt  DateTime  @default(now())
+
+  @@index([phone, createdAt])
+  @@index([ipAddress, createdAt])
+  @@map("phone_codes")
+}
+
+/// What the message simulator would have sent. Read at /dev/messages, never in production.
+model SimulatedMessage {
+  id        String   @id @default(uuid())
+  phone     String
+  kind      String
+  text      String
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+  @@map("simulated_messages")
+}
+
+/// The patient has opened this visit, with everything approved until then
+model VisitRead {
+  id      String   @id @default(uuid())
+  userId  String
+  visitId String
+  readAt  DateTime @default(now())
+  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  visit   Visit    @relation(fields: [visitId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, visitId])
+  @@index([visitId])
+  @@map("visit_reads")
+}
+
+/// A television in a waiting room. It has a key of its own instead of an account.
+model DisplayScreen {
+  id            String    @id @default(uuid())
+  name          String    @unique
+  /// Typed on the television once, then of no use
+  codeHash      String?   @unique
+  codeExpiresAt DateTime?
+  keyHash       String?   @unique
+  openedAt      DateTime?
+  lastSeenAt    DateTime?
+  createdById   String
+  createdAt     DateTime  @default(now())
+
+  @@map("display_screens")
 }

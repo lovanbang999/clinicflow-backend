@@ -1,3 +1,4 @@
+import { FamilyService } from 'src/modules/access/family.service';
 import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
 import { OffDayStatus, AccountType } from '@prisma/client';
 import { MessageCodes } from 'src/common/constants/message-codes.const';
@@ -23,10 +24,6 @@ import {
   I_SCHEDULE_REPOSITORY,
   IScheduleRepository,
 } from 'src/core/database/interfaces/schedule.repository.interface';
-import {
-  I_USER_REPOSITORY,
-  IUserRepository,
-} from 'src/core/database/interfaces/user.repository.interface';
 import { SlotReservation } from 'src/core/database/types/prisma-payload.types';
 import { RedisService } from 'src/core/redis/redis.service';
 import { AvailableSlotsQueryDto } from '../dto/available-slots-query.dto';
@@ -41,10 +38,10 @@ export class SlotsService {
     private readonly bookingRepository: IBookingRepository,
     @Inject(I_SCHEDULE_REPOSITORY)
     private readonly scheduleRepository: IScheduleRepository,
-    @Inject(I_USER_REPOSITORY) private readonly userRepository: IUserRepository,
     @Inject(I_CATALOG_REPOSITORY)
     private readonly catalogRepository: ICatalogRepository,
     private readonly redisService: RedisService,
+    private readonly family: FamilyService,
   ) {}
 
   /**
@@ -350,22 +347,7 @@ export class SlotsService {
     patientProfileId: string,
     user: Express.User,
   ) {
-    // Auth check
-    if (user.accountType === AccountType.PATIENT) {
-      const userWithProfile = await this.userRepository.findByIdWithProfile(
-        user.id,
-      );
-      if (
-        !userWithProfile?.patientProfile ||
-        userWithProfile.patientProfile.id !== patientProfileId
-      ) {
-        throw new ApiException(
-          'SCHEDULE.FORBIDDEN',
-          'You can only reserve slots for your own profile',
-          HttpStatus.FORBIDDEN,
-        );
-      }
-    }
+    await this.requireBookable(user, patientProfileId);
 
     // 0. Check if reserving a past date or past time slot (clinic timezone)
     const now = new Date();
@@ -456,22 +438,7 @@ export class SlotsService {
     patientProfileId: string,
     user: Express.User,
   ) {
-    // Auth check
-    if (user.accountType === AccountType.PATIENT) {
-      const userWithProfile = await this.userRepository.findByIdWithProfile(
-        user.id,
-      );
-      if (
-        !userWithProfile?.patientProfile ||
-        userWithProfile.patientProfile.id !== patientProfileId
-      ) {
-        throw new ApiException(
-          'SCHEDULE.FORBIDDEN',
-          'You can only release slots for your own profile',
-          HttpStatus.FORBIDDEN,
-        );
-      }
-    }
+    await this.requireBookable(user, patientProfileId);
 
     const result = await this.scheduleRepository.deleteSlotReservationByDetails(
       doctorId,
@@ -487,5 +454,18 @@ export class SlotsService {
     );
 
     return result;
+  }
+
+  private async requireBookable(user: Express.User, patientProfileId: string) {
+    if (
+      user.accountType === AccountType.PATIENT &&
+      !(await this.family.mayBookFor(user.id, patientProfileId))
+    ) {
+      throw new ApiException(
+        'SCHEDULE.FORBIDDEN',
+        'You can only hold a time for yourself and your relatives',
+        HttpStatus.FORBIDDEN,
+      );
+    }
   }
 }

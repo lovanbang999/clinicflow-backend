@@ -72,6 +72,8 @@ const PARAM_FORMATS: Record<
   to: (locale, value) => formatDate(locale, String(value)),
   amount: (locale, value) => formatMoney(locale, Number(value)),
   status: (locale, value) => term(locale, 'bookingStatus', value),
+  // A code from the list for patients, or words somebody typed
+  reason: (locale, value) => term(locale, 'cancelReasons', value),
   invoiceType: (locale, value) => term(locale, 'invoiceType', value),
 };
 
@@ -85,7 +87,7 @@ const PARAM_FALLBACKS: Record<string, MessageKey> = {
 
 export function term(
   locale: Locale,
-  group: 'bookingStatus' | 'invoiceType' | 'invoiceStatus',
+  group: 'bookingStatus' | 'cancelReasons' | 'invoiceType' | 'invoiceStatus',
   code: string | number,
 ): string {
   return lookup(locale, `terms.${group}.${code}`) ?? String(code);

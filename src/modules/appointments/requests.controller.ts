@@ -34,13 +34,6 @@ export class RequestsController {
     return this.service.create(dto, user);
   }
 
-  @Get('mine')
-  @RequirePermission('care.self')
-  @ApiOperation({ summary: 'What the patient asked for' })
-  mine(@CurrentUser() user: Express.User) {
-    return this.service.mine(user);
-  }
-
   @Get()
   @RequirePermission('appointment.manage')
   @ApiOperation({ summary: 'For the front desk: without allergies' })

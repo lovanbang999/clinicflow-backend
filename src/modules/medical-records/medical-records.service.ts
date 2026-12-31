@@ -479,46 +479,6 @@ export class MedicalRecordsService {
     }
   }
 
-  // Patient my-visits (self-service)
-  async getMyVisits(user: AuthUser, page: number, limit: number) {
-    const patientProfile =
-      await this.profileRepository.findPatientProfileByUserId(user.id);
-    if (!patientProfile)
-      throw new NotFoundException(
-        coded('PATIENT.NOT_FOUND', 'Patient profile not found'),
-      );
-
-    return this.getPatientHistory(patientProfile.id, page, limit, user);
-  }
-
-  // Patient visit stats
-  async getPatientStats(userId: string) {
-    const patientProfile =
-      await this.profileRepository.findPatientProfileByUserId(userId);
-    if (!patientProfile)
-      throw new NotFoundException(
-        coded('PATIENT.NOT_FOUND', 'Patient profile not found'),
-      );
-
-    const now = new Date();
-    const startOfYear = new Date(now.getFullYear(), 0, 1);
-
-    const [clinicalStats, activeBookings] = await Promise.all([
-      this.clinicalRepository.getPatientClinicalStats(
-        patientProfile.id,
-        startOfYear,
-      ),
-      this.bookingRepository.countActiveBookingsForPatient(patientProfile.id),
-    ]);
-
-    return {
-      totalVisits: clinicalStats.totalVisits,
-      visitsThisYear: clinicalStats.visitsThisYear,
-      activeBookings,
-      abnormalResults: clinicalStats.abnormalResults,
-    };
-  }
-
   // Doctor stats
   async getDoctorStats(doctorId: string) {
     const startOfToday = startOfClinicDay();

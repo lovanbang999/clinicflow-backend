@@ -188,12 +188,7 @@ export class MedicalRecordsController {
   }
 
   @Post(':bookingId/print')
-  @RequirePermission(
-    'emr.read',
-    'prescription.read',
-    'result.read',
-    'care.self',
-  )
+  @RequirePermission('emr.read', 'prescription.read', 'result.read')
   @HttpCode(HttpStatus.OK)
   @ResponseMessage(MessageCodes.RECORD_PRINT_LOGGED, 'Print logged')
   @ApiOperation({ summary: 'Log that a part of the record is being printed' })
@@ -251,40 +246,6 @@ export class MedicalRecordsController {
       limit ? Number(limit) : 10,
       user,
     );
-  }
-
-  // Patient self-service visits
-  @Get('patient/my-visits')
-  @RequirePermission('care.self')
-  @ResponseMessage(
-    MessageCodes.PATIENT_HISTORY_RETRIEVED,
-    'Your visit history retrieved successfully',
-  )
-  @ApiOperation({ summary: 'Patient views their own visit history' })
-  @ApiQuery({ name: 'page', required: false, type: Number })
-  @ApiQuery({ name: 'limit', required: false, type: Number })
-  getMyVisits(
-    @CurrentUser() user: Express.User,
-    @Query('page') page?: number,
-    @Query('limit') limit?: number,
-  ) {
-    return this.medicalRecordsService.getMyVisits(
-      user,
-      page ? Number(page) : 1,
-      limit ? Number(limit) : 10,
-    );
-  }
-
-  // Patient visit stats
-  @Get('patient/my-stats')
-  @RequirePermission('care.self')
-  @ResponseMessage(
-    MessageCodes.PATIENT_STATS_RETRIEVED,
-    'Patient visit stats retrieved successfully',
-  )
-  @ApiOperation({ summary: 'Patient visit stats for their dashboard' })
-  getPatientStats(@CurrentUser() user: Express.User) {
-    return this.medicalRecordsService.getPatientStats(user.id);
   }
 
   // Doctor stats

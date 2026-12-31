@@ -29,6 +29,6 @@ import { VisitsService } from './visits.service';
     OrderWorkService,
     RecordDocumentsService,
   ],
-  exports: [VisitNoticesService],
+  exports: [VisitNoticesService, VisitsService],
 })
 export class VisitsModule {}

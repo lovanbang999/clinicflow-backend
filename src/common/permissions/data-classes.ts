@@ -173,6 +173,7 @@ const PATIENT_CONTACT_FIELDS = [
   'insuranceExpiry',
   'insuranceCardFront',
   'insuranceCardBack',
+  'loginPhone',
   'emergencyContactName',
   'emergencyContactPhone',
   'emergencyContactRelation',

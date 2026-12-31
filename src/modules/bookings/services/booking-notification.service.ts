@@ -14,9 +14,7 @@ export class BookingNotificationService {
    * Send booking creation notification
    */
   async sendBookingNotification(booking: BookingWithRelations): Promise<void> {
-    const email = booking.patientProfile.email;
-    if (!email) return;
-
+    const { email } = booking.patientProfile;
     try {
       await this.notificationsService.sendBookingConfirmation(
         buildBookingEmailData(booking, email),
@@ -35,9 +33,7 @@ export class BookingNotificationService {
   async sendCancellationNotification(
     booking: BookingWithRelations,
   ): Promise<void> {
-    const email = booking.patientProfile.email;
-    if (!email) return;
-
+    const { email } = booking.patientProfile;
     try {
       await this.notificationsService.sendBookingCancellation(
         buildBookingEmailData(booking, email),
@@ -107,8 +103,8 @@ export class BookingNotificationService {
    * Send status-specific confirmation (Legacy logic from status update)
    */
   async sendStatusSpecificNotification(booking: BookingWithRelations) {
+    if (booking.status !== BookingStatus.CONFIRMED) return;
     const email = booking.patientProfile?.email;
-    if (!email || booking.status !== BookingStatus.CONFIRMED) return;
 
     try {
       await this.notificationsService.sendBookingConfirmation({

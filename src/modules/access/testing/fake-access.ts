@@ -3,6 +3,7 @@ import {
   IAccessRepository,
 } from 'src/core/database/interfaces/access.repository.interface';
 import { AuditService } from '../audit.service';
+import { FamilyService } from '../family.service';
 import { PatientAccessService } from '../patient-access.service';
 
 /**
@@ -13,14 +14,17 @@ export function fakeAccess() {
   const repository = {
     isInCareOf: jest.fn().mockResolvedValue(false),
     hasActiveEmergencyAccess: jest.fn().mockResolvedValue(false),
-    findPatientProfileId: jest.fn().mockResolvedValue(null),
+    mayOpenAsPatient: jest.fn().mockResolvedValue(false),
     addAuditLog: jest.fn().mockResolvedValue(undefined),
   } satisfies Partial<Record<keyof IAccessRepository, jest.Mock>>;
+  /** Everybody is a relative, until a test says otherwise. */
+  const family = { mayBookFor: jest.fn().mockResolvedValue(true) };
   const auditService = new AuditService(
     repository as unknown as IAccessRepository,
   );
   return {
     repository,
+    family,
     patientAccess: new PatientAccessService(
       repository as unknown as IAccessRepository,
       auditService,
@@ -33,6 +37,7 @@ export function fakeAccess() {
     providers: [
       PatientAccessService,
       AuditService,
+      { provide: FamilyService, useValue: family },
       { provide: I_ACCESS_REPOSITORY, useValue: repository },
     ],
   };

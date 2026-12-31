@@ -42,6 +42,10 @@ import { AiModule } from './modules/ai/ai.module';
 import { ManagementModule } from './modules/management/management.module';
 import { OversightModule } from './modules/oversight/oversight.module';
 import { PriceListModule } from './modules/price-list/price-list.module';
+import { PatientAreaModule } from './modules/patient-area/patient-area.module';
+import { DisplaysModule } from './modules/displays/displays.module';
+import { DevMessagesModule } from './modules/dev-messages/dev-messages.module';
+import { MessagesModule } from './core/messages/messages.module';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { validateEnv } from './config/env.validation';
@@ -62,6 +66,7 @@ import { throttlerConfig } from './config/throttler.config';
     // Global modules
     PrismaModule,
     CatalogueModule,
+    MessagesModule,
 
     // Feature modules
     AuthModule,
@@ -93,6 +98,9 @@ import { throttlerConfig } from './config/throttler.config';
     ManagementModule,
     PriceListModule,
     OversightModule,
+    PatientAreaModule,
+    DisplaysModule,
+    DevMessagesModule,
   ],
   providers: [
     AppService,

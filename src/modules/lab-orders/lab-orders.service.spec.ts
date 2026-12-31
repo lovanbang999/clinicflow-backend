@@ -199,7 +199,7 @@ describe('LabOrdersService', () => {
         patientProfileId: 'patient-1',
         doctorId: 'doctor-1',
       });
-      access.repository.findPatientProfileId.mockResolvedValue('patient-1');
+      access.repository.mayOpenAsPatient.mockResolvedValue(true);
       clinicalRepositoryMock.findLabOrdersByBookingId.mockResolvedValue([]);
 
       const user = patientUser({ id: 'user-1' });
@@ -214,7 +214,7 @@ describe('LabOrdersService', () => {
         patientProfileId: 'patient-1',
         doctorId: 'doctor-1',
       });
-      access.repository.findPatientProfileId.mockResolvedValue('patient-2');
+      access.repository.mayOpenAsPatient.mockResolvedValue(false);
 
       const user = patientUser({ id: 'user-1' });
       await expect(

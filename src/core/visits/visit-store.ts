@@ -22,6 +22,7 @@ import {
 } from 'src/common/utils/date.util';
 import { formatSequenceCode } from 'src/common/utils/code.util';
 import { FLOW_CATEGORY, FlowConfig, readFlowConfig } from './flow-config';
+import { followUpPrice } from './follow-up';
 import {
   FlowCharge,
   NewCharge,
@@ -432,7 +433,6 @@ export class VisitStore {
     config: FlowConfig,
     listPrice: number,
   ): Promise<Pick<NewCharge, 'discount' | 'discountReason'>> {
-    if (config.followUpFeePercent >= 100) return {};
     const last = await tx.medicalRecord.findFirst({
       where: {
         patientProfileId: input.patientProfileId,
@@ -443,14 +443,15 @@ export class VisitStore {
       orderBy: { signedAt: 'desc' },
       select: { followUpDate: true },
     });
-    const daysLate = last?.followUpDate
-      ? (input.visitDate.getTime() - last.followUpDate.getTime()) / 86_400_000
-      : Infinity;
-    if (daysLate > config.followUpGraceDays) return {};
-    const pays =
-      Math.round((listPrice * config.followUpFeePercent) / 1e5) * 1e3;
-    const discount = Math.max(0, listPrice - pays);
-    return discount > 0 ? { discount, discountReason: 'FOLLOW_UP' } : {};
+    const pays = followUpPrice(
+      listPrice,
+      config,
+      last?.followUpDate,
+      input.visitDate,
+    );
+    return pays === null
+      ? {}
+      : { discount: listPrice - pays, discountReason: 'FOLLOW_UP' };
   }
 
   private async joinQueue(

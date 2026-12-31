@@ -61,15 +61,16 @@ R.....L. . GET    /admin/patients/stats
 ...D.... . GET    /analytics/doctor/me/top-diagnoses
 ...D.... . GET    /analytics/doctor/me/top-services
 ...D.... . GET    /analytics/doctor/me/weekly-bookings
-........ + GET    /analytics/patient/me/top-diseases
-........ + GET    /analytics/patient/me/total-spending
-........ + GET    /analytics/patient/me/visit-trend
 RCND..LO . GET    /appointments
 R....... . POST   /appointments
 R....... . PUT    /appointments/:id/time
 public     POST   /auth/forgot-password
 public     POST   /auth/login
 public     POST   /auth/logout
+public     POST   /auth/phone/code
+........ + POST   /auth/phone/confirm
+public     POST   /auth/phone/login
+public     POST   /auth/phone/register
 RCNDTPLO + GET    /auth/profile
 public     POST   /auth/refresh
 public     POST   /auth/register
@@ -82,14 +83,13 @@ public     POST   /auth/verify-reset-otp
 .C...... . GET    /billing/invoices
 .C...... . POST   /billing/invoices
 .C...... . DELETE /billing/invoices/:id
-.C...... + GET    /billing/invoices/:id
+.C...... . GET    /billing/invoices/:id
 .C...... . POST   /billing/invoices/:id/items
 .C...... . DELETE /billing/invoices/:id/items/:itemId
 .C...... . POST   /billing/invoices/:id/payments
-.C...... + GET    /billing/invoices/booking/:bookingId
+.C...... . GET    /billing/invoices/booking/:bookingId
 .C...... . GET    /billing/invoices/booking/:bookingId/pending-labs
 .C...... . GET    /billing/invoices/export
-........ + GET    /billing/my-invoices
 .C...... . GET    /billing/workspace-kpis
 .C...... . GET    /billing/workspace-queue
 ...D.P.. . GET    /boards/batches
@@ -100,19 +100,16 @@ RCND.... . GET    /boards/day
 .....P.. . GET    /boards/pharmacy
 ..ND.... . GET    /boards/procedures
 RCND..L. . GET    /bookings
-........ + POST   /bookings
 R....... . DELETE /bookings/:id
-RCND..L. + GET    /bookings/:id
-R..D.... + PATCH  /bookings/:id/cancel
+RCND..L. . GET    /bookings/:id
+R..D.... . PATCH  /bookings/:id/cancel
 R....... . POST   /bookings/:id/check-in
 ...D.... . PATCH  /bookings/:id/complete
 R..D.... . PATCH  /bookings/:id/no-show
 ...D.... . PATCH  /bookings/:id/start
 R..D.... . PATCH  /bookings/:id/status
 R....... . GET    /bookings/dashboard/receptionist-stats
-........ + GET    /bookings/dashboard/stats
 ...D..L. . GET    /bookings/doctor/my-patients
-........ + GET    /bookings/my-bookings
 R....... . POST   /bookings/receptionist
 R....... . POST   /bookings/receptionist/direct-service
 R....... . GET    /calls
@@ -138,13 +135,20 @@ RCNDTPLO + GET    /clinic-profile
 ......L. . GET    /compliance/requests
 ......L. . POST   /compliance/requests
 ......L. . POST   /compliance/requests/:id/done
+public     GET    /dev/messages
+R......O . GET    /displays
+R......O . POST   /displays
+R......O . DELETE /displays/:id
+R......O . POST   /displays/:id/code
+public     GET    /displays/board
+public     POST   /displays/open
 ...DT.L. + GET    /lab-files/:name
 ...D.... . POST   /lab-orders
 ...D.... . DELETE /lab-orders/:id
-RCNDT.L. + GET    /lab-orders/:id
+RCNDT.L. . GET    /lab-orders/:id
 ...DT... . PATCH  /lab-orders/:id/result
 ...DT... . PATCH  /lab-orders/:id/status
-RCNDT.L. + GET    /lab-orders/booking/:id
+RCNDT.L. . GET    /lab-orders/booking/:id
 RCNDT.L. . GET    /lab-orders/booking/:id/pending-unbilled
 RCNDT.L. . GET    /lab-orders/pending
 RCNDT.L. . GET    /lab-orders/pending-ready
@@ -159,12 +163,34 @@ R.ND...O . GET    /leaves
 .......O . GET    /management/overview
 .......O . GET    /management/reports
 .......O . GET    /management/reports/file
+........ + GET    /me/account
+........ + POST   /me/allergies
+........ + GET    /me/appointments
+........ + POST   /me/appointments
+........ + GET    /me/appointments/:id
+........ + POST   /me/appointments/:id/cancel
+........ + DELETE /me/appointments/:id/services/:itemId
+........ + PATCH  /me/appointments/:id/time
+........ + GET    /me/booking-options
+........ + PUT    /me/consents
+........ + POST   /me/data-requests
+........ + GET    /me/home
+........ + GET    /me/invoices
+........ + GET    /me/medicines
+........ + GET    /me/people
+........ + POST   /me/people
+........ + DELETE /me/people/:linkId
+........ + GET    /me/receipts/:id/print
+........ + GET    /me/results
+........ + GET    /me/tax-invoices/:id/print
+........ + GET    /me/visits
+........ + GET    /me/visits/:id
 ...D.... . POST   /medical-records
 ...D.... . PATCH  /medical-records/:bookingId/diagnose
 ...D.PL. . GET    /medical-records/:bookingId/prescription
 ...D.... . POST   /medical-records/:bookingId/prescriptions
 .....P.. . PATCH  /medical-records/:bookingId/prescriptions/fulfill
-...DTPL. + POST   /medical-records/:bookingId/print
+...DTPL. . POST   /medical-records/:bookingId/print
 ...D..L. . GET    /medical-records/:bookingId/results
 ...D.... . POST   /medical-records/:bookingId/service-orders
 ...D.... . DELETE /medical-records/:bookingId/service-orders/:orderId
@@ -173,8 +199,6 @@ R.ND...O . GET    /leaves
 ...D..L. . GET    /medical-records/icd10
 ...D.P.. . GET    /medical-records/medicines
 ...D..L. . GET    /medical-records/patient/:patientProfileId/history
-........ + GET    /medical-records/patient/my-stats
-........ + GET    /medical-records/patient/my-visits
 ...D.... . PATCH  /medical-records/specialist-orders/:vsoId/complete
 ...D.... . PATCH  /medical-records/specialist-orders/:vsoId/start
 RCNDTPLO + PATCH  /notifications/:id/read
@@ -195,12 +219,16 @@ R.....L. . GET    /patients
 R.....L. . POST   /patients
 R.....L. . GET    /patients/:id
 R.....L. . PUT    /patients/:id
+R.....L. . POST   /patients/:id/phone-checked
 ..ND.PL. . GET    /patients/:patientId/allergies
 ..ND..L. . PUT    /patients/:patientId/allergies
 ......L. . GET    /patients/duplicates
+R.....L. . POST   /patients/family-links/:linkId/refuse
+R.....L. . POST   /patients/family-links/:linkId/verify
 ......L. . POST   /patients/merge
 ......L. . POST   /patients/merges/:mergeId/undo
 ......L. . POST   /patients/not-duplicates
+R.....L. . GET    /patients/online
 .......O . GET    /price-list/doctors
 .......O . GET    /price-list/medicines
 .......O . POST   /price-list/medicines
@@ -259,7 +287,6 @@ R....... . POST   /service-requests/:id/confirm
 R....... . POST   /service-requests/:id/decline
 ...D.... . POST   /service-requests/:id/order
 ...D.... . POST   /service-requests/:id/review
-........ + GET    /service-requests/mine
 ...D.... . GET    /service-requests/to-review
 ...D.... . GET    /service-requests/visit/:visitId
 public     GET    /services

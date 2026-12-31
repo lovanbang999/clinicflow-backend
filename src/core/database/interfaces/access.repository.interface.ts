@@ -32,7 +32,8 @@ export interface AuditLogFilter {
 export interface IAccessRepository {
   /** Has (or had) a visit with this doctor, or a service this doctor performs. */
   isInCareOf(doctorId: string, patientProfileId: string): Promise<boolean>;
-  findPatientProfileId(userId: string): Promise<string | null>;
+  /** Their own profile, or a relative whose papers the front desk has checked. */
+  mayOpenAsPatient(userId: string, patientProfileId: string): Promise<boolean>;
 
   addAuditLog(data: Prisma.AuditLogUncheckedCreateInput): Promise<void>;
   findAuditLogs(filter: AuditLogFilter): Promise<[AuditLogEntry[], number]>;

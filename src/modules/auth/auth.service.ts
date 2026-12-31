@@ -45,7 +45,7 @@ import { TokenService } from './services/token.service';
 
 interface JwtPayload {
   sub: string;
-  email: string;
+  email: string | null;
 }
 
 /** Compared with when no account matches, so both answers take equally long. */
@@ -656,6 +656,8 @@ export class AuthService {
       username: user.username,
       fullName: user.fullName,
       phone: user.phone,
+      /** Patients of before Phase 8 still have to confirm their number. */
+      phoneConfirmed: user.loginPhone !== null,
       avatar: user.avatar,
       locale: user.locale,
       accountType: user.accountType,

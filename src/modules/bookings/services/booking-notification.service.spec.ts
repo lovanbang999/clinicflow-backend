@@ -79,14 +79,16 @@ describe('BookingNotificationService', () => {
       );
     });
 
-    it('should skip sending if patientProfile.email is null', async () => {
+    it('sends the notification alone to somebody without an e-mail', async () => {
       const booking = makeBooking({
         patientProfile: { email: null, userId: 'u-1', fullName: 'A' },
       });
 
       await service.sendBookingNotification(booking as never);
 
-      expect(mockNotifications.sendBookingConfirmation).not.toHaveBeenCalled();
+      expect(mockNotifications.sendBookingConfirmation).toHaveBeenCalledWith(
+        expect.objectContaining({ patientId: 'u-1', patientEmail: null }),
+      );
     });
 
     it('leaves the name out when there is no service yet', async () => {
@@ -127,14 +129,16 @@ describe('BookingNotificationService', () => {
       );
     });
 
-    it('should skip if email is null', async () => {
+    it('sends the notification alone to somebody without an e-mail', async () => {
       const booking = makeBooking({
         patientProfile: { email: null, userId: 'u-1', fullName: 'A' },
       });
 
       await service.sendCancellationNotification(booking as never);
 
-      expect(mockNotifications.sendBookingCancellation).not.toHaveBeenCalled();
+      expect(mockNotifications.sendBookingCancellation).toHaveBeenCalledWith(
+        expect.objectContaining({ patientId: 'u-1', patientEmail: null }),
+      );
     });
 
     it('should swallow errors from notificationsService', async () => {
@@ -234,7 +238,7 @@ describe('BookingNotificationService', () => {
       expect(mockNotifications.sendBookingConfirmation).not.toHaveBeenCalled();
     });
 
-    it('should skip if email is missing', async () => {
+    it('sends the notification alone to somebody without an e-mail', async () => {
       const booking = makeBooking({
         status: BookingStatus.CONFIRMED,
         patientProfile: { email: null, userId: 'u-1', fullName: 'A' },
@@ -242,7 +246,9 @@ describe('BookingNotificationService', () => {
 
       await service.sendStatusSpecificNotification(booking as never);
 
-      expect(mockNotifications.sendBookingConfirmation).not.toHaveBeenCalled();
+      expect(mockNotifications.sendBookingConfirmation).toHaveBeenCalledWith(
+        expect.objectContaining({ patientId: 'u-1', patientEmail: null }),
+      );
     });
 
     it('should swallow errors without rethrowing', async () => {

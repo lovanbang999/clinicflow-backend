@@ -19,6 +19,12 @@ export const en: Messages = {
       CANCELLED: 'cancelled',
       NO_SHOW: 'did not come',
     },
+    cancelReasons: {
+      BUSY: 'no time',
+      FEELS_BETTER: 'feels better',
+      ELSEWHERE: 'went to another clinic',
+      OTHER: 'another reason',
+    },
     invoiceType: {
       CONSULTATION: 'Consultation',
       SERVICE: 'Services and tests',
@@ -36,6 +42,22 @@ export const en: Messages = {
   },
 
   notifications: {
+    BOOKING_MOVED_DESK: {
+      title: 'A patient changed the time',
+      content: '{patientName} moved the appointment to {time} on {date}.',
+    },
+    RESULT_NEW: {
+      title: 'New result',
+      content: '{patientName}: there is a new result from the visit on {date}.',
+    },
+    FAMILY_VERIFIED: {
+      title: 'The record of your relative is open',
+      content: 'You can now read the medical record of {patientName}.',
+    },
+    FAMILY_REFUSED: {
+      title: 'We could not open the record of your relative',
+      content: 'The record of {patientName} stays closed. Reason: {reason}',
+    },
     RESULT_CRITICAL: {
       title: 'Dangerous result',
       content:
@@ -178,12 +200,13 @@ export const en: Messages = {
         '{patientName} has finished the consultation. Please collect the payment for: {serviceName}.',
     },
     BOOKING_PROCESSING: {
-      title: 'We are processing your appointment',
-      content: 'Your appointment for {serviceName} is being processed.',
+      title: 'Your time is held',
+      content:
+        '{patientName}: with {doctorName} on {date} at {time}. The clinic will confirm it.',
     },
     BOOKING_CONFIRMED: {
       title: 'Appointment confirmed',
-      content: 'Your appointment for {serviceName} is confirmed.',
+      content: '{patientName}: with {doctorName} on {date} at {time}.',
     },
     BOOKING_PROMOTED: {
       title: 'Appointment confirmed',
@@ -192,20 +215,21 @@ export const en: Messages = {
     },
     BOOKING_CANCELLED: {
       title: 'Appointment cancelled',
-      content: 'Your appointment for {serviceName} on {date} was cancelled.',
+      content: 'The appointment of {patientName} on {date} was cancelled.',
     },
     BOOKING_REMINDER: {
       title: 'Appointment reminder',
-      content: 'You have an appointment for {serviceName} on {date} at {time}.',
+      content: '{patientName}: with {doctorName} on {date} at {time}.',
     },
     PRESCRIPTION_READY: {
-      title: 'Your prescription is ready',
-      content: 'The prescription from your {serviceName} visit is ready.',
+      title: 'New prescription',
+      content:
+        '{patientName}: the doctor wrote a prescription at the visit on {date}.',
     },
     VISIT_FINISHED: {
-      title: 'Visit finished',
+      title: 'The doctor signed the record',
       content:
-        'Thank you for visiting {brandName}. Your {serviceName} visit is finished.',
+        'See the advice from the visit on {date}, patient: {patientName}.',
     },
     INVOICE_ISSUED: {
       title: 'New invoice',
@@ -625,6 +649,32 @@ export const en: Messages = {
     original: 'For receipt',
     signature: 'Signature of who receives the money',
     notInvoice: 'This receipt does not replace the electronic invoice.',
+  },
+
+  messages: {
+    loginCode:
+      '{clinic}: your sign-in code is {code}, valid for {minutes} minutes. Give it to nobody, not even to our staff.',
+  },
+
+  taxInvoice: {
+    kinds: {
+      SINGLE: 'ELECTRONIC INVOICE',
+      DAILY: 'ELECTRONIC INVOICE',
+      REPLACEMENT: 'REPLACEMENT ELECTRONIC INVOICE',
+      ADJUSTMENT: 'ADJUSTMENT ELECTRONIC INVOICE',
+    },
+    waiting:
+      'This invoice is waiting to be sent. This page is a preview and not valid for taxes yet.',
+    taxCode: 'Tax code',
+    buyer: 'Buyer',
+    address: 'Address',
+    original: 'For invoice',
+    reason: 'Reason',
+    number: 'No.',
+    name: 'Service or product',
+    quantity: 'Quantity',
+    amount: 'Amount',
+    total: 'Total',
   },
 
   invoiceExport: {

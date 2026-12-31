@@ -1,8 +1,10 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
+import { AccountType } from '@prisma/client';
 import { ApiException } from 'src/common/exceptions/api.exception';
 import { currentLocale } from 'src/common/i18n/locale';
 import type { AuthUser } from 'src/common/types/express';
 import { PrismaService } from 'src/core/database/prisma/prisma.service';
+import { needsExplaining } from 'src/core/patients/result-rules';
 import { toPlainJson } from 'src/core/visits/record-seal';
 import { VisitReader } from 'src/core/visits/visit-reader';
 import { PatientAccessService } from 'src/modules/access/patient-access.service';
@@ -37,6 +39,18 @@ export class RecordDocumentsService {
       `RECORD_${purpose}`,
       user,
     );
+    const isPatient = user.accountType === AccountType.PATIENT;
+    if (
+      isPatient &&
+      kind !== 'PRESCRIPTION' &&
+      visit.orders.some(needsExplaining)
+    ) {
+      throw new ApiException(
+        'EMR.EXPLAIN_FIRST',
+        'A doctor has to explain a result first',
+        HttpStatus.CONFLICT,
+      );
+    }
     if (kind === 'TRANSFER' && !record.transferLetter) this.refuseMissing();
     if (prescriptionId) {
       const versions = [record.prescription, ...record.allPrescriptions];

@@ -108,9 +108,9 @@ export class AdminSettingsService {
 
   /** Only the details that appear on printed documents. */
   async getPrintedClinicProfile() {
-    const { name, address, phone, taxId } =
+    const { name, address, phone, taxId, licenseNumber } =
       await this.getSettingsByCategory('CLINIC');
-    return { name, address, phone, taxId };
+    return { name, address, phone, taxId, licenseNumber };
   }
 
   /**

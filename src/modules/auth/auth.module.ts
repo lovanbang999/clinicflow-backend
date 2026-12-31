@@ -7,6 +7,9 @@ import { DatabaseModule } from 'src/core/database/database.module';
 import { NotificationsModule } from 'src/modules/notifications/notifications.module';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
+import { PhoneCodeService } from './services/phone-code.service';
+import { PhoneLoginController } from './phone-login.controller';
+import { PhoneLoginService } from './phone-login.service';
 import { OtpService } from './services/otp.service';
 import {
   DEFAULT_ACCESS_TOKEN_LIFETIME,
@@ -33,8 +36,15 @@ import { JwtStrategy } from './strategies/jwt.strategy';
       }),
     }),
   ],
-  providers: [AuthService, TokenService, OtpService, JwtStrategy],
-  controllers: [AuthController],
+  providers: [
+    AuthService,
+    TokenService,
+    OtpService,
+    PhoneCodeService,
+    PhoneLoginService,
+    JwtStrategy,
+  ],
+  controllers: [AuthController, PhoneLoginController],
   exports: [AuthService, TokenService, OtpService],
 })
 export class AuthModule {}

@@ -45,7 +45,7 @@ export class LabOrdersController {
   }
 
   @Get('booking/:id')
-  @RequirePermission('order.read', 'care.self')
+  @RequirePermission('order.read')
   @ResponseMessage(
     MessageCodes.LAB_ORDERS_RETRIEVED,
     'Lab orders list retrieved successfully',
@@ -124,7 +124,7 @@ export class LabOrdersController {
   }
 
   @Get(':id')
-  @RequirePermission('order.read', 'care.self')
+  @RequirePermission('order.read')
   @ResponseMessage(
     MessageCodes.LAB_ORDER_RETRIEVED,
     'Lab order details retrieved successfully',

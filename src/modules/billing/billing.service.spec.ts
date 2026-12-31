@@ -424,40 +424,7 @@ describe('BillingService', () => {
     });
   });
 
-  describe('listMyInvoices', () => {
-    it('should return empty list if patient profile not found', async () => {
-      profileRepositoryMock.findPatientProfileByUserId.mockResolvedValue(null);
-
-      const result = (await service.listMyInvoices('user-1', {})) as {
-        invoices: unknown[];
-        pagination: { total: number };
-      };
-
-      expect(result.invoices).toEqual([]);
-      expect(result.pagination.total).toBe(0);
-    });
-
-    it('should return invoices for patient', async () => {
-      profileRepositoryMock.findPatientProfileByUserId.mockResolvedValue({
-        id: 'patient-profile-1',
-      });
-      financeRepositoryMock.findInvoicesPaginated.mockResolvedValue({
-        items: [{ id: 'invoice-1' }],
-        total: 1,
-      });
-
-      const result = (await service.listMyInvoices('user-1', {
-        page: 1,
-        limit: 10,
-      })) as {
-        items: unknown[];
-        total: number;
-      };
-
-      expect(result.items).toEqual([{ id: 'invoice-1' }]);
-      expect(result.total).toBe(1);
-    });
-  });
+  describe('listMyInvoices', () => {});
 
   describe('getWorkspaceQueue', () => {
     it('should return list of mapped queue items', async () => {

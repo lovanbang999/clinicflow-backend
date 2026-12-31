@@ -9,7 +9,11 @@ import { ApiException } from 'src/common/exceptions/api.exception';
 import { containsText, matchesSearch } from 'src/common/utils/search-text.util';
 import { VisitOrders, toOrderInput } from 'src/core/visits/visit-orders';
 import { VisitStore } from 'src/core/visits/visit-store';
-import { ILabOrderRepository } from '../interfaces/lab-order.repository.interface';
+import { isForPatient } from 'src/core/patients/result-rules';
+import {
+  ILabOrderRepository,
+  LabFileOwner,
+} from '../interfaces/lab-order.repository.interface';
 import { TECHNICIAN_ORDERS, toLabOrder } from '../old-orders';
 import { PrismaService } from '../prisma/prisma.service';
 
@@ -350,9 +354,7 @@ export class PrismaLabOrderRepository implements ILabOrderRepository {
     return this.labOrder(labOrderId);
   }
 
-  async findLabFileOwner(
-    fileName: string,
-  ): Promise<{ patientProfileId: string; doctorId: string } | null> {
+  async findLabFileOwner(fileName: string): Promise<LabFileOwner | null> {
     const order = await this.prisma.visitServiceOrder.findFirst({
       where: {
         OR: [
@@ -363,13 +365,17 @@ export class PrismaLabOrderRepository implements ILabOrderRepository {
       },
       select: {
         patientProfileId: true,
-        medicalRecord: { select: { doctorId: true } },
+        progress: true,
+        explanation: true,
+        alert: { select: { id: true } },
+        medicalRecord: { select: { doctorId: true, signedAt: true } },
       },
     });
     return (
       order && {
         patientProfileId: order.patientProfileId,
         doctorId: order.medicalRecord.doctorId,
+        isForPatient: isForPatient(order, order.medicalRecord.signedAt),
       }
     );
   }

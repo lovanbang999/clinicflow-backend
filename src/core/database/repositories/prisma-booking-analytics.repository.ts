@@ -43,67 +43,6 @@ export class PrismaBookingAnalyticsRepository implements IBookingAnalyticsReposi
     });
   }
 
-  async getPatientStatsAndNextBooking(
-    patientProfileId: string,
-    today: Date,
-  ): Promise<{
-    stats: {
-      upcomingBookings: number;
-      completedBookings: number;
-      waitingBookings: number;
-      totalBookings: number;
-    };
-    nextBooking: any;
-  }> {
-    const [
-      upcomingBookings,
-      completedBookings,
-      waitingBookings,
-      totalBookings,
-    ] = await Promise.all([
-      this.prisma.booking.count({
-        where: {
-          patientProfileId,
-          status: BookingStatus.CONFIRMED,
-          bookingDate: { gte: toDateColumn(today) },
-        },
-      }),
-      this.prisma.booking.count({
-        where: { patientProfileId, status: BookingStatus.COMPLETED },
-      }),
-      this.prisma.booking.count({
-        where: { patientProfileId, status: BookingStatus.CHECKED_IN },
-      }),
-      this.prisma.booking.count({ where: { patientProfileId } }),
-    ]);
-
-    const nextBooking = await this.prisma.booking.findFirst({
-      where: {
-        patientProfileId,
-        status: BookingStatus.CONFIRMED,
-        bookingDate: { gte: toDateColumn(today) },
-      },
-      include: {
-        service: { select: { id: true, name: true } },
-        doctor: { select: { id: true, fullName: true, avatar: true } },
-      },
-      orderBy: [
-        { bookingDate: 'asc' },
-        { startTime: { sort: 'asc', nulls: 'first' } },
-      ],
-    });
-
-    return {
-      stats: {
-        upcomingBookings,
-        completedBookings,
-        waitingBookings,
-        totalBookings,
-      },
-      nextBooking,
-    };
-  }
-
   async getReceptionistStats(
     today: Date,
     tomorrow: Date,

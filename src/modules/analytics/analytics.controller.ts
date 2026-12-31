@@ -13,41 +13,6 @@ export class AnalyticsController {
 
   // PATIENT
 
-  @Get('patient/me/visit-trend')
-  @RequirePermission('care.self')
-  @ResponseMessage(
-    MessageCodes.ANALYTICS_VISIT_TREND_RETRIEVED,
-    'Patient visit trend retrieved successfully',
-  )
-  @ApiOperation({
-    summary: 'Monthly visit trend for the last 12 months (patient)',
-  })
-  getPatientVisitTrend(@Req() req: { user: { id: string } }) {
-    return this.analyticsService.getPatientVisitTrend(req.user.id);
-  }
-
-  @Get('patient/me/top-diseases')
-  @RequirePermission('care.self')
-  @ResponseMessage(
-    MessageCodes.ANALYTICS_TOP_DISEASES_RETRIEVED,
-    'Patient top diseases retrieved successfully',
-  )
-  @ApiOperation({ summary: 'Top 5 most frequent diagnoses for this patient' })
-  getPatientTopDiseases(@Req() req: { user: { id: string } }) {
-    return this.analyticsService.getPatientTopDiseases(req.user.id);
-  }
-
-  @Get('patient/me/total-spending')
-  @RequirePermission('care.self')
-  @ResponseMessage(
-    MessageCodes.ANALYTICS_SPENDING_RETRIEVED,
-    'Patient spending retrieved successfully',
-  )
-  @ApiOperation({ summary: 'Total medical spending (all time + this year)' })
-  getPatientTotalSpending(@Req() req: { user: { id: string } }) {
-    return this.analyticsService.getPatientTotalSpending(req.user.id);
-  }
-
   // DOCTOR
 
   @Get('doctor/me/top-diagnoses')

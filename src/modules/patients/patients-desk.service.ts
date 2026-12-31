@@ -6,6 +6,7 @@ import { matchesSearch, toSearchTerm } from 'src/common/utils/search-text.util';
 import { dayOf } from 'src/common/dto/fields';
 import { PatientCodeService } from 'src/core/database/patient-code.service';
 import { PrismaService } from 'src/core/database/prisma/prisma.service';
+import { logConsents } from 'src/core/patients/consents';
 import { PatientMerger } from 'src/core/visits/patient-merge';
 import { VisitReader } from 'src/core/visits/visit-reader';
 import { AuditService } from 'src/modules/access/audit.service';
@@ -184,21 +185,26 @@ export class PatientsDeskService {
       // An emptied box is an empty column
       Object.entries(rest).map(([k, v]) => [k, v === '' ? null : v]),
     );
-    await this.prisma.patientProfile.update({
-      where: { id },
-      data: {
-        ...data,
-        ...(dateOfBirth && { dateOfBirth: dayOf(dateOfBirth) }),
-        ...(dataNotice !== undefined && {
-          dataNoticeAt: dataNotice ? (before.dataNoticeAt ?? new Date()) : null,
-        }),
-        ...(relatives && {
-          relatives: {
-            deleteMany: {},
-            create: relatives.map((r) => ({ ...r })),
-          },
-        }),
-      },
+    await this.prisma.$transaction(async (tx) => {
+      const after = await tx.patientProfile.update({
+        where: { id },
+        data: {
+          ...data,
+          ...(dateOfBirth && { dateOfBirth: dayOf(dateOfBirth) }),
+          ...(dataNotice !== undefined && {
+            dataNoticeAt: dataNotice
+              ? (before.dataNoticeAt ?? new Date())
+              : null,
+          }),
+          ...(relatives && {
+            relatives: {
+              deleteMany: {},
+              create: relatives.map((r) => ({ ...r })),
+            },
+          }),
+        },
+      });
+      await logConsents(tx, id, before, after, user.id);
     });
     await this.log(user, 'PATIENT_EDIT', id, { fields: Object.keys(dto) });
     return this.detail(id);

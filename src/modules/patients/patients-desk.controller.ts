@@ -13,20 +13,26 @@ import {
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from 'src/common/decorators/current-user.decorator';
 import { RequirePermission } from 'src/common/permissions/require-permission.decorator';
+import { ReasonDto } from 'src/modules/visits/dto/visit.dto';
 import {
   MergePatientsDto,
   NewPatientDto,
   PairDto,
   PatientDetailsDto,
   PatientSearchDto,
+  VerifyFamilyDto,
 } from './dto/patient.dto';
+import { FamilyDeskService } from './family-desk.service';
 import { PatientsDeskService } from './patients-desk.service';
 
 @ApiTags('Patients')
 @ApiBearerAuth('access-token')
 @Controller('patients')
 export class PatientsDeskController {
-  constructor(private readonly patients: PatientsDeskService) {}
+  constructor(
+    private readonly patients: PatientsDeskService,
+    private readonly family: FamilyDeskService,
+  ) {}
 
   @Get()
   @RequirePermission('patient.list')
@@ -74,6 +80,48 @@ export class PatientsDeskController {
   @ApiOperation({ summary: 'Two people who look alike on paper' })
   notDuplicate(@Body() dto: PairDto, @CurrentUser() user: Express.User) {
     return this.patients.notDuplicate(dto, user);
+  }
+
+  @Get('online')
+  @RequirePermission('patient.edit')
+  @ApiOperation({ summary: 'Relatives and new accounts to compare' })
+  online() {
+    return this.family.list();
+  }
+
+  @Post('family-links/:linkId/verify')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermission('patient.edit')
+  @ApiOperation({ summary: 'The papers match: opens the record' })
+  verifyFamily(
+    @Param('linkId', ParseUUIDPipe) linkId: string,
+    @Body() dto: VerifyFamilyDto,
+    @CurrentUser() user: Express.User,
+  ) {
+    return this.family.verify(linkId, dto, user);
+  }
+
+  @Post('family-links/:linkId/refuse')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermission('patient.edit')
+  @ApiOperation({ summary: 'With a reason the account holder reads' })
+  refuseFamily(
+    @Param('linkId', ParseUUIDPipe) linkId: string,
+    @Body() { reason }: ReasonDto,
+    @CurrentUser() user: Express.User,
+  ) {
+    return this.family.refuse(linkId, reason, user);
+  }
+
+  @Post(':id/phone-checked')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermission('patient.edit')
+  @ApiOperation({ summary: 'Compared with others who have this number' })
+  phoneChecked(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: Express.User,
+  ) {
+    return this.family.phoneChecked(id, user);
   }
 
   @Get(':id')

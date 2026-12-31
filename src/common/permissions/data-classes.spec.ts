@@ -57,6 +57,7 @@ const OPEN_FIELDS: Record<string, string[]> = {
     'isGuest',
     'allergiesAskedAt',
     'dataNoticeAt',
+    'phoneCheckedAt',
     'allowsReminders',
     'allowsStatistics',
   ],

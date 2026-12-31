@@ -23,6 +23,7 @@ describe('LabFilesService', () => {
     labOrders.findLabFileOwner.mockResolvedValue({
       patientProfileId: 'profile-1',
       doctorId: 'doctor-1',
+      isForPatient: true,
     });
     access = fakeAccess();
     service = new LabFilesService(
@@ -60,12 +61,24 @@ describe('LabFilesService', () => {
     await expect(service.getFile(name, patientUser())).rejects.toMatchObject(
       refused,
     );
-    access.repository.findPatientProfileId.mockResolvedValue('profile-2');
+    access.repository.mayOpenAsPatient.mockResolvedValue(false);
     await expect(service.getFile(name, patientUser())).rejects.toMatchObject(
       refused,
     );
-    access.repository.findPatientProfileId.mockResolvedValue('profile-1');
+    access.repository.mayOpenAsPatient.mockResolvedValue(true);
     await expect(service.getFile(name, patientUser())).resolves.toBeDefined();
+  });
+
+  it('keeps a result from the patient until the doctor has explained it', async () => {
+    access.repository.mayOpenAsPatient.mockResolvedValue(true);
+    labOrders.findLabFileOwner.mockResolvedValue({
+      patientProfileId: 'profile-1',
+      doctorId: 'doctor-1',
+      isForPatient: false,
+    });
+    await expect(service.getFile(name, patientUser())).rejects.toMatchObject({
+      status: 404,
+    });
   });
 
   it('lets a doctor in who treats the patient or has emergency access', async () => {

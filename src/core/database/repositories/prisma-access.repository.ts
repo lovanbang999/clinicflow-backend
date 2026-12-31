@@ -1,6 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { BookingStatus, Prisma, ServiceOrderStatus } from '@prisma/client';
+import { getClinicTodayUtc } from 'src/common/utils/date.util';
 import { matchesSearch } from 'src/common/utils/search-text.util';
+import { canOpenRelative } from 'src/core/patients/family-rules';
 import {
   AuditLogEntry,
   AuditLogFilter,
@@ -55,12 +57,24 @@ export class PrismaAccessRepository implements IAccessRepository {
     return order !== null;
   }
 
-  async findPatientProfileId(userId: string): Promise<string | null> {
+  async mayOpenAsPatient(
+    userId: string,
+    patientProfileId: string,
+  ): Promise<boolean> {
     const profile = await this.prisma.patientProfile.findUnique({
-      where: { userId },
-      select: { id: true },
+      where: { id: patientProfileId },
+      select: {
+        userId: true,
+        dateOfBirth: true,
+        familyLinks: { where: { userId } },
+      },
     });
-    return profile?.id ?? null;
+    if (!profile) return false;
+    if (profile.userId === userId) return true;
+    const today = getClinicTodayUtc();
+    return profile.familyLinks.some((link) =>
+      canOpenRelative(link, profile.dateOfBirth, today),
+    );
   }
 
   async addAuditLog(data: Prisma.AuditLogUncheckedCreateInput): Promise<void> {

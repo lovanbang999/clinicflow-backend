@@ -8,7 +8,7 @@ import { AuthService } from '../auth.service';
 
 type JwtPayload = {
   sub: string;
-  email: string;
+  email: string | null;
 };
 
 @Injectable()
