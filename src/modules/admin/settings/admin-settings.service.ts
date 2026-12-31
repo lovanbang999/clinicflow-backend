@@ -7,9 +7,24 @@ import {
   I_SYSTEM_REPOSITORY,
 } from 'src/core/database/interfaces/system.repository.interface';
 import { Inject } from '@nestjs/common';
+import { getBrandName } from 'src/config/brand.config';
+import type { UpdateClinicProfileDto } from './dto/clinic-profile.dto';
 import { FLOW_CATEGORY, FlowConfig } from 'src/core/visits/flow-config';
 import { VisitDesk } from 'src/core/visits/visit-desk';
 import { VisitStore } from 'src/core/visits/visit-store';
+
+export type PublicClinic = { name: string } & Partial<
+  Pick<
+    UpdateClinicProfileDto,
+    | 'address'
+    | 'phone'
+    | 'email'
+    | 'licenseNumber'
+    | 'openDays'
+    | 'openTime'
+    | 'closeTime'
+  >
+>;
 
 @Injectable()
 export class AdminSettingsService {
@@ -111,6 +126,26 @@ export class AdminSettingsService {
     const { name, address, phone, taxId, licenseNumber } =
       await this.getSettingsByCategory('CLINIC');
     return { name, address, phone, taxId, licenseNumber };
+  }
+
+  /** What anybody may know, for the public pages and the assistant. */
+  async getPublicClinic(): Promise<PublicClinic> {
+    const profile = (await this.getSettingsByCategory(
+      'CLINIC',
+    )) as Partial<UpdateClinicProfileDto>;
+    const { address, phone, email, licenseNumber } = profile;
+    const { openDays, openTime, closeTime } = profile;
+    return {
+      name: profile.name ?? getBrandName(),
+      address,
+      phone,
+      email,
+      licenseNumber,
+      // Half of it would mislead: the days and both times, or nothing
+      ...(openDays?.length &&
+        openTime &&
+        closeTime && { openDays, openTime, closeTime }),
+    };
   }
 
   /**

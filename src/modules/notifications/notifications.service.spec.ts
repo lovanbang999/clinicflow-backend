@@ -193,7 +193,8 @@ describe('NotificationsService', () => {
       ];
       expect(subject).toBe('Appointment cancelled - Seedwell Clinic');
       expect(html).toContain('Monday, 28 Dec 2026');
-      expect(html).toContain('Cardiology');
+      expect(html).not.toContain('Cardiology');
+      expect(html).toContain('Book a new appointment');
       expect(html).not.toMatch(/[ăđơưạảấầẩẫậắằẳẵặẹẻẽếềểễệ]/i);
     });
   });
@@ -297,22 +298,54 @@ describe('NotificationsService', () => {
       expect(systemRepositoryMock.createNotification).toHaveBeenCalled();
     });
 
-    it('should send post-visit email and trigger in-app notification', async () => {
-      systemRepositoryMock.createNotification.mockResolvedValue({
-        id: 'notif-1',
-      });
+    it.each([
+      ['confirmation', 'sendBookingConfirmation', '/vi/patient/bookings'],
+      ['waiting list', 'sendQueuePromotion', '/vi/patient/bookings'],
+      ['cancellation', 'sendBookingCancellation', '/vi/patient/book'],
+      ['reminder', 'sendBookingReminder', '/vi/patient/bookings'],
+    ] as const)(
+      'keeps the service and the doctor out of the %s email',
+      async (_, send, link) => {
+        await service[send](mockEmailData);
 
-      await service.sendPostVisitEmail({
+        const [, subject, html] = mailServiceMock.sendMail.mock
+          .calls[0] as string[];
+        expect(html).toContain('booking-1');
+        expect(html).toContain(`http://localhost:3000${link}'`);
+        expect(subject + html).not.toMatch(/strange|general consultation/i);
+        // Inside the app the patient still reads who and what
+        expect(systemRepositoryMock.createNotification).toHaveBeenCalledWith(
+          expect.objectContaining({
+            data: expect.objectContaining({
+              params: expect.objectContaining({
+                doctorName: 'Doctor Strange',
+                serviceName: 'General Consultation',
+              }) as unknown,
+            }) as unknown,
+          }),
+        );
+      },
+    );
+
+    it('tells only that the record is ready after a visit', async () => {
+      const visit = {
         ...mockEmailData,
+        diagnosisName: 'Secret diagnosis',
+        doctorName: 'Secret doctor',
+        serviceName: 'Secret service',
         hasPrescription: true,
-      });
+      };
 
-      expect(mailServiceMock.sendMail).toHaveBeenCalledWith(
-        'patient@example.com',
-        expect.any(String),
-        expect.any(String),
+      await service.sendPostVisitEmail(visit);
+
+      expect(mailServiceMock.sendMail).toHaveBeenCalledTimes(1);
+      const [to, subject, html] = mailServiceMock.sendMail.mock
+        .calls[0] as string[];
+      expect(to).toBe('patient@example.com');
+      expect(html).toContain('/patient/records');
+      expect(subject + html).not.toMatch(
+        /secret|chẩn đoán|bác sĩ|thuốc|xét nghiệm/i,
       );
-      expect(systemRepositoryMock.createNotification).toHaveBeenCalled();
     });
 
     it('should send invoice email and trigger in-app notification', async () => {
@@ -325,7 +358,6 @@ describe('NotificationsService', () => {
         patientName: 'Test Patient',
         patientEmail: 'patient@example.com',
         invoiceNumber: 'INV-001',
-        invoiceId: 'invoice-1',
         invoiceDate: new Date('2026-07-10'),
         invoiceType: 'SERVICE',
         totalAmount: 500000,
@@ -334,7 +366,7 @@ describe('NotificationsService', () => {
       expect(mailServiceMock.sendMail).toHaveBeenCalledWith(
         'patient@example.com',
         expect.any(String),
-        expect.any(String),
+        expect.stringContaining("http://localhost:3000/vi/patient/invoices'"),
       );
       expect(systemRepositoryMock.createNotification).toHaveBeenCalled();
     });

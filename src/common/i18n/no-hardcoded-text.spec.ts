@@ -3,13 +3,13 @@ import { join } from 'path';
 
 /**
  * What people read comes from messages/. These files write Vietnamese on
- * purpose: instructions for the AI model, names stored in the database, and
- * the letters a search has to fold.
+ * purpose: instructions for the AI model, words it may not receive, names stored
+ * in the database, and the letters a search has to fold.
  */
 const ALLOWED = [
   /common\/i18n\/messages\//,
-  /modules\/ai\/ai\.provider\.ts$/,
-  /modules\/ai\/tools\//,
+  /modules\/ai\/assistant-prompt\.ts$/,
+  /modules\/ai\/health-words\.ts$/,
   /common\/utils\/search-text\.util\.ts$/,
   /repositories\/prisma-booking\.repository\.ts$/,
   /services\/off-days\.service\.ts$/,

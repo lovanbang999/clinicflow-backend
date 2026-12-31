@@ -119,7 +119,7 @@ describe('MedicalRecordsService', () => {
 
     bookingRepository = {
       findBookingById: jest.fn(),
-      findBookingForPostVisitEmail: jest.fn(),
+      findPatientToEmail: jest.fn(),
       getDoctorBookingStats: jest.fn(),
     };
 
@@ -360,9 +360,9 @@ describe('MedicalRecordsService', () => {
       (clinicalRepository.savePrescription as jest.Mock).mockResolvedValue(
         updatedRecord,
       );
-      (
-        bookingRepository.findBookingForPostVisitEmail as jest.Mock
-      ).mockResolvedValue(null); // skip email
+      (bookingRepository.findPatientToEmail as jest.Mock).mockResolvedValue(
+        null,
+      ); // skip email
 
       return { booking, record, updatedRecord };
     };

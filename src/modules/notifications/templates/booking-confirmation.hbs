@@ -24,8 +24,6 @@
 <div class='section-card'>
   <div class='section-title'>{{t 'booking.details'}}</div>
   {{field 'bookingId'}}
-  {{field 'doctorName'}}
-  {{field 'serviceName'}}
   {{field 'duration'}}
   {{field 'bookingDate'}}
   {{field 'time'}}
@@ -42,5 +40,9 @@
     </ul>
   </div>
 {{/unless}}
+
+<div class='cta-container'>
+  <a href='{{myBookingsUrl}}' class='button'>{{t 'booking.action'}}</a>
+</div>
 
 <p>{{t 'booking.help'}}</p>

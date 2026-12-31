@@ -905,23 +905,16 @@ export class PrismaBookingRepository implements IBookingRepository {
     });
   }
 
-  async findBookingForPostVisitEmail(
-    bookingId: string,
-  ): Promise<Prisma.BookingGetPayload<{
-    include: {
-      patientProfile: { include: { user: { select: { email: true } } } };
-      doctor: true;
-      service: true;
-    };
-  }> | null> {
-    return this.prisma.booking.findUnique({
+  async findPatientToEmail(bookingId: string) {
+    const booking = await this.prisma.booking.findUnique({
       where: { id: bookingId },
-      include: {
-        patientProfile: { include: { user: { select: { email: true } } } },
-        doctor: true,
-        service: true,
+      select: {
+        patientProfile: {
+          select: { fullName: true, user: { select: { email: true } } },
+        },
       },
     });
+    return booking?.patientProfile ?? null;
   }
 
   async findPatientLastAndNextBookings(

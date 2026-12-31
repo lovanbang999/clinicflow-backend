@@ -139,15 +139,10 @@ export interface IBookingRepository {
       };
     }>[]
   >;
-  findBookingForPostVisitEmail(
-    bookingId: string,
-  ): Promise<Prisma.BookingGetPayload<{
-    include: {
-      patientProfile: { include: { user: { select: { email: true } } } };
-      doctor: true;
-      service: true;
-    };
-  }> | null>;
+  findPatientToEmail(bookingId: string): Promise<{
+    fullName: string;
+    user: { email: string | null } | null;
+  } | null>;
   findPatientLastAndNextBookings(
     patientProfileIds: string[],
     today: Date,

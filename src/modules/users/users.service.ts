@@ -59,7 +59,7 @@ export class UsersService {
     limit?: number;
   }) {
     const { serviceId, page = 1, limit = 100 } = filters;
-    const cacheKey = `cache:doctors:public:${serviceId || 'all'}:${page}:${limit}`;
+    const cacheKey = `cache:doctors:public:${serviceId || 'all'}:${page}:${limit}:2`;
 
     // Try to get from Redis cache first
     if (this.redisService.isReady()) {

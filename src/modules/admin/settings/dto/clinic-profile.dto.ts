@@ -1,6 +1,14 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { IsOptional, IsString, IsEmail, MaxLength } from 'class-validator';
-import { Text } from 'src/common/dto/fields';
+import { DayOfWeek } from '@prisma/client';
+import {
+  ArrayUnique,
+  IsEmail,
+  IsEnum,
+  IsOptional,
+  IsString,
+  MaxLength,
+} from 'class-validator';
+import { Clock, Text } from 'src/common/dto/fields';
 import { TEXT_LIMIT } from 'src/common/constants/text-limit.const';
 
 export class UpdateClinicProfileDto {
@@ -62,4 +70,16 @@ export class UpdateClinicProfileDto {
 
   @Text({ max: TEXT_LIMIT.SHORT, optional: true })
   healthStationPhone?: string;
+
+  @ApiPropertyOptional({ enum: DayOfWeek, isArray: true })
+  @IsOptional()
+  @IsEnum(DayOfWeek, { each: true })
+  @ArrayUnique()
+  openDays?: DayOfWeek[];
+
+  @Clock({ optional: true, description: 'Same on every open day' })
+  openTime?: string;
+
+  @Clock({ optional: true })
+  closeTime?: string;
 }

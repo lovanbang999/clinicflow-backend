@@ -2,7 +2,6 @@ import { Global, Module } from '@nestjs/common';
 import { RedisModule } from 'src/core/redis/redis.module';
 import { RedisService } from 'src/core/redis/redis.service';
 import { I_ACCESS_REPOSITORY } from './interfaces/access.repository.interface';
-import { I_AI_REPOSITORY } from './interfaces/ai.repository.interface';
 import { I_BOOKING_REPOSITORY } from './interfaces/booking.repository.interface';
 import { I_CATALOG_REPOSITORY } from './interfaces/catalog.repository.interface';
 import { I_CLINICAL_REPOSITORY } from './interfaces/clinical.repository.interface';
@@ -14,7 +13,6 @@ import { I_USER_REPOSITORY } from './interfaces/user.repository.interface';
 import { I_VERIFICATION_REPOSITORY } from './interfaces/verification.repository.interface';
 import { PrismaModule } from './prisma/prisma.module';
 import { PrismaAccessRepository } from './repositories/prisma-access.repository';
-import { PrismaAiRepository } from './repositories/prisma-ai.repository';
 import { PrismaBookingRepository } from './repositories/prisma-booking.repository';
 import { PrismaCatalogRepository } from './repositories/prisma-catalog.repository';
 import { PrismaClinicalRepository } from './repositories/prisma-clinical.repository';
@@ -131,10 +129,6 @@ import { PrismaVisitServiceOrderRepository } from './repositories/prisma-visit-s
       provide: I_SYSTEM_REPOSITORY,
       useClass: PrismaSystemRepository,
     },
-    {
-      provide: I_AI_REPOSITORY,
-      useClass: PrismaAiRepository,
-    },
     SequenceService,
     PatientCodeService,
     VisitStore,
@@ -165,7 +159,6 @@ import { PrismaVisitServiceOrderRepository } from './repositories/prisma-visit-s
     I_FINANCE_REPOSITORY,
     I_FINANCE_ANALYTICS_REPOSITORY,
     I_SYSTEM_REPOSITORY,
-    I_AI_REPOSITORY,
     SequenceService,
     PatientCodeService,
     VisitStore,
