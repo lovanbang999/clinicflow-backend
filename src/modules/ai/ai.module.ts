@@ -1,32 +1,30 @@
 import { Module } from '@nestjs/common';
-import { AiService } from './ai.service';
+import { PrismaModule } from 'src/core/database/prisma/prisma.module';
+import { AdminSettingsModule } from 'src/modules/admin/settings/admin-settings.module';
+import { PatientAreaModule } from 'src/modules/patient-area/patient-area.module';
+import { SchedulesModule } from 'src/modules/schedules/schedules.module';
+import { ServicesModule } from 'src/modules/services/services.module';
 import { AiController } from './ai.controller';
-import { aiProvider } from './ai.provider';
-import { SpecialtyTool } from './tools/specialty.tool';
-import { ScheduleTool } from './tools/schedule.tool';
-import { BookingTool } from './tools/booking.tool';
-import { DoctorTool } from './tools/doctor.tool';
-import { MyBookingsTool } from './tools/my-bookings.tool';
-import { CloudflareAdapter } from './cloudflare.adapter';
-import { GroqAdapter } from './groq.adapter';
 import { AiSessionService } from './ai-session.service';
-import { BookingsModule } from 'src/modules/bookings/bookings.module';
-import { DatabaseModule } from 'src/core/database/database.module';
+import { AssistantProviders } from './assistant-providers';
+import { AssistantTools } from './assistant-tools.service';
+import { AssistantService } from './assistant.service';
 
 @Module({
-  imports: [DatabaseModule, BookingsModule],
+  imports: [
+    PrismaModule,
+    AdminSettingsModule,
+    PatientAreaModule,
+    SchedulesModule,
+    ServicesModule,
+  ],
   controllers: [AiController],
   providers: [
-    AiService,
     AiSessionService,
-    aiProvider,
-    SpecialtyTool,
-    ScheduleTool,
-    BookingTool,
-    DoctorTool,
-    MyBookingsTool,
-    CloudflareAdapter,
-    GroqAdapter,
+    AssistantProviders,
+    AssistantTools,
+    AssistantService,
   ],
+  exports: [AssistantService],
 })
 export class AiModule {}

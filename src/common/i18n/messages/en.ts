@@ -286,14 +286,11 @@ export const en: Messages = {
     },
     fields: {
       bookingId: 'Appointment code',
-      doctorName: 'Doctor',
-      serviceName: 'Service',
       duration: 'Length',
       bookingDate: 'Date',
       time: 'Time',
       queuePosition: 'Waiting number',
       estimatedWait: 'Expected wait',
-      diagnosisName: 'Diagnosis',
       invoiceNumber: 'Invoice number',
       invoiceDate: 'Issued on',
       invoiceType: 'Invoice type',
@@ -302,13 +299,14 @@ export const en: Messages = {
       tempPassword: 'Temporary password',
     },
     booking: {
+      action: 'See my appointments',
       details: 'Appointment details',
       notes: 'Before you come',
       arrive: 'Please arrive 10 minutes early to check in.',
       bring:
         'Bring an identity document, and your earlier medical records and prescriptions if you have any.',
       change:
-        'To change or cancel, please tell us at least 24 hours in advance.',
+        'You can move or cancel for free under Appointments until the appointment begins.',
       help: 'If you have any questions, please contact the clinic.',
     },
     verification: {
@@ -363,7 +361,6 @@ export const en: Messages = {
       statusTitle: 'Confirmed',
       status:
         'A place became free. Your appointment moved from the waiting list to confirmed.',
-      action: 'See my appointments',
     },
     bookingCancellation: {
       subject: 'Appointment cancelled - {brandName}',
@@ -381,17 +378,11 @@ export const en: Messages = {
       status: 'You have an upcoming appointment at {brandName}.',
     },
     postVisit: {
-      subject: 'Your visit is finished - {brandName}',
-      subjectPrescription: 'Your prescription is ready - {brandName}',
-      heading: 'About your visit',
+      subject: 'Your record is ready - {brandName}',
+      heading: 'Your record is ready',
       intro:
-        'Thank you for visiting {brandName}. Your visit with Dr. {doctorName} is finished.',
-      details: 'Summary of the visit',
-      prescriptionTitle: 'Collect your medicine',
-      prescription:
-        'The doctor has written a prescription for you. You can collect the medicine at the clinic pharmacy.',
-      records:
-        'Sign in to see your medical records, test results and prescriptions.',
+        'Thank you for visiting {brandName}. Your record is ready. Sign in to read it.',
+      action: 'See my record',
     },
     invoice: {
       subject: 'Invoice {invoiceNumber} - {brandName}',
@@ -404,13 +395,12 @@ export const en: Messages = {
   },
 
   assistant: {
-    cannotAnswer:
-      'Sorry, I could not handle this request. Please try again or contact the front desk.',
-    askAgain:
-      'Sorry, I could not handle this request. Please try again or ask a more specific question.',
-    busy: 'The assistant is getting too many questions. Please try again in a few minutes or call the clinic.',
-    offline:
-      'The assistant is not available right now. Please call the clinic to talk to somebody.',
+    HEALTH:
+      'I cannot answer questions about symptoms, illnesses, medicines or test results. Please call the clinic to talk to somebody with medical training, or book a visit with a doctor.',
+    DANGER:
+      'If this is an emergency, call 115 now or go to the nearest emergency department. Do not wait for an answer here and do not book a visit.',
+    UNAVAILABLE:
+      'The assistant cannot answer right now. Please try again in a few minutes, or call the clinic.',
   },
 
   document: {

@@ -61,4 +61,9 @@ export class UpdateFlowSettingsDto implements Partial<FlowConfig> {
   @Min(0)
   @Max(100)
   cashierMaxDiscount?: number;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
+  assistant?: boolean;
 }

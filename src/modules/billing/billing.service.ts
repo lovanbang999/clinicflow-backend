@@ -470,7 +470,6 @@ export class BillingService {
           patientName: updated.booking.patientProfile.fullName,
           patientEmail: updated.booking.patientProfile.user.email,
           invoiceNumber: updated.invoiceNumber,
-          invoiceId: updated.id,
           invoiceDate: updated.createdAt,
           invoiceType: updated.invoiceType,
           totalAmount: Number(updated.totalAmount),

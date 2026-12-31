@@ -163,24 +163,12 @@ export class VisitNoticesService {
       visitId,
       hasPrescription ? 'PRESCRIPTION_READY' : 'VISIT_FINISHED',
     );
-    const booking = bookingId
-      ? await this.bookingRepository.findBookingForPostVisitEmail(bookingId)
-      : null;
-    if (!booking?.patientProfile?.user?.email) return;
+    const patient =
+      bookingId && (await this.bookingRepository.findPatientToEmail(bookingId));
+    if (!patient || !patient.user?.email) return;
     await this.notifications.sendPostVisitEmail({
-      bookingId: booking.bookingCode ?? booking.id,
-      patientName: booking.patientProfile.fullName,
-      patientEmail: booking.patientProfile.user.email,
-      doctorName: booking.doctor.fullName,
-      serviceName: booking.service?.name,
-      serviceId: booking.serviceId,
-      bookingDate: booking.bookingDate,
-      startTime: booking.startTime,
-      endTime: booking.endTime,
-      duration: booking.service?.durationMinutes ?? 0,
-      status: booking.status,
-      diagnosisName: medicalRecord?.diagnosisName ?? undefined,
-      hasPrescription,
+      patientName: patient.fullName,
+      patientEmail: patient.user.email,
     });
   }
 

@@ -280,14 +280,11 @@ export const vi = {
     },
     fields: {
       bookingId: 'Mã lịch hẹn',
-      doctorName: 'Bác sĩ',
-      serviceName: 'Dịch vụ',
       duration: 'Thời lượng',
       bookingDate: 'Ngày khám',
       time: 'Giờ khám',
       queuePosition: 'Số thứ tự chờ',
       estimatedWait: 'Chờ dự kiến',
-      diagnosisName: 'Chẩn đoán',
       invoiceNumber: 'Số hóa đơn',
       invoiceDate: 'Ngày phát hành',
       invoiceType: 'Loại hóa đơn',
@@ -296,11 +293,13 @@ export const vi = {
       tempPassword: 'Mật khẩu tạm thời',
     },
     booking: {
+      action: 'Xem lịch hẹn của tôi',
       details: 'Thông tin lịch hẹn',
       notes: 'Trước khi đến khám',
       arrive: 'Vui lòng đến trước giờ hẹn 10 phút để làm thủ tục tiếp đón.',
       bring: 'Mang theo giấy tờ tùy thân và hồ sơ y tế, đơn thuốc cũ nếu có.',
-      change: 'Nếu cần đổi hoặc hủy lịch, vui lòng báo trước ít nhất 24 giờ.',
+      change:
+        'Bạn có thể đổi hoặc hủy miễn phí trong mục Lịch hẹn cho đến giờ hẹn.',
       help: 'Nếu có thắc mắc, vui lòng liên hệ phòng khám để được hỗ trợ.',
     },
     verification: {
@@ -355,7 +354,6 @@ export const vi = {
       statusTitle: 'Đã xác nhận',
       status:
         'Đã có chỗ trống. Lịch hẹn của bạn chuyển từ danh sách chờ sang xác nhận.',
-      action: 'Xem lịch hẹn của tôi',
     },
     bookingCancellation: {
       subject: 'Lịch hẹn đã hủy - {brandName}',
@@ -373,17 +371,11 @@ export const vi = {
       status: 'Bạn có lịch khám sắp tới tại {brandName}.',
     },
     postVisit: {
-      subject: 'Đã khám xong - {brandName}',
-      subjectPrescription: 'Đơn thuốc của bạn đã sẵn sàng - {brandName}',
-      heading: 'Kết quả lần khám',
+      subject: 'Hồ sơ của bạn đã sẵn sàng - {brandName}',
+      heading: 'Hồ sơ của bạn đã sẵn sàng',
       intro:
-        'Cảm ơn bạn đã đến {brandName}. Buổi khám với bác sĩ {doctorName} đã xong.',
-      details: 'Tóm tắt lần khám',
-      prescriptionTitle: 'Nhận thuốc',
-      prescription:
-        'Bác sĩ đã kê đơn thuốc cho bạn. Bạn có thể nhận thuốc tại quầy thuốc của phòng khám.',
-      records:
-        'Đăng nhập tài khoản để xem lại bệnh án, kết quả xét nghiệm và đơn thuốc.',
+        'Cảm ơn bạn đã đến {brandName}. Hồ sơ của bạn đã sẵn sàng. Hãy đăng nhập để xem.',
+      action: 'Xem hồ sơ',
     },
     invoice: {
       subject: 'Hóa đơn {invoiceNumber} - {brandName}',
@@ -396,13 +388,12 @@ export const vi = {
   },
 
   assistant: {
-    cannotAnswer:
-      'Xin lỗi, tôi chưa xử lý được yêu cầu này. Vui lòng thử lại hoặc liên hệ lễ tân.',
-    askAgain:
-      'Xin lỗi, tôi chưa xử lý được yêu cầu này. Vui lòng thử lại hoặc hỏi cụ thể hơn.',
-    busy: 'Trợ lý đang nhận quá nhiều câu hỏi. Vui lòng thử lại sau ít phút hoặc gọi phòng khám.',
-    offline:
-      'Trợ lý đang tạm ngừng. Vui lòng gọi phòng khám để được tư vấn trực tiếp.',
+    HEALTH:
+      'Tôi không trả lời được câu hỏi về triệu chứng, bệnh, thuốc hay kết quả xét nghiệm. Hãy gọi phòng khám để nói chuyện với nhân viên y tế, hoặc đặt lịch gặp bác sĩ.',
+    DANGER:
+      'Nếu đây là trường hợp khẩn cấp, hãy gọi 115 ngay hoặc đến khoa cấp cứu gần nhất. Đừng chờ trả lời ở đây và đừng đặt lịch.',
+    UNAVAILABLE:
+      'Trợ lý tạm thời không trả lời được. Bạn thử lại sau ít phút, hoặc gọi phòng khám.',
   },
 
   document: {

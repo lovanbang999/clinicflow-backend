@@ -29,5 +29,6 @@ import { PatientAreaController } from './patient-area.controller';
     MyInvoicesService,
     MyVisitsService,
   ],
+  exports: [MyAppointmentsService],
 })
 export class PatientAreaModule {}

@@ -1,190 +1,143 @@
-import { Injectable, Logger, Inject } from '@nestjs/common';
-import { AiSessionOutcome, AiMessageRole } from '@prisma/client';
-import {
-  I_AI_REPOSITORY,
-  IAiRepository,
-} from 'src/core/database/interfaces/ai.repository.interface';
-import {
-  I_PROFILE_REPOSITORY,
-  IProfileRepository,
-} from 'src/core/database/interfaces/profile.repository.interface';
-import { getSkip } from 'src/common/utils/pagination.util';
+import { HttpStatus, Injectable } from '@nestjs/common';
+import { AiMessageRole, Prisma } from '@prisma/client';
+import { ApiException } from 'src/common/exceptions/api.exception';
+import { PrismaService } from 'src/core/database/prisma/prisma.service';
+import type { ModelMessage } from './assistant-providers';
+import type { Reply } from './assistant.service';
+import { healthMatter } from './health-words';
 
-export interface SessionListItem {
-  id: string;
-  startedAt: Date;
-  endedAt: Date | null;
-  outcome: AiSessionOutcome;
-  totalTokens: number;
-  messages: Array<{ content: string }>;
-  _count: { messages: number };
-}
-
-export interface SessionDetails {
-  id: string;
-  startedAt: Date;
-  endedAt: Date | null;
-  outcome: AiSessionOutcome;
-  messages: Array<{
-    id: string;
-    role: AiMessageRole;
-    content: string;
-    toolName: string | null;
-    createdAt: Date;
-  }>;
-}
-
-export interface ListSessionsResponse {
-  sessions: Array<{
-    id: string;
-    startedAt: Date;
-    endedAt: Date | null;
-    outcome: AiSessionOutcome;
-    totalTokens: number;
-    messageCount: number;
-    firstMessage: string | null;
-  }>;
-  total: number;
-}
-
-export interface SessionMessagesResponse {
-  session: {
-    id: string;
-    startedAt: Date;
-    endedAt: Date | null;
-    outcome: AiSessionOutcome;
-  };
-  messages: Array<{
-    id: string;
-    role: AiMessageRole;
-    content: string;
-    toolName: string | null;
-    createdAt: Date;
-  }>;
-}
-
+/** The conversations of one person. They stay here and can be deleted. */
 @Injectable()
 export class AiSessionService {
-  private readonly logger = new Logger(AiSessionService.name);
+  constructor(private readonly prisma: PrismaService) {}
 
-  constructor(
-    @Inject(I_AI_REPOSITORY) private readonly aiRepository: IAiRepository,
-    @Inject(I_PROFILE_REPOSITORY)
-    private readonly profileRepository: IProfileRepository,
-  ) {}
-
-  async createSession(userId: string, modelName?: string): Promise<string> {
-    const patientProfileId =
-      await this.profileRepository.findPatientProfileIdByUserId(userId);
-
-    const session = await this.aiRepository.createChatSession({
-      userId,
-      patientProfileId,
-      modelName: modelName ?? 'gemini-2.0-flash',
-      outcome: AiSessionOutcome.ONGOING,
+  async create(userId: string): Promise<string> {
+    const { id } = await this.prisma.aiChatSession.create({
+      data: { userId, modelName: 'assistant' },
+      select: { id: true },
     });
-
-    this.logger.log(`Created AI session ${session.id} for user ${userId}`);
-    return session.id;
+    return id;
   }
 
-  async saveMessage(
-    sessionId: string,
-    role: AiMessageRole,
-    content: string,
-    opts?: {
-      toolName?: string;
-      toolInput?: Record<string, unknown>;
-      toolOutput?: Record<string, unknown>;
-      toolError?: string;
-      tokenCount?: number;
-    },
-  ): Promise<void> {
-    await this.aiRepository.createChatMessage({
-      sessionId,
-      role,
-      content,
-      toolName: opts?.toolName,
-      toolInput: opts?.toolInput,
-      toolOutput: opts?.toolOutput,
-      toolError: opts?.toolError,
-      tokenCount: opts?.tokenCount,
+  async assertOwn(id: string, userId: string): Promise<void> {
+    if (!(await this.prisma.aiChatSession.count({ where: { id, userId } })))
+      throw this.notFound();
+  }
+
+  /** The question and its answer. */
+  async save(sessionId: string, message: string, reply: Reply): Promise<void> {
+    const now = Date.now();
+    await this.prisma.aiChatMessage.createMany({
+      data: [
+        {
+          sessionId,
+          role: AiMessageRole.USER,
+          content: message,
+          createdAt: new Date(now),
+        },
+        {
+          sessionId,
+          role: AiMessageRole.MODEL,
+          content: reply.text,
+          toolOutput: {
+            kind: reply.kind,
+            times: reply.times,
+          } as unknown as Prisma.InputJsonObject,
+          createdAt: new Date(now + 1),
+        },
+      ],
     });
   }
 
-  async addTokens(sessionId: string, tokens: number): Promise<void> {
-    await this.aiRepository.incrementSessionTokens(sessionId, tokens);
+  /**
+   * The last questions with their answers. What was about health stays here:
+   * it may not reach a provider later as part of the history either.
+   */
+  async history(sessionId: string, pairs: number): Promise<ModelMessage[]> {
+    const rows = await this.prisma.aiChatMessage.findMany({
+      where: { sessionId, role: { not: AiMessageRole.TOOL } },
+      orderBy: { createdAt: 'desc' },
+      take: pairs * 2,
+      select: { role: true, content: true, toolOutput: true },
+    });
+    return rows.reverse().flatMap((reply, index) => {
+      const question = rows[index - 1];
+      const { kind } = (reply.toolOutput ?? {}) as unknown as Partial<Reply>;
+      return reply.role === AiMessageRole.MODEL &&
+        kind === 'ANSWER' &&
+        question?.role === AiMessageRole.USER &&
+        !healthMatter(question.content)
+        ? [
+            { role: 'user', content: question.content },
+            { role: 'assistant', content: reply.content },
+          ]
+        : [];
+    });
   }
 
-  async endSession(
-    sessionId: string,
-    outcome: AiSessionOutcome,
-    bookingId?: string,
-  ): Promise<void> {
-    await this.aiRepository.endSession(sessionId, outcome, bookingId);
-  }
-
-  async reportSession(sessionId: string, note?: string): Promise<void> {
-    await this.aiRepository.reportSession(sessionId, note);
-  }
-
-  async ownsSession(sessionId: string, userId: string): Promise<boolean> {
-    return this.aiRepository.checkSessionOwnership(sessionId, userId);
-  }
-
-  async listSessions(
-    userId: string,
-    page = 1,
-    limit = 20,
-  ): Promise<ListSessionsResponse> {
-    const skip = getSkip(page, limit);
-
-    const [sessions, total] = await Promise.all([
-      this.aiRepository.findSessionsPaginated(userId, skip, limit),
-      this.aiRepository.countSessions(userId),
-    ]);
-
-    const mappedSessions = (sessions as unknown as SessionListItem[]).map(
-      (session) => ({
-        id: session.id,
-        startedAt: session.startedAt,
-        endedAt: session.endedAt,
-        outcome: session.outcome,
-        totalTokens: session.totalTokens,
-        messageCount: session._count.messages,
-        firstMessage: session.messages[0]?.content ?? null,
-      }),
-    );
-
-    return {
-      sessions: mappedSessions,
-      total,
-    };
-  }
-
-  async getSessionMessages(
-    sessionId: string,
-    userId: string,
-  ): Promise<SessionMessagesResponse | null> {
-    const session = await this.aiRepository.findSessionDetails(
-      sessionId,
-      userId,
-    );
-
-    if (!session) {
-      return null;
-    }
-
-    const details = session as unknown as SessionDetails;
-
-    return {
-      session: {
-        id: details.id,
-        startedAt: details.startedAt,
-        endedAt: details.endedAt,
-        outcome: details.outcome,
+  async list(userId: string) {
+    const rows = await this.prisma.aiChatSession.findMany({
+      where: { userId, messages: { some: {} } },
+      orderBy: { startedAt: 'desc' },
+      take: 50,
+      select: {
+        id: true,
+        startedAt: true,
+        messages: {
+          where: { role: AiMessageRole.USER },
+          orderBy: { createdAt: 'asc' },
+          take: 1,
+          select: { content: true },
+        },
       },
-      messages: details.messages,
+    });
+    return rows.map(({ id, startedAt, messages }) => ({
+      id,
+      startedAt,
+      firstMessage: messages[0]?.content ?? '',
+    }));
+  }
+
+  async one(id: string, userId: string) {
+    const session = await this.prisma.aiChatSession.findFirst({
+      where: { id, userId },
+      select: {
+        id: true,
+        startedAt: true,
+        messages: {
+          where: { role: { not: AiMessageRole.TOOL } },
+          orderBy: { createdAt: 'asc' },
+          select: { id: true, role: true, content: true, toolOutput: true },
+        },
+      },
+    });
+    if (!session) throw this.notFound();
+    return {
+      id: session.id,
+      startedAt: session.startedAt,
+      messages: session.messages.map(({ toolOutput, ...message }) => {
+        const extra = (toolOutput ?? {}) as unknown as Partial<Reply>;
+        return {
+          ...message,
+          kind: extra.kind ?? 'ANSWER',
+          times: extra.times ?? [],
+        };
+      }),
     };
+  }
+
+  async remove(id: string, userId: string): Promise<void> {
+    const { count } = await this.prisma.aiChatSession.deleteMany({
+      where: { id, userId },
+    });
+    if (!count) throw this.notFound();
+  }
+
+  private notFound() {
+    return new ApiException(
+      'AI.SESSION.NOT_FOUND',
+      'Session not found or access denied',
+      HttpStatus.NOT_FOUND,
+    );
   }
 }

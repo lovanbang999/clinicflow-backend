@@ -95,14 +95,6 @@ export class SlotsService {
         availableSlots: [],
         message: 'Doctor does not work on this day',
         total: 0,
-        debug: {
-          doctorId,
-          date,
-          dayOfWeek,
-          workingHours: null,
-          requestedDateStr: requestedDate.toISOString(),
-          serverTime: new Date().toISOString(),
-        },
       };
 
       return resultData;
@@ -116,20 +108,8 @@ export class SlotsService {
     if (offDay && offDay.status === OffDayStatus.APPROVED) {
       const resultData = {
         availableSlots: [],
-        message: `Doctor is not available: ${offDay.reason || 'Off day'}`,
+        message: 'Doctor is not available',
         total: 0,
-        debug: {
-          doctorId,
-          date,
-          dayOfWeek,
-          workingHours: {
-            startTime: workingHours.startTime,
-            endTime: workingHours.endTime,
-          },
-          offDay: { reason: offDay.reason, status: offDay.status },
-          requestedDateStr: requestedDate.toISOString(),
-          serverTime: new Date().toISOString(),
-        },
       };
 
       return resultData;
@@ -182,23 +162,6 @@ export class SlotsService {
     const resultData = {
       availableSlots,
       total: availableSlots.length,
-      debug: {
-        doctorId,
-        date,
-        dayOfWeek,
-        workingHours: {
-          startTime: workingHours.startTime,
-          endTime: workingHours.endTime,
-          isActive: workingHours.isActive,
-        },
-        offDay: null,
-        breakTimesCount: breakTimes.length,
-        allSlotsCount: allSlots.length,
-        slotsAfterBreaksCount: slotsAfterBreaks.length,
-        requestedDateStr: requestedDate.toISOString(),
-        serverTime: new Date().toISOString(),
-        serverTimezoneOffset: new Date().getTimezoneOffset(),
-      },
     };
 
     return resultData;

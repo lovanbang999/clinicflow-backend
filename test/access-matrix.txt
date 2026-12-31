@@ -47,10 +47,9 @@ R.....L. . GET    /admin/patients/stats
 .......O . POST   /admin/users/:id/unlock
 .......O . GET    /admin/users/statistics
 ........ + POST   /ai/chat
-........ + PATCH  /ai/session/:id/end
-........ + GET    /ai/session/:id/messages
-........ + POST   /ai/session/:id/report
 ........ + GET    /ai/sessions
+........ + DELETE /ai/sessions/:id
+........ + GET    /ai/sessions/:id
 ...D.... . GET    /analytics/doctor/me/booking-status
 ...D.... . GET    /analytics/doctor/me/clinical-kpis
 ...D.... . GET    /analytics/doctor/me/heatmap
@@ -239,6 +238,9 @@ R.....L. . GET    /patients/online
 .......O . GET    /price-list/services
 .......O . POST   /price-list/services
 .......O . PATCH  /price-list/services/:id
+public     GET    /public/booking-options
+public     GET    /public/clinic
+public     GET    /public/practitioners
 R.ND.... . GET    /queue
 R.ND.... . GET    /queue/booking/:bookingId
 R....... . POST   /queue/promote

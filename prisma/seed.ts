@@ -809,6 +809,24 @@ async function main() {
       category: 'FLOW',
     })),
   });
+  // Invented, and looks it: see section 1 of PLAN.md
+  await prisma.systemConfig.createMany({
+    data: Object.entries({
+      name: 'Phòng khám đa khoa Seedwell',
+      address: 'Số 1 đường Mẫu, phường Mẫu, TP. Hồ Chí Minh',
+      phone: '028 0000 0000',
+      email: 'lienhe@example.com',
+      licenseNumber: '00000/HCM-GPHĐ',
+      openTime: '07:30',
+      closeTime: '17:00',
+      openDays: Object.values(DayOfWeek),
+    }).map(([key, value]) => ({
+      key: `clinic.${key}`,
+      value: typeof value === 'string' ? value : JSON.stringify(value),
+      dataType: typeof value === 'string' ? 'string' : 'json',
+      category: 'CLINIC',
+    })),
+  });
   console.log(`  ✅ Cleared ${tables.length} tables`);
 
   // 1.5. CLEAR REDIS CACHE
@@ -1091,7 +1109,10 @@ async function main() {
         examFormType: s.eType || ExamFormType.GENERAL,
         labFormType: s.lType || LabFormType.GENERAL,
         // Tests only, except X-rays (see addReference): a doctor is seen by appointment
-        bookableOnline: s.pType === PerformerType.TECHNICIAN,
+        // Nobody can ask for "other" ahead: a doctor names the procedure
+        bookableOnline:
+          s.pType === PerformerType.TECHNICIAN &&
+          s.lType !== LabFormType.GENERAL,
         tags: [],
       },
       include: { category: true },

@@ -23,6 +23,8 @@ export interface FlowConfig {
   secondDoctorFeePercent: number;
   /** The largest discount a cashier gives without the owner, in percent. */
   cashierMaxDiscount: number;
+  /** Patients can chat with the assistant, which sends text to providers abroad. */
+  assistant: boolean;
 }
 
 export const FLOW_DEFAULTS: FlowConfig = {
@@ -36,6 +38,7 @@ export const FLOW_DEFAULTS: FlowConfig = {
   followUpGraceDays: 3,
   secondDoctorFeePercent: 100,
   cashierMaxDiscount: 20,
+  assistant: true,
 };
 
 export const FLOW_CATEGORY = 'FLOW';

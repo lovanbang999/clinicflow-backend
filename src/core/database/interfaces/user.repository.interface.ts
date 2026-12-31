@@ -50,6 +50,7 @@ export type PublicDoctorResult = Prisma.UserGetPayload<{
     fullName: true;
     avatar: true;
     gender: true;
+    licenseNumber: true;
     isActive: true;
     createdAt: true;
     updatedAt: true;
@@ -93,6 +94,7 @@ export type PublicDoctorByIdResult = Prisma.UserGetPayload<{
     fullName: true;
     avatar: true;
     gender: true;
+    licenseNumber: true;
     isActive: true;
     createdAt: true;
     updatedAt: true;

@@ -53,8 +53,6 @@ export interface BookingEmailData {
   status: string;
   queuePosition?: number;
   estimatedWaitTime?: number;
-  diagnosisName?: string;
-  hasPrescription?: boolean;
 }
 
 /** What happened, instead of a finished sentence. See common/i18n/messages. */
@@ -230,9 +228,6 @@ export class NotificationsService {
     await this.sendAboutBooking('queue promotion', data, {
       template: 'queue-promotion',
       texts: 'queuePromotion',
-      values: (locale) => ({
-        myBookingsUrl: this.buildUrl(locale, '/patient/bookings'),
-      }),
       code: 'BOOKING_PROMOTED',
       type: NotificationType.BOOKING_CONFIRMED,
     });
@@ -242,7 +237,9 @@ export class NotificationsService {
     await this.sendAboutBooking('booking cancellation', data, {
       template: 'booking-cancellation',
       texts: 'bookingCancellation',
-      values: (locale) => ({ rebookUrl: this.buildUrl(locale, '/booking') }),
+      values: (locale) => ({
+        rebookUrl: this.buildUrl(locale, '/patient/book'),
+      }),
       code: 'BOOKING_CANCELLED',
       type: NotificationType.BOOKING_CANCELLED,
     });
@@ -257,25 +254,31 @@ export class NotificationsService {
     });
   }
 
-  /** Thanks the patient, and tells them when there is medicine to collect. */
-  async sendPostVisitEmail(data: BookingEmailData): Promise<void> {
-    const { hasPrescription } = data;
-    await this.sendAboutBooking('post-visit', data, {
-      template: 'post-visit',
-      texts: 'postVisit',
-      subject: hasPrescription ? 'subjectPrescription' : 'subject',
-      code: hasPrescription ? 'PRESCRIPTION_READY' : 'VISIT_FINISHED',
-      type: hasPrescription
-        ? NotificationType.LAB_RESULT_READY
-        : NotificationType.SYSTEM,
-    });
+  /**
+   * Says that the record is ready, and nothing about the health of the patient:
+   * emails pass through a company abroad. The rest is read after signing in.
+   */
+  async sendPostVisitEmail(data: {
+    patientName: string;
+    patientEmail: string;
+  }): Promise<void> {
+    try {
+      const locale = await this.recipientLocale(data);
+      await this.sendEmail(locale, data.patientEmail, {
+        template: 'post-visit',
+        texts: 'postVisit',
+        name: data.patientName,
+        values: { recordsUrl: this.buildUrl(locale, '/patient/records') },
+      });
+    } catch (error) {
+      this.logger.error('Failed to send post-visit email:', error);
+    }
   }
 
   async sendInvoiceEmail(data: {
     patientId?: string; // Added to link in-app notification
     patientName: string;
     patientEmail: string;
-    invoiceId: string;
     invoiceNumber: string;
     invoiceDate: Date;
     invoiceType: InvoiceType;
@@ -293,10 +296,7 @@ export class NotificationsService {
           invoiceDate: formatDate(locale, data.invoiceDate),
           invoiceType: term(locale, 'invoiceType', invoiceType),
           totalAmount: formatMoney(locale, data.totalAmount),
-          invoiceUrl: this.buildUrl(
-            locale,
-            `/patient/billing/${data.invoiceId}`,
-          ),
+          invoiceUrl: this.buildUrl(locale, '/patient/invoices'),
         },
       });
       if (data.patientId) {
@@ -313,7 +313,11 @@ export class NotificationsService {
     }
   }
 
-  /** One email and one notification about a booking, in the patient's language. */
+  /**
+   * One email and one notification about a booking, in the patient's language.
+   * The service and the doctor can hint at an illness, and emails pass through a
+   * company abroad, so only the notification inside the app names them.
+   */
   private async sendAboutBooking(
     what: string,
     data: BookingEmailData,
@@ -354,18 +358,12 @@ export class NotificationsService {
         name: data.patientName,
         values: {
           bookingId: data.bookingId,
-          doctorName: data.doctorName || translate(locale, 'terms.doctor'),
-          serviceName:
-            (await this.catalogue.nameOf(data.serviceId, locale)) ||
-            data.serviceName ||
-            translate(locale, 'terms.consultation'),
           bookingDate: formatDateWithWeekday(locale, date),
           time: [data.startTime, data.endTime].filter(Boolean).join(' - '),
           duration: minutes(data.duration),
           queuePosition: data.queuePosition,
           estimatedWait: minutes(data.estimatedWaitTime),
-          diagnosisName: data.diagnosisName,
-          hasPrescription: data.hasPrescription,
+          myBookingsUrl: this.buildUrl(locale, '/patient/bookings'),
           ...message.values?.(locale),
         },
       });
