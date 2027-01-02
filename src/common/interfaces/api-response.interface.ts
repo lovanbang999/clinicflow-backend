@@ -6,7 +6,19 @@ export interface ApiResponse<T = any> {
   data?: T;
   errorMessage?: string;
   errorCode?: string;
+  /** Values for the translation of messageCode. */
+  params?: Record<string, string | number>;
+  /** What is wrong with each field of the request. */
+  errors?: FieldError[];
   timestamp: string;
+}
+
+export interface FieldError {
+  /** Path of the field, such as `items.0.quantity`. */
+  field: string;
+  /** Name of the broken rule, such as `VALIDATION.MIN_LENGTH`. */
+  code: string;
+  params?: Record<string, string | number>;
 }
 
 export interface PaginationMeta {
@@ -14,70 +26,4 @@ export interface PaginationMeta {
   page: number;
   limit: number;
   totalPages: number;
-}
-
-export interface PaginatedResult<T> {
-  items: T[];
-  pagination: PaginationMeta;
-}
-
-export class ResponseHelper {
-  static success<T>(
-    data: T,
-    messageCode: string = 'SUCCESS',
-    message: string = 'Operation successful',
-    statusCode: number = 200,
-  ): ApiResponse<T> {
-    return {
-      success: true,
-      statusCode,
-      message,
-      messageCode,
-      data,
-      timestamp: new Date().toISOString(),
-    };
-  }
-
-  static successPagination<T>(
-    items: T[],
-    total: number,
-    page: number,
-    limit: number,
-    messageCode: string = 'SUCCESS',
-    message: string = 'Operation successful',
-    statusCode: number = 200,
-  ): ApiResponse<PaginatedResult<T>> {
-    const totalPages = Math.ceil(total / limit) || 1;
-    return this.success(
-      {
-        items,
-        pagination: {
-          total,
-          page,
-          limit,
-          totalPages,
-        },
-      },
-      messageCode,
-      message,
-      statusCode,
-    );
-  }
-
-  static error(
-    errorCode: string,
-    errorMessage: string,
-    statusCode: number = 400,
-    message: string = 'Operation failed',
-  ): ApiResponse {
-    return {
-      success: false,
-      statusCode,
-      message,
-      messageCode: errorCode,
-      errorMessage,
-      errorCode,
-      timestamp: new Date().toISOString(),
-    };
-  }
 }

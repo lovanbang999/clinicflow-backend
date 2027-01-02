@@ -1,62 +1,120 @@
-import { Test, TestingModule } from '@nestjs/testing';
 import { INestApplication } from '@nestjs/common';
+import { Test, TestingModule } from '@nestjs/testing';
+import { ThrottlerStorage } from '@nestjs/throttler';
 import * as request from 'supertest';
 import { App } from 'supertest/types';
-import { AppModule } from './../src/app.module';
+import { AppModule } from '../src/app.module';
+import { PrismaService } from '../src/core/database/prisma/prisma.service';
 
-describe('Concurrency & Race Conditions (e2e)', () => {
+const REQUESTS = 20;
+
+/**
+ * Through the whole API, with the seed data: 20 receptionists press "Book" for
+ * the same doctor and time at the same moment. Locks on their own are covered
+ * in postgres.e2e-spec.ts.
+ */
+describe('Concurrency (e2e)', () => {
   let app: INestApplication<App>;
+  let prisma: PrismaService;
+  const code = `CC${Date.now()}`;
 
   beforeAll(async () => {
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [AppModule],
-    }).compile();
+    })
+      // All requests come from one address: the rate limit would stop them first
+      .overrideProvider(ThrottlerStorage)
+      .useValue({
+        increment: () =>
+          Promise.resolve({
+            totalHits: 1,
+            timeToExpire: 0,
+            isBlocked: false,
+            timeToBlockExpire: 0,
+          }),
+      })
+      .compile();
 
     app = moduleFixture.createNestApplication();
     await app.listen(0);
+    prisma = moduleFixture.get(PrismaService);
   });
 
   afterAll(async () => {
+    const mine = { patientProfile: { patientCode: { startsWith: code } } };
+    await prisma.invoice.deleteMany({ where: { booking: mine } });
+    await prisma.booking.deleteMany({ where: mine });
+    await prisma.patientProfile.deleteMany({
+      where: { patientCode: { startsWith: code } },
+    });
     await app.close();
   });
 
-  // Giả lập gửi 10 request đồng thời để đặt cùng 1 khung giờ
-  it('should prevent double booking when multiple users try to reserve the same slot (Race Condition)', async () => {
-    // Lưu ý: Cần chuẩn bị một data test hợp lệ cho /schedules/reserve-slot
-    // Tuy nhiên trong môi trường test này, chúng ta sẽ test logic trả về.
-    // Nếu chưa có auth token/data thật, nó có thể trả về 401 hoặc 400.
-    // Mục đích là đảm bảo server không crash và có thể xử lý song song.
-    const concurrentRequests = 10;
-    const requests = Array.from({ length: concurrentRequests }).map(() =>
-      request(app.getHttpServer()).post('/schedules/reserve-slot').send({
-        doctorId: 'test-doctor-id',
-        date: '2026-10-10',
-        startTime: '08:00',
-        patientProfileId: 'test-patient-profile-id',
-      }),
+  it('gives out exactly as many places as the time slot has', async () => {
+    const slot = await prisma.doctorScheduleSlot.findFirstOrThrow({
+      where: {
+        date: { gt: new Date() },
+        startTime: '09:00',
+        doctor: { doctorProfile: { services: { some: {} } } },
+      },
+      orderBy: { date: 'desc' },
+      include: {
+        doctor: {
+          include: {
+            doctorProfile: {
+              include: { services: { include: { service: true } } },
+            },
+          },
+        },
+      },
+    });
+    const { service } = slot.doctor.doctorProfile!.services[0];
+    const patients = await Promise.all(
+      Array.from({ length: REQUESTS }, (_, i) =>
+        prisma.patientProfile.create({
+          data: {
+            fullName: `Bệnh nhân ${i}`,
+            patientCode: `${code}-${i}`,
+            isGuest: true,
+          },
+        }),
+      ),
+    );
+    const login = await request(app.getHttpServer())
+      .post('/auth/staff/login')
+      .send({ username: 'letan.huong', password: 'receptionist123' })
+      .expect(200);
+    const { accessToken } = (login.body as { data: { accessToken: string } })
+      .data;
+
+    const responses = await Promise.all(
+      patients.map((patient) =>
+        request(app.getHttpServer())
+          .post('/appointments')
+          .set('Authorization', `Bearer ${accessToken}`)
+          .send({
+            patientProfileId: patient.id,
+            doctorId: slot.doctorId,
+            serviceId: service.id,
+            date: slot.date.toISOString().slice(0, 10),
+            startTime: slot.startTime,
+          }),
+      ),
     );
 
-    const responses = (await Promise.all(requests)) as request.Response[];
-
-    // Xác nhận không có lỗi 500
-    responses.forEach((res: request.Response) => {
-      expect(res.status).not.toBe(500);
+    const count = (status: number) =>
+      responses.filter((response) => response.status === status).length;
+    expect({ created: count(201), refused: count(409) }).toEqual({
+      created: service.maxSlotsPerHour,
+      refused: REQUESTS - service.maxSlotsPerHour,
     });
-  });
-
-  it('should handle concurrent invoice creation without duplicating queue numbers', async () => {
-    const concurrentRequests = 5;
-    const requests = Array.from({ length: concurrentRequests }).map(() =>
-      request(app.getHttpServer()).post('/billing/invoices').send({
-        bookingId: 'test-booking-id',
-        invoiceType: 'CONSULTATION',
-      }),
-    );
-
-    const responses = (await Promise.all(requests)) as request.Response[];
-
-    responses.forEach((res: request.Response) => {
-      expect(res.status).not.toBe(500);
+    const saved = await prisma.booking.count({
+      where: {
+        doctorId: slot.doctorId,
+        bookingDate: slot.date,
+        startTime: slot.startTime,
+      },
     });
+    expect(saved).toBe(service.maxSlotsPerHour);
   });
 });

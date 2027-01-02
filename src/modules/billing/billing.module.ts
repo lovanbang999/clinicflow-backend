@@ -1,20 +1,9 @@
-import { Module, forwardRef } from '@nestjs/common';
-import { BillingController } from './billing.controller';
+import { Module } from '@nestjs/common';
+import { DatabaseModule } from 'src/core/database/database.module';
 import { BillingService } from './billing.service';
-import { PrismaModule } from '../prisma/prisma.module';
-import { NotificationsModule } from '../notifications/notifications.module';
-import { LabOrdersModule } from '../lab-orders/lab-orders.module';
-import { QueueModule } from '../queue/queue.module';
 
 @Module({
-  imports: [
-    PrismaModule,
-    NotificationsModule,
-    forwardRef(() => LabOrdersModule),
-    QueueModule,
-  ],
-
-  controllers: [BillingController],
+  imports: [DatabaseModule],
   providers: [BillingService],
   exports: [BillingService],
 })

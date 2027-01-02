@@ -1,6 +1,6 @@
-# Đồ án: Hệ thống Quản lý Đặt lịch khám và Xếp hàng thông minh (SmartClinic) - Backend API
+# Đồ án: Hệ thống Quản lý Đặt lịch khám và Xếp hàng thông minh (Seedwell Clinic) - Backend API
 
-Dự án này là phân hệ **Backend API** của hệ thống **SmartClinic** (Hệ thống Quản lý Đặt lịch khám và Xếp hàng thông minh). Hệ thống được thiết kế nhằm tối ưu hóa quy trình tiếp đón, đặt lịch và quản lý hàng đợi tại các phòng khám đa khoa, giúp giảm thiểu thời gian chờ đợi của bệnh nhân và nâng cao hiệu suất làm việc của đội ngũ y bác sĩ.
+Dự án này là phân hệ **Backend API** của hệ thống **Seedwell Clinic** (Hệ thống Quản lý Đặt lịch khám và Xếp hàng thông minh). Hệ thống được thiết kế nhằm tối ưu hóa quy trình tiếp đón, đặt lịch và quản lý hàng đợi tại các phòng khám đa khoa, giúp giảm thiểu thời gian chờ đợi của bệnh nhân và nâng cao hiệu suất làm việc của đội ngũ y bác sĩ.
 
 ---
 
@@ -23,8 +23,8 @@ Dự án này là phân hệ **Backend API** của hệ thống **SmartClinic** 
 ### Đặt vấn đề
 Quy trình khám chữa bệnh truyền thống thường gặp bất cập lớn trong việc xếp hàng chờ đợi và phân phối lịch khám của bác sĩ. Bệnh nhân mất nhiều thời gian chờ đợi tại phòng khám, trong khi bác sĩ có thể rơi vào tình trạng quá tải cục bộ ở một số khung giờ.
 
-### Giải pháp của SmartClinic
-SmartClinic giải quyết triệt để các vấn đề trên thông qua:
+### Giải pháp của Seedwell Clinic
+Seedwell Clinic giải quyết triệt để các vấn đề trên thông qua:
 1. **Đặt lịch khám linh hoạt:** Cho phép bệnh nhân chọn dịch vụ, bác sĩ và khung giờ trực tuyến.
 2. **Đề xuất lịch khám thông minh (Smart Suggestions):** Thuật toán gợi ý khung giờ trống tối ưu dựa trên lịch làm việc của bác sĩ và tải lượng hiện tại của hệ thống.
 3. **Quản lý hàng đợi thời gian thực (Real-time Queue Management):** Hệ thống tự động phân loại, xếp số thứ tự, dự báo thời gian chờ và tự động thăng hạng (auto-promotion) khi có chỗ trống.
@@ -44,6 +44,7 @@ Phân hệ Backend được xây dựng theo **Kiến trúc phân lớp (Layered
 - **Xác thực & Ủy quyền:** Passport JWT (Access Token & Rotate Refresh Token).
 - **Tích hợp bên thứ 3:** 
   - **Cloudinary:** Quản lý và lưu trữ tài nguyên hình ảnh (avatar người dùng, icon dịch vụ).
+  - **Tệp kết quả cận lâm sàng:** Lưu trên máy chủ phòng khám tại `LAB_FILES_DIR`, chỉ đọc được qua `GET /api/lab-files/:name` khi có quyền. Cần sao lưu cùng cơ sở dữ liệu.
   - **Nodemailer / Resend:** Gửi email xác thực tài khoản và mã OTP.
 - **Tài liệu hóa:** Swagger/OpenAPI phục vụ việc kiểm thử endpoints trực quan.
 
@@ -103,27 +104,34 @@ backend/
 ├── src/
 │   ├── main.ts                # File khởi chạy ứng dụng (Entry point)
 │   ├── app.module.ts          # Module gốc của ứng dụng
-│   ├── common/                # Các thành phần dùng chung toàn hệ thống
-│   │   ├── constants/         # Định nghĩa hằng số (Role, Status, Messages)
-│   │   ├── decorators/        # Custom Decorators (@CurrentUser, @Roles,...)
-│   │   ├── exceptions/        # Lớp bắt lỗi tùy chỉnh
-│   │   ├── filters/           # Lớp lọc ngoại lệ (Exception Filters)
-│   │   ├── guards/            # Bảo vệ endpoint (JWT AuthGuard, RolesGuard)
-│   │   ├── interceptors/      # Transform dữ liệu request/response
-│   │   └── pipes/             # Validation Pipes kiểm tra kiểu dữ liệu DTO
-│   ├── config/                # Cấu hình hệ thống (App, Database, JWT, Mail)
-│   ├── modules/               # Các module chức năng nghiệp vụ độc lập
-│   │   ├── auth/              # Xác thực, cấp phát token, OTP
-│   │   ├── users/             # Quản lý người dùng & Profile bác sĩ/bệnh nhân
-│   │   ├── services/          # Quản lý danh mục dịch vụ khám bệnh
-│   │   ├── schedules/         # Thiết lập & tính toán lịch trình bác sĩ
-│   │   ├── bookings/          # Xử lý luồng đặt lịch khám
-│   │   ├── queue/             # Quản lý hàng đợi và thời gian thực
-│   │   ├── suggestions/       # Thuật toán đề xuất khung giờ thông minh
-│   │   ├── notifications/     # Module gửi mail thông báo
-│   │   ├── upload/            # Tải tệp tin lên Cloudinary
-│   │   └── prisma/            # Kết nối Prisma ORM Client
-│   └── providers/             # Các Provider tích hợp bên thứ ba (Cloudinary)
+│   ├── config/                # Cấu hình: kiểm tra biến môi trường, CORS, Swagger, giới hạn request
+│   ├── common/                # Mã dùng chung, không phụ thuộc module nào
+│   │   ├── constants/         # Mã thông báo (MessageCodes)
+│   │   ├── decorators/        # @CurrentUser, @Roles, @Public,...
+│   │   ├── dto/ interfaces/ types/
+│   │   ├── exceptions/        # ApiException và danh sách mọi lỗi (errors/): mã, HTTP status, nội dung
+│   │   └── utils/             # Hàm thuần: ngày giờ, phân trang, sinh mã
+│   ├── core/                  # Hạ tầng kỹ thuật
+│   │   ├── database/          # Prisma, repository (interface + implementation), sinh số thứ tự
+│   │   ├── redis/             # Redis client và RedisService
+│   │   ├── storage/           # Cloudinary, tệp kết quả xét nghiệm
+│   │   └── guards/ filters/ interceptors/ pipes/
+│   └── modules/               # Các module nghiệp vụ
+│       ├── admin/             # Quản trị: nhân viên, phòng, cài đặt
+│       ├── ai/                # Trợ lý AI và các công cụ tra cứu
+│       ├── analytics/         # Thống kê cho bệnh nhân và bác sĩ
+│       ├── auth/              # Đăng nhập, token, OTP
+│       ├── billing/           # Phí khám ghi sẵn cho lịch hẹn
+│       ├── bookings/          # Đặt lịch khám
+│       ├── categories/        # Danh mục dịch vụ
+│       ├── medical-records/   # Tra cứu ICD-10, thuốc và lịch sử khám
+│       ├── notifications/     # Email và thông báo thời gian thực
+│       ├── queue/             # Hàng đợi
+│       ├── schedules/         # Lịch làm việc, ngày nghỉ, khung giờ trống
+│       ├── services/          # Dịch vụ khám
+│       ├── upload/            # Tải tệp lên
+│       ├── users/             # Tài khoản và hồ sơ nhân viên
+│       └── visits/            # Lượt khám: tiếp đón, khám, chỉ định, thu tiền, cấp thuốc
 ├── test/                      # Thư mục kiểm thử E2E
 ├── .env                       # File cấu hình môi trường (Cần tạo)
 ├── .env.example               # File cấu hình môi trường mẫu
@@ -132,6 +140,14 @@ backend/
 └── tsconfig.json              # Cấu hình biên dịch TypeScript
 ```
 
+### Quy ước
+
+- Chiều phụ thuộc là một chiều và được ESLint kiểm tra: `modules → core → config, common`.
+- Import trong cùng module dùng đường dẫn tương đối, import sang khu vực khác dùng `src/...`.
+- Service không gọi Prisma trực tiếp mà thông qua repository, inject bằng token (ví dụ `I_BOOKING_REPOSITORY`).
+- Khi một service làm nhiều việc, tách thành các service nhỏ trong `modules/<tên>/services/`.
+- Hàm thuần dùng ở nhiều module đặt trong `common/utils/`; chỉ dùng trong một module thì đặt ở `modules/<tên>/utils/`.
+
 ---
 
 ## 5. Hướng dẫn cài đặt & Cấu hình
@@ -139,7 +155,7 @@ backend/
 ### Yêu cầu hệ thống
 - **Node.js**: Phiên bản 18.x trở lên.
 - **Yarn**: Quản lý gói phụ thuộc (`npm install -g yarn`).
-- **PostgreSQL**: Phiên bản 14 trở lên (hoặc chạy qua Docker).
+- **PostgreSQL**: Phiên bản 17 (hoặc chạy qua Docker).
 - **Redis**: Phục vụ hàng đợi thời gian thực.
 
 ### Các bước cài đặt
@@ -147,7 +163,7 @@ backend/
 #### 1. Tải mã nguồn về máy
 ```bash
 git clone <repository-url>
-cd SmartClinic/backend
+cd sclinic-backend
 ```
 
 #### 2. Cài đặt các gói phụ thuộc
@@ -164,7 +180,7 @@ cp .env.example .env
 Mở file `.env` và thiết lập các thông số kết nối:
 ```env
 # Database kết nối PostgreSQL
-DATABASE_URL="postgresql://postgres:yourpassword@localhost:5432/smart_clinic_db?schema=public"
+DATABASE_URL="postgresql://sclinic:sclinic_dev_password@localhost:5432/sclinic?schema=public"
 
 # Redis kết nối hàng đợi
 REDIS_URL="redis://localhost:6379"
@@ -175,27 +191,27 @@ NODE_ENV=development
 FRONTEND_URL=http://localhost:3000
 
 # Khóa bí mật mã hóa JWT (Thay đổi ở môi trường Production)
-JWT_SECRET=smart_clinic_jwt_access_secret_key_2026
-JWT_EXPIRES_IN=7d
-JWT_REFRESH_SECRET=smart_clinic_jwt_refresh_secret_key_2026
+JWT_SECRET=sclinic_jwt_access_secret_key_2026
+JWT_EXPIRES_IN=15m
+JWT_REFRESH_SECRET=sclinic_jwt_refresh_secret_key_2026
 JWT_REFRESH_EXPIRES_IN=30d
+JWT_STAFF_REFRESH_EXPIRES_IN=12h
 
 # Cấu hình gửi mail OTP bằng Gmail (Môi trường Development)
 MAIL_HOST=smtp.gmail.com
 MAIL_PORT=587
 MAIL_USER=your_gmail@gmail.com
 MAIL_PASSWORD=your_app_specific_password  # Mật khẩu ứng dụng Gmail (App Password)
-MAIL_FROM="SmartClinic <your_gmail@gmail.com>"
+MAIL_FROM="Seedwell Clinic <your_gmail@gmail.com>"
 
 # Cấu hình gửi mail thông báo chuyên nghiệp (Môi trường Production)
 RESEND_API_KEY=re_your_resend_api_key
-RESEND_FROM="SmartClinic <noreply@yourdomain.com>"
+RESEND_FROM="Seedwell Clinic <noreply@yourdomain.com>"
 
 # Cấu hình Cloudinary lưu ảnh tải lên
 CLOUDINARY_CLOUD_NAME=your_cloudinary_name
 CLOUDINARY_API_KEY=your_cloudinary_api_key
 CLOUDINARY_API_SECRET=your_cloudinary_api_secret
-CLOUDIARY_FOLDER=smart_clinic
 ```
 
 *(Lưu ý: Để gửi được email qua Gmail, bạn cần bật Xác thực 2 bước trên tài khoản Google và tạo mật khẩu ứng dụng (App Password) tại cài đặt Bảo mật).*
@@ -209,7 +225,7 @@ Khởi động service PostgreSQL và Redis trên hệ điều hành của bạn
 
 #### Chạy Migration để khởi tạo các bảng trong database:
 ```bash
-npx prisma migrate dev --name init
+npx prisma migrate deploy
 ```
 
 #### Đẩy dữ liệu mẫu (Seed Data):
@@ -218,19 +234,22 @@ npx prisma db seed
 ```
 
 ### Trường hợp 2: Chạy PostgreSQL và Redis nhanh chóng qua Docker
-Nếu bạn có cài đặt Docker, bạn có thể khởi chạy nhanh DB và Redis bằng lệnh:
+Nếu bạn có cài đặt Docker, chỉ cần khởi chạy DB và Redis bằng Compose. Database được tạo sẵn với cách sắp xếp tiếng Việt:
 ```bash
-# Khởi chạy Postgres container
-docker run --name smartclinic-postgres \
-  -e POSTGRES_PASSWORD=yourpassword \
-  -e POSTGRES_DB=smart_clinic_db \
-  -p 5432:5432 \
-  -d postgres:17
-
-# Khởi chạy Redis container
-docker run --name smartclinic-redis -p 6379:6379 -d redis:alpine
+cp .env.example .env
+docker compose up -d postgres redis
+npx prisma migrate deploy
+npx prisma db seed
 ```
-Sau đó tiến hành chạy các lệnh `npx prisma migrate dev` và `npx prisma db seed` như ở trên.
+
+### Trường hợp 3: Chạy toàn bộ bằng Docker
+```bash
+cp .env.example .env
+docker compose up
+```
+Migration chạy tự động khi backend khởi động. Dữ liệu mẫu thì không, vì lệnh seed xóa hết dữ liệu trước khi nạp: chạy `npx prisma db seed` từ máy của bạn nếu cần.
+
+Sao lưu và khôi phục: xem [docs/backup-and-restore.md](docs/backup-and-restore.md). Chuyển dữ liệu từ bản MySQL cũ: xem [docs/move-from-mysql.md](docs/move-from-mysql.md).
 
 ---
 
@@ -242,6 +261,18 @@ yarn start:dev
 ```
 Server API sẽ được khởi chạy tại địa chỉ: **[http://localhost:8080](http://localhost:8080)**.
 
+### Hệ thống bên ngoài (đơn thuốc quốc gia, chữ ký số, hóa đơn, thanh toán QR)
+
+Không có hệ thống thật nào được nối. Một máy chủ giả lập nhỏ đóng vai tất cả:
+
+```bash
+yarn simulator
+```
+
+Trang `/dev/connections` của frontend cho từng hệ thống chạy chậm, báo lỗi, trả
+lời trùng hoặc từ chối. Không chạy giả lập thì phòng khám vẫn làm việc bình
+thường, các việc cần gửi nằm chờ. Lý do: [docs/adr/0002](docs/adr/0002-connect-through-a-queue-and-a-simulator.md).
+
 ### Biên dịch dự án sang Production
 ```bash
 # Build dự án
@@ -250,6 +281,22 @@ yarn build
 # Chạy server sản phẩm đã build
 yarn start:prod
 ```
+
+### Chuyển tệp kết quả cũ khỏi Cloudinary
+Chạy một lần, sau khi đã triển khai backend và frontend bản lưu tệp trên máy chủ. Sao lưu cơ sở dữ liệu trước khi chạy `--copy`.
+```bash
+# 1. Xem trước, không thay đổi gì
+docker compose exec backend yarn lab-files:migrate
+
+# 2. Tải tệp về và đổi đường dẫn. Chạy lại được nếu có tệp lỗi
+docker compose exec backend yarn lab-files:migrate --copy
+
+# 3. Xóa VĨNH VIỄN bản gốc trên Cloudinary, sau khi đã mở thử vài kết quả và sao lưu thư mục tệp
+docker compose exec backend yarn lab-files:migrate --delete-remote
+```
+Bước 3 chỉ xóa tệp đã chép nguyên vẹn và không còn kết quả nào dùng đường dẫn cũ. Tệp từng tải lên nhưng không gắn với kết quả nào thì công cụ không biết, cần xem trong thư mục `smart-clinic/lab-results` trên trang quản lý Cloudinary.
+
+Nếu chạy không dùng Docker: `yarn build` rồi `yarn lab-files:migrate`.
 
 ### Xem dữ liệu trực quan qua Prisma Studio
 Prisma cung cấp một giao diện web tiện lợi để quản lý dữ liệu nhanh mà không cần cài đặt các tool như pgAdmin:

@@ -5,66 +5,116 @@ generator client {
 }
 
 datasource db {
-  provider = "mysql"
+  provider = "postgresql"
 }
 
 model Icd10Code {
-  id        String   @id @default(uuid())
-  code      String   @unique
-  name      String
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id         String   @id @default(uuid())
+  code       String   @unique
+  name       String
+  nameEn     String?
+  createdAt  DateTime @default(now())
+  /// Filled in by a database trigger, see migration search_and_guards. Never write to it.
+  searchText String   @default("")
+  updatedAt  DateTime @updatedAt
 
   @@index([code])
   @@index([name])
+  @@index([searchText(ops: raw("gin_trgm_ops"))], type: Gin)
   @@map("icd10_codes")
 }
 
 model User {
-  id                            String                 @id @default(uuid())
-  email                         String                 @unique
-  password                      String
-  role                          UserRole               @default(PATIENT)
+  id                            String                     @id @default(uuid())
+  /// Empty for patients who sign in with their phone
+  email                         String?                    @unique
+  /// Patients sign in with this number. Set only after they typed the code sent to it.
+  loginPhone                    String?                    @unique
+  /// Staff sign in with this name. Lower case. Patients have none and sign in with their email.
+  username                      String?                    @unique
+  password                      String?
+  accountType                   AccountType                @default(PATIENT)
+  /// Filled in by a database trigger from StaffRoleAssignment. Never write to it.
+  roles                         StaffRole[]                @default([])
+  /// Practising certificate. Required for doctors, nurses, technicians and clinical leads.
+  licenseNumber                 String?
+  licenseIssuedAt               DateTime?                  @db.Date
+  /// Doctors: their code on the national prescription system
+  prescriberCode                String?
   fullName                      String
   phone                         String?
   avatar                        String?
-  dateOfBirth                   DateTime?              @db.Date
+  /// Language of the emails and notifications this person gets. See common/i18n/locale.ts.
+  locale                        String                     @default("vi")
+  dateOfBirth                   DateTime?                  @db.Date
   gender                        Gender?
   address                       String?
-  isActive                      Boolean                @default(false)
+  isActive                      Boolean                    @default(false)
   lockReason                    String?
-  isVerified                    Boolean                @default(false)
-  isPasswordTemp                Boolean                @default(false)
+  isVerified                    Boolean                    @default(false)
+  isPasswordTemp                Boolean                    @default(false)
+  failedLoginCount              Int                        @default(0)
+  lockedUntil                   DateTime?
   deletedAt                     DateTime?
-  createdAt                     DateTime               @default(now())
-  updatedAt                     DateTime               @updatedAt
+  createdAt                     DateTime                   @default(now())
+  /// Filled in by a database trigger, see migration search_and_guards. Never write to it.
+  searchText                    String                     @default("")
+  updatedAt                     DateTime                   @updatedAt
   aiChatSessions                AiChatSession[]
-  auditLogs                     AuditLog[]             @relation("ActorLogs")
-  statusChanges                 BookingStatusHistory[] @relation("ChangedByUser")
-  bookedBookings                Booking[]              @relation("BookedByUser")
-  cancelledBookings             Booking[]              @relation("CancelledByUser")
-  bookingsAsDoctor              Booking[]              @relation("DoctorBookings")
+  auditLogs                     AuditLog[]                 @relation("ActorLogs")
+  statusChanges                 BookingStatusHistory[]     @relation("ChangedByUser")
+  bookedBookings                Booking[]                  @relation("BookedByUser")
+  cancelledBookings             Booking[]                  @relation("CancelledByUser")
+  bookingsAsDoctor              Booking[]                  @relation("DoctorBookings")
   breakTimes                    DoctorBreakTime[]
-  approvedOffDays               DoctorOffDay[]         @relation("ApprovedOffDays")
-  offDays                       DoctorOffDay[]         @relation("DoctorOffDays")
+  approvedOffDays               DoctorOffDay[]             @relation("ApprovedOffDays")
+  offDays                       DoctorOffDay[]             @relation("DoctorOffDays")
   doctorProfile                 DoctorProfile?
-  scheduleSlots                 DoctorScheduleSlot[]   @relation("DoctorScheduleSlots")
+  scheduleSlots                 DoctorScheduleSlot[]       @relation("DoctorScheduleSlots")
   workingHours                  DoctorWorkingHours[]
-  labResultsRecorded            LabResult[]            @relation("RecordedByUser")
+  labResultsRecorded            LabResult[]                @relation("RecordedByUser")
   notifications                 Notification[]
   patientProfile                PatientProfile?
-  paymentsConfirmed             Payment[]              @relation("ConfirmedByUser")
+  paymentsConfirmed             Payment[]                  @relation("ConfirmedByUser")
   refreshTokens                 RefreshToken[]
-  systemConfigsUpdated          SystemConfig[]         @relation("UpdatedByUser")
+  systemConfigsUpdated          SystemConfig[]             @relation("UpdatedByUser")
   verificationCodes             VerificationCode[]
-  visitServiceOrdersAsPerformer VisitServiceOrder[]    @relation("PerformedBy")
+  visitServiceOrdersAsPerformer VisitServiceOrder[]        @relation("PerformedBy")
   technicianSpecializations     TechnicianSpecialization[]
-  assignedLabOrders             LabOrder[]             @relation("AssignedTechnician")
+  assignedLabOrders             LabOrder[]                 @relation("AssignedTechnician")
+  staffRoles                    StaffRoleAssignment[]      @relation("StaffRoles")
+  staffRolesGranted             StaffRoleAssignment[]      @relation("StaffRolesGranted")
+  emergencyAccesses             EmergencyAccess[]          @relation("EmergencyAccessUser")
+  emergencyAccessesReviewed     EmergencyAccess[]          @relation("EmergencyAccessReviewer")
+  visitsInCharge                Visit[]                    @relation("VisitDoctorInCharge")
+  visitsNow                     Visit[]                    @relation("VisitCurrentDoctor")
+  visitParts                    VisitDoctor[]              @relation("VisitDoctors")
+  receiptsMade                  Receipt[]                  @relation("ReceiptsMade")
+  familyLinks                   FamilyLink[]
+  visitReads                    VisitRead[]
 
   @@index([email])
-  @@index([role])
+  @@index([accountType])
+  @@index([roles], type: Gin)
   @@index([phone])
+  @@index([searchText(ops: raw("gin_trgm_ops"))], type: Gin)
   @@map("users")
+}
+
+/// Which staff roles a person holds, who gave them and when. One person can hold several.
+model StaffRoleAssignment {
+  id            String    @id @default(uuid())
+  userId        String
+  role          StaffRole
+  /// Empty when the role came from the seed or from an old account.
+  grantedBy     String?
+  grantedAt     DateTime  @default(now())
+  user          User      @relation("StaffRoles", fields: [userId], references: [id], onDelete: Cascade)
+  grantedByUser User?     @relation("StaffRolesGranted", fields: [grantedBy], references: [id])
+
+  @@unique([userId, role])
+  @@index([role])
+  @@map("staff_role_assignments")
 }
 
 model RefreshToken {
@@ -100,21 +150,22 @@ model VerificationCode {
 }
 
 model DoctorProfile {
-  id                String          @id @default(uuid())
-  userId            String          @unique
+  id                String                     @id @default(uuid())
+  userId            String                     @unique
   specialties       Json
   qualifications    Json
-  yearsOfExperience Int             @default(0)
+  yearsOfExperience Int                        @default(0)
   bio               String?
-  consultationFee   Decimal?        @db.Decimal(12, 2)
-  rating            Decimal         @default(0.00) @db.Decimal(3, 2)
-  reviewCount       Int             @default(0)
-  createdAt         DateTime        @default(now())
-  updatedAt         DateTime        @updatedAt
-  user              User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  consultationFee   Decimal?                   @db.Decimal(12, 2)
+  rating            Decimal                    @default(0.00) @db.Decimal(3, 2)
+  reviewCount       Int                        @default(0)
+  createdAt         DateTime                   @default(now())
+  updatedAt         DateTime                   @updatedAt
+  user              User                       @relation(fields: [userId], references: [id], onDelete: Cascade)
   services          DoctorService[]
+  translations      DoctorProfileTranslation[]
   roomId            String?
-  room              Room?           @relation(fields: [roomId], references: [id], onDelete: SetNull)
+  room              Room?                      @relation(fields: [roomId], references: [id], onDelete: SetNull)
 
   @@index([userId])
   @@index([roomId])
@@ -148,6 +199,8 @@ model DoctorBreakTime {
   reason    String?
   createdAt DateTime @default(now())
   doctor    User     @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+  /// Written when this leave was approved
+  leaveId   String?
 
   @@index([doctorId, breakDate])
   @@map("doctor_break_times")
@@ -163,10 +216,12 @@ model DoctorOffDay {
   createdAt  DateTime     @default(now())
   approver   User?        @relation("ApprovedOffDays", fields: [approvedBy], references: [id])
   doctor     User         @relation("DoctorOffDays", fields: [doctorId], references: [id], onDelete: Cascade)
+  /// Written when this leave was approved
+  leaveId    String?
 
   @@unique([doctorId, offDate])
   @@index([doctorId])
-  @@index([approvedBy], map: "doctor_off_days_approvedBy_fkey")
+  @@index([approvedBy])
   @@map("doctor_off_days")
 }
 
@@ -226,30 +281,33 @@ model Room {
   scheduleSlots      DoctorScheduleSlot[]
   visitServiceOrders VisitServiceOrder[]  @relation("VSORoom")
   doctorProfiles     DoctorProfile[]
+  translations       RoomTranslation[]
 
   @@index([isActive])
   @@map("rooms")
 }
 
 model PatientProfile {
-  id                       String    @id @default(uuid())
-  userId                   String?   @unique
+  id                       String            @id @default(uuid())
+  userId                   String?           @unique
   fullName                 String
   phone                    String?
   email                    String?
-  dateOfBirth              DateTime? @db.Date
+  /// Language of the emails and notifications this person gets. See common/i18n/locale.ts.
+  locale                   String            @default("vi")
+  dateOfBirth              DateTime?         @db.Date
   gender                   Gender?
   address                  String?
-  patientCode              String    @unique
-  isGuest                  Boolean   @default(false)
+  patientCode              String            @unique
+  isGuest                  Boolean           @default(false)
   nationalId               String?
   bloodType                String?
-  heightCm                 Decimal?  @db.Decimal(5, 1)
-  weightKg                 Decimal?  @db.Decimal(5, 1)
+  heightCm                 Decimal?          @db.Decimal(5, 1)
+  weightKg                 Decimal?          @db.Decimal(5, 1)
   insuranceNumber          String?
   insuranceProvider        String?
   insuranceType            String?
-  insuranceExpiry          DateTime? @db.Date
+  insuranceExpiry          DateTime?         @db.Date
   insuranceCardFront       String?
   insuranceCardBack        String?
   emergencyContactName     String?
@@ -260,28 +318,58 @@ model PatientProfile {
   familyHistory            String?
   occupation               String?
   ethnicity                String?
-  createdAt                DateTime  @default(now())
-  updatedAt                DateTime  @updatedAt
+  createdAt                DateTime          @default(now())
+  /// Filled in by a database trigger, see migration search_and_guards. Never write to it.
+  searchText               String            @default("")
+  updatedAt                DateTime          @updatedAt
   bookings                 Booking[]
-  user                     User?     @relation(fields: [userId], references: [id])
+  user                     User?             @relation(fields: [userId], references: [id])
+  emergencyAccesses        EmergencyAccess[]
+  /// UNKNOWN means nobody has asked yet. It is not the same as NONE.
+  allergyStatus            AllergyStatus     @default(UNKNOWN)
+  allergiesAskedAt         DateTime?
+  allergiesAskedById       String?
+  allergyList              PatientAllergy[]
+  visits                   Visit[]
+  nationality              String?
+  workplace                String?
+  /// Told how the clinic uses their data
+  dataNoticeAt             DateTime?
+  allowsReminders          Boolean           @default(false)
+  /// How reminders are sent. SMS follows when Zalo says no
+  messageChannel           MessageChannel    @default(SMS)
+  allowsStatistics         Boolean           @default(false)
+  /// The same person has another profile, which is the one in use
+  mergedIntoId             String?
+  mergedInto               PatientProfile?   @relation("MergedProfiles", fields: [mergedIntoId], references: [id])
+  mergedFrom               PatientProfile[]  @relation("MergedProfiles")
+  relatives                PatientRelative[]
+  dataRequests             DataRequest[]
+  familyLinks              FamilyLink[]
+  consents                 Consent[]
+  /// The front desk compared this new online profile with others that have the same number
+  phoneCheckedAt           DateTime?
+  phoneCheckedById         String?
 
   @@index([userId])
   @@index([patientCode])
   @@index([phone])
   @@index([nationalId])
+  @@index([searchText(ops: raw("gin_trgm_ops"))], type: Gin)
   @@map("patient_profiles")
 }
 
 model Category {
-  id          String              @id @default(uuid())
-  code        String              @unique
-  name        String
-  description String?
-  type        ServiceCategoryType @default(LAB)
-  isActive    Boolean             @default(true)
-  createdAt   DateTime            @default(now())
-  updatedAt   DateTime            @updatedAt
-  services    Service[]
+  id                        String                     @id @default(uuid())
+  code                      String                     @unique
+  name                      String
+  description               String?
+  type                      ServiceCategoryType        @default(LAB)
+  isActive                  Boolean                    @default(true)
+  createdAt                 DateTime                   @default(now())
+  updatedAt                 DateTime                   @updatedAt
+  services                  Service[]
+  translations              CategoryTranslation[]
   technicianSpecializations TechnicianSpecialization[]
 
   @@index([isActive])
@@ -304,35 +392,54 @@ model TechnicianSpecialization {
 }
 
 model Service {
-  id                 String              @id @default(uuid())
-  name               String              @unique
+  id                 String               @id @default(uuid())
+  name               String               @unique
   description        String?
   iconUrl            String?
-  serviceCode        String?             @unique
+  serviceCode        String?              @unique
   durationMinutes    Int
-  price              Decimal             @db.Decimal(12, 2)
-  maxSlotsPerHour    Int                 @default(2)
+  price              Decimal              @db.Decimal(12, 2)
+  maxSlotsPerHour    Int                  @default(2)
   categoryId         String?
   preparationNotes   String?
   tags               Json
-  performerType      PerformerType       @default(TECHNICIAN)
-  examFormType       ExamFormType        @default(GENERAL)
-  isActive           Boolean             @default(true)
+  performerType      PerformerType        @default(TECHNICIAN)
+  examFormType       ExamFormType         @default(GENERAL)
+  isActive           Boolean              @default(true)
   deletedAt          DateTime?
-  createdAt          DateTime            @default(now())
-  updatedAt          DateTime            @updatedAt
-  labFormType        LabFormType         @default(GENERAL)
+  createdAt          DateTime             @default(now())
+  /// Filled in by a database trigger, see migration search_and_guards. Never write to it.
+  searchText         String               @default("")
+  updatedAt          DateTime             @updatedAt
+  labFormType        LabFormType          @default(GENERAL)
   bookings           Booking[]
   doctorServices     DoctorService[]
   invoiceItems       InvoiceItem[]
   labOrders          LabOrder[]
-  category           Category?           @relation(fields: [categoryId], references: [id])
+  category           Category?            @relation(fields: [categoryId], references: [id])
   visitServiceOrders VisitServiceOrder[]
+  translations       ServiceTranslation[]
+  /// Done to the patient (injection, dressing) rather than measured. Can be switched off per clinic.
+  isProcedure        Boolean              @default(false)
+  /// X-ray: needs an answer about pregnancy first, and is never requested online
+  radiation          Boolean              @default(false)
+  /// A sample is taken and labelled before the test
+  needsSample        Boolean              @default(false)
+  /// The patient does not eat for this many hours before
+  fastingHours       Int                  @default(0)
+  /// Procedures: needs written consent, uses medicine, minutes to watch the patient
+  invasive           Boolean              @default(false)
+  usesMedicine       Boolean              @default(false)
+  observeMinutes     Int                  @default(0)
+  /// Patients may ask for it on the website. Never for X-rays, whatever this says
+  bookableOnline     Boolean              @default(false)
+  parameters         ServiceParameter[]
 
   @@index([isActive])
   @@index([categoryId])
   @@index([serviceCode])
   @@index([performerType])
+  @@index([searchText(ops: raw("gin_trgm_ops"))], type: Gin)
   @@map("services")
 }
 
@@ -347,7 +454,11 @@ model Booking {
   endTime          String?
   isPreBooked      Boolean                @default(true)
   estimatedTime    DateTime?
+  /// Until arrival the appointment itself; from arrival on a copy of the visit for the
+  /// screens of before Phase 6. Written by VisitStore only. See docs/adr/0001.
   status           BookingStatus          @default(PENDING)
+  /// Follows `status` by a database trigger. Never write to it.
+  appointment      AppointmentStatus      @default(BOOKED)
   source           BookingSource          @default(ONLINE)
   priority         BookingPriority        @default(NORMAL)
   bookedBy         String?
@@ -374,6 +485,8 @@ model Booking {
   invoices         Invoice[]
   labOrders        LabOrder[]
   medicalRecord    MedicalRecord?
+  visit            Visit?
+  serviceRequest   ServiceRequest?
 
   @@index([patientProfileId])
   @@index([doctorId])
@@ -386,10 +499,10 @@ model Booking {
   @@index([doctorId, bookingDate, status])
   @@index([patientProfileId, status])
   @@index([bookingDate, status])
-  @@index([bookedBy], map: "bookings_bookedBy_fkey")
-  @@index([cancelledBy], map: "bookings_cancelledBy_fkey")
-  @@index([roomId], map: "bookings_roomId_fkey")
-  @@index([serviceId], map: "bookings_serviceId_fkey")
+  @@index([bookedBy])
+  @@index([cancelledBy])
+  @@index([roomId])
+  @@index([serviceId])
   @@map("bookings")
 }
 
@@ -423,8 +536,8 @@ model BookingQueue {
   updatedAt            DateTime  @updatedAt
   booking              Booking   @relation(fields: [bookingId], references: [id], onDelete: Cascade)
 
+  @@unique([doctorId, queueDate, queuePosition])
   @@index([doctorId, queueDate])
-  @@index([doctorId, queueDate, queuePosition])
   @@index([doctorId, queueDate, isPreBooked, scheduledTime])
   @@map("booking_queue")
 }
@@ -443,46 +556,75 @@ model BookingStatusHistory {
 
   @@index([bookingId])
   @@index([createdAt])
-  @@index([changedById], map: "booking_status_history_changedById_fkey")
+  @@index([changedById])
   @@map("booking_status_history")
 }
 
 model MedicalRecord {
-  id                 String              @id @default(uuid())
-  bookingId          String              @unique
-  patientProfileId   String
-  doctorId           String
-  visitStep          VisitStep           @default(SYMPTOMS_TAKEN)
-  version            Int                 @default(0)
-  bloodPressure      String?
-  heartRate          Int?
-  temperature        Decimal?            @db.Decimal(4, 1)
-  spO2               Int?
-  weightKg           Decimal?            @db.Decimal(5, 2)
-  heightCm           Decimal?            @db.Decimal(5, 1)
-  bmi                Decimal?            @db.Decimal(4, 1)
-  chiefComplaint     String?
-  additionalSymptoms String?
-  clinicalFindings   String?
-  doctorNotes        String?
-  medicalHistory     String?
-  allergies          String?
-  symptomsAt         DateTime?
-  diagnosisCode      String?
-  diagnosisName      String?
-  treatmentPlan      String?
-  followUpDate       DateTime?           @db.Date
-  followUpNote       String?
-  orderedAt          DateTime?
-  diagnosedAt        DateTime?
-  prescribedAt       DateTime?
-  isFinalized        Boolean             @default(false)
-  createdAt          DateTime            @default(now())
-  updatedAt          DateTime            @updatedAt
-  labOrders          LabOrder[]
-  booking            Booking             @relation(fields: [bookingId], references: [id])
-  prescription       Prescription?
-  visitServiceOrders VisitServiceOrder[]
+  id                   String                  @id @default(uuid())
+  /// Empty for a patient who came without a booking.
+  bookingId            String?                 @unique
+  visitId              String?                 @unique
+  patientProfileId     String
+  doctorId             String
+  /// Copy of the visit for the screens of before Phase 6. Written by VisitStore only.
+  visitStep            VisitStep               @default(SYMPTOMS_TAKEN)
+  version              Int                     @default(0)
+  bloodPressure        String?
+  heartRate            Int?
+  temperature          Decimal?                @db.Decimal(4, 1)
+  spO2                 Int?
+  weightKg             Decimal?                @db.Decimal(5, 2)
+  heightCm             Decimal?                @db.Decimal(5, 1)
+  bmi                  Decimal?                @db.Decimal(4, 1)
+  chiefComplaint       String?
+  additionalSymptoms   String?
+  clinicalFindings     String?
+  doctorNotes          String?
+  medicalHistory       String?
+  allergies            String?
+  symptomsAt           DateTime?
+  diagnosisCode        String?
+  diagnosisName        String?
+  treatmentPlan        String?
+  followUpDate         DateTime?               @db.Date
+  followUpNote         String?
+  orderedAt            DateTime?
+  diagnosedAt          DateTime?
+  prescribedAt         DateTime?
+  isFinalized          Boolean                 @default(false)
+  createdAt            DateTime                @default(now())
+  updatedAt            DateTime                @updatedAt
+  labOrders            LabOrder[]
+  booking              Booking?                @relation(fields: [bookingId], references: [id])
+  prescription         Prescription?
+  visitServiceOrders   VisitServiceOrder[]
+  // Form 15/BV-01. The reason for the visit is chiefComplaint, the personal history medicalHistory.
+  illnessHistory       String?
+  familyHistory        String?
+  respiratoryRate      Int?
+  /// What the doctor found per organ system: { heart: "...", lungs: "..." }. Keys: ORGAN_SYSTEMS.
+  organExam            Json?
+  preliminaryDiagnosis String?
+  /// [{ code, name }]
+  secondaryDiagnoses   Json?
+  advice               String?
+  outcome              VisitOutcome?
+  transferTo           String?
+  transferReason       String?
+  retention            RecordRetention         @default(ORDINARY)
+  /// From here on the content cannot change: a database trigger refuses it.
+  signedAt             DateTime?
+  signedById           String?
+  retainUntil          DateTime?               @db.Date
+  visit                Visit?                  @relation(fields: [visitId], references: [id])
+  snapshot             MedicalRecordSnapshot?
+  addenda              MedicalRecordAddendum[]
+  allPrescriptions     Prescription[]          @relation("RecordPrescriptions")
+  systolic             Int?
+  diastolic            Int?
+  /// Hospital, reason and what goes with the patient, as the transfer letter asks
+  transferLetter       Json?
 
   @@index([patientProfileId, createdAt(sort: Desc)])
   @@index([doctorId])
@@ -494,10 +636,18 @@ model MedicalRecord {
 model VisitServiceOrder {
   id                String             @id @default(uuid())
   medicalRecordId   String
-  serviceId         String
+  /// Empty for a test that was typed in by hand before the price list had it.
+  serviceId         String?
+  /// Name of the service when it was ordered. Filled in by a database trigger.
+  serviceName       String             @default("")
   patientProfileId  String
-  bookingId         String
+  bookingId         String?
+  visitId           String?
+  /// Copy of progress and payment for the screens of before Phase 6. Written by VisitStore only.
   status            ServiceOrderStatus @default(PENDING)
+  progress          OrderProgress      @default(ORDERED)
+  /// Who does the work: a technician (what used to be a lab order) or a doctor.
+  performerType     PerformerType      @default(DOCTOR)
   orderedBy         String
   performedBy       String?
   queueNumber       Int?
@@ -521,18 +671,51 @@ model VisitServiceOrder {
   medicalRecord     MedicalRecord      @relation(fields: [medicalRecordId], references: [id], onDelete: Cascade)
   performer         User?              @relation("PerformedBy", fields: [performedBy], references: [id])
   room              Room?              @relation("VSORoom", fields: [roomId], references: [id])
-  service           Service            @relation(fields: [serviceId], references: [id])
+  service           Service?           @relation(fields: [serviceId], references: [id])
+  note              String?
+  /// Taken here, analysed by another laboratory. Nobody has to wait for it.
+  sentOutTo         String?
+  expectedAt        DateTime?          @db.Date
+  notDoneReason     String?
+  redoReason        String?
+  resultById        String?
+  approvedById      String?
+  approvedAt        DateTime?
+  seenAt            DateTime?
+  visit             Visit?             @relation(fields: [visitId], references: [id])
+  /// Why a test is repeated in the same visit
+  repeatReason      String?
+  /// X-ray in spite of a possible pregnancy: why
+  radiationReason   String?
+  sampleCode        String?            @unique
+  sampledAt         DateTime?
+  sampledById       String?
+  sentOutAt         DateTime?
+  carrier           String?
+  /// Several pictures or files, besides `resultFileUrl`
+  files             String[]           @default([])
+  /// What was found before it was sent back, and why it was
+  previousResults   Json?
+  /// In words for the patient, by the doctor
+  explanation       String?
+  values            OrderResultValue[]
+  alert             CriticalAlert?
+  procedure         ProcedureRecord?
 
   @@index([medicalRecordId])
   @@index([patientProfileId])
   @@index([bookingId])
   @@index([status])
-  @@index([serviceId], map: "visit_service_orders_serviceId_fkey")
-  @@index([roomId], map: "visit_service_orders_roomId_fkey")
-  @@index([performedBy], map: "visit_service_orders_performedBy_fkey")
+  @@index([serviceId])
+  @@index([roomId])
+  @@index([performedBy])
+  @@index([visitId])
+  @@index([performerType, progress])
   @@map("visit_service_orders")
 }
 
+/// Not used any more: lab orders are rows of VisitServiceOrder, with the same ids.
+/// Kept until the screens of Phase 6 are live. See docs/adr/0001.
 model LabOrder {
   id                   String             @id @default(uuid())
   bookingId            String
@@ -560,14 +743,15 @@ model LabOrder {
 
   @@index([patientProfileId])
   @@index([medicalRecordId])
-  @@index([bookingId], map: "lab_orders_bookingId_fkey")
-  @@index([serviceId], map: "lab_orders_serviceId_fkey")
+  @@index([bookingId])
+  @@index([serviceId])
   @@index([doctorId])
   @@index([status])
   @@index([assignedTechnicianId])
   @@map("lab_orders")
 }
 
+/// Not used any more, see LabOrder.
 model LabResult {
   id             String   @id @default(uuid())
   labOrderId     String   @unique
@@ -583,47 +767,62 @@ model LabResult {
   recordedByUser User     @relation("RecordedByUser", fields: [recordedBy], references: [id])
 
   @@index([labOrderId])
-  @@index([recordedBy], map: "lab_results_recordedBy_fkey")
+  @@index([recordedBy])
   @@map("lab_results")
 }
 
+enum MedicineKind {
+  DRUG
+  SUPPLEMENT
+}
+
 model Medicine {
-  id                 String             @id @default(uuid())
-  code               String             @unique
+  id                 String                @id @default(uuid())
+  code               String                @unique
   genericName        String
   brandName          String?
   concentration      String?
   dosageForm         String?
-  defaultUnit        String             @default("viên")
-  defaultPrice       Decimal            @default(0.00) @db.Decimal(12, 2)
-  isActive           Boolean            @default(true)
-  stockQuantity      Int                @default(0)
-  notes              String?            @db.Text
-  registrationNumber String?            @map("registration_number")
-  ingredients        String?            @db.Text
-  sideEffects        String?            @db.Text @map("side_effects")
-  warnings           String?            @db.Text
-  manufacturerBrand  String?            @map("manufacturer_brand")
+  defaultUnit        String                @default("viên")
+  defaultPrice       Decimal               @default(0.00) @db.Decimal(12, 2)
+  isActive           Boolean               @default(true)
+  stockQuantity      Int                   @default(0)
+  /// Only a drug can be prescribed. Circular 26/2025 forbids supplements on a prescription
+  kind               MedicineKind          @default(DRUG)
+  notes              String?               @db.Text
+  registrationNumber String?               @map("registration_number")
+  ingredients        String?               @db.Text
+  sideEffects        String?               @map("side_effects") @db.Text
+  warnings           String?               @db.Text
+  manufacturerBrand  String?               @map("manufacturer_brand")
   country            String?
-  imagePath          String?            @map("image_path")
-  imageUrl           String?            @db.VarChar(512) @map("image_url")
-  sourceUrl          String?            @db.VarChar(512) @map("source_url")
-  sourceSite         String?            @map("source_site")
-  usage              String?            @db.Text
-  uses               String?            @db.Text
-  createdAt          DateTime           @default(now())
-  updatedAt          DateTime           @updatedAt
+  imagePath          String?               @map("image_path")
+  imageUrl           String?               @map("image_url") @db.VarChar(512)
+  sourceUrl          String?               @map("source_url") @db.VarChar(512)
+  sourceSite         String?               @map("source_site")
+  usage              String?               @db.Text
+  uses               String?               @db.Text
+  createdAt          DateTime              @default(now())
+  /// Filled in by a database trigger, see migration search_and_guards. Never write to it.
+  searchText         String                @default("")
+  updatedAt          DateTime              @updatedAt
   prescriptionItems  PrescriptionItem[]
+  translations       MedicineTranslation[]
+  batches            MedicineBatch[]
 
   @@index([genericName])
   @@index([code])
   @@index([isActive])
+  @@index([searchText(ops: raw("gin_trgm_ops"))], type: Gin)
   @@map("medicines")
 }
 
 model Prescription {
   id                    String             @id @default(uuid())
-  medicalRecordId       String             @unique
+  /// The record this is the current prescription of. Empty once it was replaced.
+  medicalRecordId       String?            @unique
+  /// The record it was written for. Never changes.
+  recordId              String?
   patientProfileId      String
   doctorId              String
   notes                 String?
@@ -635,12 +834,27 @@ model Prescription {
   createdAt             DateTime           @default(now())
   updatedAt             DateTime           @updatedAt
   items                 PrescriptionItem[]
-  medicalRecord         MedicalRecord      @relation(fields: [medicalRecordId], references: [id])
+  medicalRecord         MedicalRecord?     @relation(fields: [medicalRecordId], references: [id])
   pharmacyInvoice       Invoice?           @relation("PharmacyInvoice", fields: [pharmacyInvoiceId], references: [id])
+  /// 14 characters: 5 of the clinic, 7 random, "-C". Given when it is signed.
+  code                  String?            @unique
+  dispenseStatus        DispenseStatus     @default(WAITING)
+  signedAt              DateTime?
+  signedById            String?
+  replacesId            String?            @unique
+  replaceReason         String?
+  // Under 72 months these three must be on the prescription
+  weightKg              Decimal?           @db.Decimal(5, 2)
+  ageMonths             Int?
+  accompaniedBy         String?
+  record                MedicalRecord?     @relation("RecordPrescriptions", fields: [recordId], references: [id])
+  replaces              Prescription?      @relation("Replacement", fields: [replacesId], references: [id])
+  replacedBy            Prescription?      @relation("Replacement")
 
   @@index([patientProfileId])
+  @@index([recordId])
   @@index([medicalRecordId])
-  @@index([pharmacyInvoiceId], map: "prescriptions_pharmacyInvoiceId_fkey")
+  @@index([pharmacyInvoiceId])
   @@map("prescriptions")
 }
 
@@ -652,6 +866,11 @@ model PrescriptionItem {
   medicineName        String
   dosage              String
   frequency           String
+  /// Preset choices as codes, see common/constants/prescription-codes.const.ts.
+  /// `frequency` and `instructions` keep the words of the doctor.
+  routeCode           String?
+  frequencyCode       String?
+  timingCode          String?
   durationDays        Int?
   quantity            Int
   unit                String             @default("viên")
@@ -664,17 +883,25 @@ model PrescriptionItem {
   medicine            Medicine?          @relation(fields: [medicineId], references: [id])
   prescription        Prescription       @relation(fields: [prescriptionId], references: [id], onDelete: Cascade)
   visitServiceOrder   VisitServiceOrder? @relation(fields: [visitServiceOrderId], references: [id])
+  /// Why it is given although it matches an allergy of the patient
+  allergyReason       String?
+  /// Given together with a medicine it does not go with: why
+  interactionReason   String?
+  dispensed           StockMovement[]
 
   @@index([prescriptionId])
-  @@index([labOrderId], map: "prescription_items_labOrderId_fkey")
-  @@index([visitServiceOrderId], map: "prescription_items_visitServiceOrderId_fkey")
-  @@index([medicineId], map: "prescription_items_medicineId_fkey")
+  @@index([labOrderId])
+  @@index([visitServiceOrderId])
+  @@index([medicineId])
   @@map("prescription_items")
 }
 
+/// Worked out from the charges of the visit by visit-legacy.ts, for the screens and
+/// reports of before Phase 6. Only an invoice made before the patient arrived is its own.
 model Invoice {
   id               String         @id @default(uuid())
-  bookingId        String
+  bookingId        String?
+  visitId          String?
   patientProfileId String
   invoiceType      InvoiceType    @default(CONSULTATION)
   invoiceNumber    String         @unique
@@ -698,11 +925,13 @@ model Invoice {
   createdAt        DateTime       @default(now())
   updatedAt        DateTime       @updatedAt
   items            InvoiceItem[]
-  booking          Booking        @relation(fields: [bookingId], references: [id])
+  booking          Booking?       @relation(fields: [bookingId], references: [id])
   payments         Payment[]
   prescription     Prescription?  @relation("PharmacyInvoice")
+  visit            Visit?         @relation(fields: [visitId], references: [id])
 
   @@index([bookingId])
+  @@index([visitId])
   @@index([patientProfileId])
   @@index([invoiceType])
   @@index([status])
@@ -728,6 +957,7 @@ model InvoiceItem {
   labOrder            LabOrder?          @relation(fields: [labOrderId], references: [id])
   service             Service?           @relation(fields: [serviceId], references: [id])
   visitServiceOrder   VisitServiceOrder? @relation(fields: [visitServiceOrderId], references: [id])
+  charge              ChargeItem?
 
   @@index([invoiceId])
   @@index([serviceId])
@@ -752,7 +982,7 @@ model Payment {
 
   @@index([invoiceId])
   @@index([paidAt])
-  @@index([confirmedBy], map: "payments_confirmedBy_fkey")
+  @@index([confirmedBy])
   @@map("payments")
 }
 
@@ -763,6 +993,10 @@ model Notification {
   guestPhone   String?
   title        String
   content      String
+  /// What happened, and the values in the sentence. `title` and `content` are only the
+  /// text in the language of the recipient at that time: reading renders them again.
+  code         String?
+  params       Json?
   type         NotificationType
   channel      NotificationChannel
   isRead       Boolean             @default(false)
@@ -784,20 +1018,46 @@ model Notification {
   @@map("notifications")
 }
 
+/// A doctor opened the record of a patient who is not theirs. A clinical lead must review it.
+model EmergencyAccess {
+  id               String         @id @default(uuid())
+  userId           String
+  patientProfileId String
+  reason           String
+  expiresAt        DateTime
+  reviewedBy       String?
+  reviewedAt       DateTime?
+  reviewNote       String?
+  createdAt        DateTime       @default(now())
+  user             User           @relation("EmergencyAccessUser", fields: [userId], references: [id])
+  patientProfile   PatientProfile @relation(fields: [patientProfileId], references: [id])
+  reviewer         User?          @relation("EmergencyAccessReviewer", fields: [reviewedBy], references: [id])
+
+  @@index([userId, patientProfileId, expiresAt])
+  @@index([reviewedAt, createdAt])
+  @@map("emergency_accesses")
+}
+
+/// Rows can only be added. A database trigger refuses every change and deletion.
 model AuditLog {
-  id         String   @id @default(uuid())
-  actorId    String?
-  action     String
-  entityType String
-  entityId   String?
-  oldValue   Json?
-  newValue   Json?
-  ipAddress  String?
-  userAgent  String?
-  createdAt  DateTime @default(now())
-  actor      User?    @relation("ActorLogs", fields: [actorId], references: [id])
+  id               String   @id @default(uuid())
+  actorId          String?
+  /// The roles the person held at that moment, for example "DOCTOR,CLINICAL_LEAD".
+  actorRoles       String?
+  action           String
+  entityType       String
+  entityId         String?
+  /// Whose medical data was touched. Not a foreign key: the log outlives the profile.
+  patientProfileId String?
+  oldValue         Json?
+  newValue         Json?
+  ipAddress        String?
+  userAgent        String?
+  createdAt        DateTime @default(now())
+  actor            User?    @relation("ActorLogs", fields: [actorId], references: [id], onDelete: Restrict)
 
   @@index([entityType, entityId])
+  @@index([patientProfileId, createdAt(sort: Desc)])
   @@index([actorId, createdAt(sort: Desc)])
   @@index([createdAt])
   @@map("audit_logs")
@@ -818,7 +1078,7 @@ model SystemConfig {
   updatedByUser User?    @relation("UpdatedByUser", fields: [updatedBy], references: [id])
 
   @@index([category])
-  @@index([updatedBy], map: "system_configs_updatedBy_fkey")
+  @@index([updatedBy])
   @@map("system_configs")
 }
 
@@ -844,7 +1104,7 @@ model AiChatSession {
   @@index([userId, startedAt(sort: Desc)])
   @@index([outcome])
   @@index([startedAt])
-  @@index([bookingId], map: "ai_chat_sessions_bookingId_fkey")
+  @@index([bookingId])
   @@map("ai_chat_sessions")
 }
 
@@ -866,12 +1126,20 @@ model AiChatMessage {
   @@map("ai_chat_messages")
 }
 
-enum UserRole {
+enum AccountType {
   PATIENT
-  DOCTOR
+  STAFF
+}
+
+enum StaffRole {
   RECEPTIONIST
-  ADMIN
+  CASHIER
+  NURSE
+  DOCTOR
   TECHNICIAN
+  PHARMACIST
+  CLINICAL_LEAD
+  OWNER
 }
 
 enum Gender {
@@ -1077,4 +1345,1372 @@ enum OffDayStatus {
   PENDING
   APPROVED
   REJECTED
+}
+
+model ServiceTranslation {
+  serviceId        String
+  locale           String
+  name             String
+  description      String?
+  preparationNotes String?
+  updatedAt        DateTime @updatedAt
+  service          Service  @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+
+  @@id([serviceId, locale])
+  @@map("service_translations")
+}
+
+model CategoryTranslation {
+  categoryId  String
+  locale      String
+  name        String
+  description String?
+  updatedAt   DateTime @updatedAt
+  category    Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  @@id([categoryId, locale])
+  @@map("category_translations")
+}
+
+model RoomTranslation {
+  roomId    String
+  locale    String
+  name      String
+  notes     String?
+  updatedAt DateTime @updatedAt
+  room      Room     @relation(fields: [roomId], references: [id], onDelete: Cascade)
+
+  @@id([roomId, locale])
+  @@map("room_translations")
+}
+
+model DoctorProfileTranslation {
+  doctorProfileId String
+  locale          String
+  bio             String
+  updatedAt       DateTime      @updatedAt
+  doctorProfile   DoctorProfile @relation(fields: [doctorProfileId], references: [id], onDelete: Cascade)
+
+  @@id([doctorProfileId, locale])
+  @@map("doctor_profile_translations")
+}
+
+model MedicineTranslation {
+  medicineId  String
+  locale      String
+  usage       String?  @db.Text
+  uses        String?  @db.Text
+  sideEffects String?  @db.Text
+  warnings    String?  @db.Text
+  updatedAt   DateTime @updatedAt
+  medicine    Medicine @relation(fields: [medicineId], references: [id], onDelete: Cascade)
+
+  @@id([medicineId, locale])
+  @@map("medicine_translations")
+}
+
+// ── Visit core, see docs/adr/0001 ────────────────────────────────────────
+
+/// One person coming to the clinic once, with or without a booking.
+/// status, station and doctors change only through VisitStore.
+model Visit {
+  id                String              @id @default(uuid())
+  code              String              @unique
+  bookingId         String?             @unique
+  patientProfileId  String
+  /// Signs the record. Changes when the visit is handed over.
+  doctorId          String
+  /// Whose waiting list the patient is on, or who is examining them now.
+  currentDoctorId   String
+  visitDate         DateTime            @db.Date
+  status            VisitStatus         @default(OPEN)
+  station           VisitStation        @default(WAITING_DOCTOR)
+  /// When the patient came to this station. The queue sorts by it.
+  stationSince      DateTime            @default(now())
+  urgent            Boolean             @default(false)
+  priorityReason    PriorityReason?
+  /// Pregnant: null when nobody asked.
+  pregnant          Boolean?
+  pausedAt          DateTime?
+  missedCalls       Int                 @default(0)
+  /// Why the patient came, in their own words. With an appointment: see there.
+  patientNotes      String?
+  /// The patient came for named services, not for a consultation.
+  directService     Boolean             @default(false)
+  arrivedAt         DateTime            @default(now())
+  /// First time a doctor took the patient.
+  seenAt            DateTime?
+  signedAt          DateTime?
+  endedAt           DateTime?
+  endReason         String?
+  version           Int                 @default(0)
+  createdById       String?
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime            @updatedAt
+  booking           Booking?            @relation(fields: [bookingId], references: [id])
+  patientProfile    PatientProfile      @relation(fields: [patientProfileId], references: [id])
+  doctor            User                @relation("VisitDoctorInCharge", fields: [doctorId], references: [id])
+  currentDoctor     User                @relation("VisitCurrentDoctor", fields: [currentDoctorId], references: [id])
+  medicalRecord     MedicalRecord?
+  orders            VisitServiceOrder[]
+  charges           ChargeItem[]
+  receipts          Receipt[]
+  doctors           VisitDoctor[]
+  events            VisitEvent[]
+  invoices          Invoice[]
+  discountRequests  DiscountRequest[]
+  diseaseReports    DiseaseReport[]
+  medicineQuestions MedicineQuestion[]
+  reads             VisitRead[]
+
+  @@index([patientProfileId, visitDate])
+  @@index([currentDoctorId, visitDate, status])
+  @@index([doctorId, visitDate])
+  @@index([visitDate, status, station])
+  @@map("visits")
+}
+
+/// What happened in a visit, in order. Rows are never changed.
+model VisitEvent {
+  id        String   @id @default(uuid())
+  visitId   String
+  type      String
+  actorId   String?
+  detail    Json?
+  createdAt DateTime @default(now())
+  visit     Visit    @relation(fields: [visitId], references: [id], onDelete: Cascade)
+
+  @@index([visitId, createdAt])
+  @@map("visit_events")
+}
+
+/// Every doctor who takes part in the visit.
+model VisitDoctor {
+  id          String            @id @default(uuid())
+  visitId     String
+  doctorId    String
+  role        VisitDoctorRole
+  status      VisitDoctorStatus @default(WAITING)
+  /// Has had the patient in the room
+  seen        Boolean           @default(false)
+  invitedById String?
+  question    String?
+  notes       String?
+  signedAt    DateTime?
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+  visit       Visit             @relation(fields: [visitId], references: [id], onDelete: Cascade)
+  doctor      User              @relation("VisitDoctors", fields: [doctorId], references: [id])
+
+  @@unique([visitId, doctorId])
+  @@index([doctorId])
+  @@map("visit_doctors")
+}
+
+/// One line the patient pays. Whole dong. amount = listPrice - discount.
+model ChargeItem {
+  id             String        @id @default(uuid())
+  visitId        String
+  kind           ChargeKind
+  /// The order, the prescription item or the doctor this pays for
+  refId          String?
+  name           String
+  quantity       Int           @default(1)
+  /// For the whole quantity, fixed when the line is made: a trigger refuses a change
+  listPrice      Int
+  discount       Int           @default(0)
+  discountReason String?
+  discountById   String?
+  amount         Int
+  status         ChargeStatus  @default(UNPAID)
+  /// Paid for something that will not be done: the cashier has to give it back
+  refundDue      Boolean       @default(false)
+  invoiceItemId  String?       @unique
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+  visit          Visit         @relation(fields: [visitId], references: [id])
+  invoiceItem    InvoiceItem?  @relation(fields: [invoiceItemId], references: [id], onDelete: SetNull)
+  receiptLines   ReceiptLine[]
+
+  @@index([visitId])
+  @@index([status])
+  @@index([refId])
+  @@map("charge_items")
+}
+
+/// One payment or one refund, with its own number. Rows are never changed.
+model Receipt {
+  id             String         @id @default(uuid())
+  number         String         @unique
+  visitId        String
+  kind           ReceiptKind
+  method         PaymentMethod
+  amount         Int
+  transactionRef String?
+  note           String?
+  createdById    String
+  createdAt      DateTime       @default(now())
+  visit          Visit          @relation(fields: [visitId], references: [id])
+  createdBy      User           @relation("ReceiptsMade", fields: [createdById], references: [id])
+  lines          ReceiptLine[]
+  /// The same key twice is one payment, not two
+  idempotencyKey String?        @unique
+  shiftId        String?
+  cashGiven      Int?
+  shift          CashShift?     @relation(fields: [shiftId], references: [id])
+  prints         ReceiptPrint[]
+
+  @@index([visitId])
+  @@index([createdAt])
+  @@index([createdById])
+  @@map("receipts")
+}
+
+model ReceiptLine {
+  id        String          @id @default(uuid())
+  receiptId String
+  chargeId  String
+  name      String
+  quantity  Int
+  listPrice Int
+  discount  Int
+  amount    Int
+  receipt   Receipt         @relation(fields: [receiptId], references: [id])
+  charge    ChargeItem      @relation(fields: [chargeId], references: [id])
+  taxLine   TaxInvoiceLine?
+
+  @@index([receiptId])
+  @@index([chargeId])
+  @@map("receipt_lines")
+}
+
+model PatientAllergy {
+  id               String         @id @default(uuid())
+  patientProfileId String
+  substance        String
+  reaction         String?
+  source           AllergySource
+  /// From old free text or from the patient alone: a doctor or nurse has to check it
+  needsConfirming  Boolean        @default(false)
+  confirmedById    String?
+  confirmedAt      DateTime?
+  createdById      String?
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+  patientProfile   PatientProfile @relation(fields: [patientProfileId], references: [id], onDelete: Cascade)
+
+  @@index([patientProfileId])
+  @@map("patient_allergies")
+}
+
+/// The record exactly as it was signed. Rows are never changed.
+model MedicalRecordSnapshot {
+  id              String        @id @default(uuid())
+  medicalRecordId String        @unique
+  content         Json
+  /// SHA-256 of the content, see record-seal.ts
+  hash            String
+  signedById      String
+  signedAt        DateTime
+  medicalRecord   MedicalRecord @relation(fields: [medicalRecordId], references: [id])
+
+  @@map("medical_record_snapshots")
+}
+
+/// Something added after signing, with its own signature. Rows are never changed.
+model MedicalRecordAddendum {
+  id              String        @id @default(uuid())
+  medicalRecordId String
+  reason          String
+  content         String
+  hash            String
+  signedById      String
+  signedAt        DateTime
+  medicalRecord   MedicalRecord @relation(fields: [medicalRecordId], references: [id])
+
+  @@index([medicalRecordId])
+  @@map("medical_record_addenda")
+}
+
+enum AppointmentStatus {
+  BOOKED
+  ARRIVED
+  CANCELLED
+  NO_SHOW
+}
+
+enum VisitStatus {
+  OPEN
+  CLINICALLY_FINISHED
+  CLOSED
+  LEFT_EARLY
+}
+
+enum VisitStation {
+  WAITING_VITALS
+  WAITING_DOCTOR
+  WITH_DOCTOR
+  DIAGNOSTICS
+  AWAITING_CONCLUSION
+  CHECKOUT
+  GONE_HOME
+}
+
+enum PriorityReason {
+  AGE_75
+  UNDER_6
+  PREGNANT
+  OTHER
+}
+
+enum VisitDoctorRole {
+  IN_CHARGE
+  INVITED
+}
+
+enum VisitDoctorStatus {
+  WAITING
+  EXAMINING
+  SIGNED
+  CANCELLED
+}
+
+enum OrderProgress {
+  ORDERED
+  IN_PROGRESS
+  AWAITING_APPROVAL
+  APPROVED
+  SEEN
+  NOT_DONE
+}
+
+enum ChargeKind {
+  CONSULTATION
+  SERVICE
+  PROCEDURE
+  MEDICINE
+  OTHER
+}
+
+enum ChargeStatus {
+  UNPAID
+  PAID
+  OWED
+  REFUNDED
+  DROPPED
+}
+
+enum ReceiptKind {
+  PAYMENT
+  REFUND
+}
+
+enum DispenseStatus {
+  WAITING
+  READY
+  DISPENSED
+  ELSEWHERE
+}
+
+enum AllergyStatus {
+  UNKNOWN
+  NONE
+  KNOWN
+}
+
+enum AllergySource {
+  PATIENT
+  STAFF
+  OLD_TEXT
+}
+
+enum VisitOutcome {
+  STABLE_HOME
+  IMPROVED_OUTPATIENT
+  UNCHANGED
+  WORSE_TRANSFERRED
+  PATIENT_REQUEST
+}
+
+/// How long the record is kept: 10, 20 or 30 years
+enum RecordRetention {
+  ORDINARY
+  ACCIDENT
+  DEATH
+}
+
+// ── Phase 6: staff screens ───────────────────────────────────────────────
+
+/// One measured value of a test, with the range that is normal in this clinic.
+model ServiceParameter {
+  id                 String    @id @default(uuid())
+  serviceId          String
+  code               String
+  name               String
+  nameEn             String?
+  unit               String
+  low                Decimal?  @db.Decimal(12, 3)
+  high               Decimal?  @db.Decimal(12, 3)
+  /// Beyond these the doctor is called at once
+  criticalLow        Decimal?  @db.Decimal(12, 3)
+  criticalHigh       Decimal?  @db.Decimal(12, 3)
+  /// The clinical lead signed the two limits above. Until then they raise no alarm
+  criticalSignedAt   DateTime?
+  criticalSignedById String?
+  sortOrder          Int       @default(0)
+  service            Service   @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+
+  @@unique([serviceId, code])
+  @@map("service_parameters")
+}
+
+enum ValueFlag {
+  NORMAL
+  LOW
+  HIGH
+  CRITICAL_LOW
+  CRITICAL_HIGH
+}
+
+/// The range is copied: a new range list never changes an old result.
+model OrderResultValue {
+  id        String            @id @default(uuid())
+  orderId   String
+  code      String
+  name      String
+  nameEn    String?
+  unit      String
+  low       Decimal?          @db.Decimal(12, 3)
+  high      Decimal?          @db.Decimal(12, 3)
+  value     Decimal           @db.Decimal(12, 3)
+  flag      ValueFlag         @default(NORMAL)
+  sortOrder Int               @default(0)
+  order     VisitServiceOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@unique([orderId, code])
+  @@map("order_result_values")
+}
+
+/// A result that cannot wait. Open until a doctor says they know.
+model CriticalAlert {
+  id               String            @id @default(uuid())
+  orderId          String            @unique
+  visitId          String
+  doctorId         String
+  finding          String
+  raisedAt         DateTime          @default(now())
+  raisedById       String
+  /// The call: to whom, how, and whether they read it back
+  calledAt         DateTime?
+  calledById       String?
+  calledTo         String?
+  calledHow        String?
+  readBack         Boolean           @default(false)
+  acknowledgedAt   DateTime?
+  acknowledgedById String?
+  /// What the doctor does about it
+  action           String?
+  /// Nobody answered in time: the clinical lead was told
+  escalatedAt      DateTime?
+  order            VisitServiceOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([acknowledgedAt, raisedAt])
+  @@index([doctorId])
+  @@map("critical_alerts")
+}
+
+model ProcedureRecord {
+  id               String              @id @default(uuid())
+  orderId          String              @unique
+  consentBy        String?
+  consentRelation  String?
+  note             String?
+  doneAt           DateTime            @default(now())
+  doneById         String
+  observeUntil     DateTime?
+  endedAt          DateTime?
+  endedById        String?
+  endedEarlyReason String?
+  reaction         String?
+  order            VisitServiceOrder   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  medicines        ProcedureMedicine[]
+
+  @@map("procedure_records")
+}
+
+model ProcedureMedicine {
+  id          String          @id @default(uuid())
+  procedureId String
+  name        String
+  dose        String?
+  lot         String?
+  expiry      DateTime?       @db.Date
+  procedure   ProcedureRecord @relation(fields: [procedureId], references: [id], onDelete: Cascade)
+
+  @@map("procedure_medicines")
+}
+
+enum IncidentKind {
+  DRUG_REACTION
+  MEDICATION_ERROR
+  WRONG_IDENTITY
+  PROCEDURE
+  FALL
+  EQUIPMENT
+  OTHER
+}
+
+enum IncidentStatus {
+  OPEN
+  CLOSED
+}
+
+/// Levels A to I of circular 43/2018.
+model Incident {
+  id               String         @id @default(uuid())
+  number           String         @unique
+  kind             IncidentKind
+  level            String
+  visitId          String?
+  orderId          String?
+  patientProfileId String?
+  what             String
+  place            String?
+  /// Name and batch, for a reaction to a medicine
+  medicine         String?
+  suggestion       String?
+  toldDoctor       Boolean        @default(false)
+  toldPatient      Boolean        @default(false)
+  toldFamily       Boolean        @default(false)
+  witness          String?
+  action           String?
+  happenedAt       DateTime       @default(now())
+  reportedById     String
+  status           IncidentStatus @default(OPEN)
+  createdAt        DateTime       @default(now())
+  /// First opened by the clinical lead
+  seenAt           DateTime?
+  /// Level as it was reported, kept when the lead judges differently
+  reportedLevel    String?
+  /// Serious ones have to be phoned through within the hour
+  calledAt         DateTime?
+  calledTo         String?
+  calledById       String?
+  cause            String?
+  prevention       String?
+  responsibleId    String?
+  dueOn            DateTime?      @db.Date
+  /// The report on paper, or to the drug reaction centre
+  sentOn           DateTime?      @db.Date
+  sentTo           String?
+  closedAt         DateTime?
+  closedById       String?
+
+  @@index([status])
+  @@map("incidents")
+}
+
+enum RequestStatus {
+  WAITING
+  CONFIRMED
+  REVIEWED
+  CANCELLED
+}
+
+/// What a patient asks for online. A wish, not an order: a doctor decides.
+model ServiceRequest {
+  id               String               @id @default(uuid())
+  bookingId        String               @unique
+  patientProfileId String
+  hasSymptoms      Boolean?
+  mayBePregnant    Boolean?
+  hasDiabetes      Boolean?
+  note             String?
+  status           RequestStatus        @default(WAITING)
+  confirmedAt      DateTime?
+  confirmedById    String?
+  /// What was said on the phone, when the answers ask for a call
+  callNote         String?
+  cancelReason     String?
+  createdAt        DateTime             @default(now())
+  booking          Booking              @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  items            ServiceRequestItem[]
+
+  @@index([status])
+  @@map("service_requests")
+}
+
+enum RequestDecision {
+  WAITING
+  APPROVED
+  CHANGED
+  POSTPONED
+  DECLINED
+  CANCELLED
+}
+
+model ServiceRequestItem {
+  id                 String          @id @default(uuid())
+  requestId          String
+  serviceId          String
+  name               String
+  /// The price on the day it was asked for: approved at this price
+  price              Int
+  decision           RequestDecision @default(WAITING)
+  changedToServiceId String?
+  changedToName      String?
+  reason             String?
+  decidedById        String?
+  decidedAt          DateTime?
+  request            ServiceRequest  @relation(fields: [requestId], references: [id], onDelete: Cascade)
+
+  @@unique([requestId, serviceId])
+  @@map("service_request_items")
+}
+
+enum CallKind {
+  DOCTOR_AWAY
+  REMINDER
+  FOLLOW_UP
+  NO_SHOW
+}
+
+enum CallResult {
+  WILL_COME
+  RESCHEDULED
+  CANCELLED
+  BOOKED
+  WILL_CALL
+  NO_THANKS
+  STOP_CALLING
+  NO_ANSWER
+  TEXT_SENT
+}
+
+/// Somebody the desk has to call.
+model CallTask {
+  id               String        @id @default(uuid())
+  kind             CallKind
+  /// What it is about, for example FOLLOW_UP:<record id>. Keeps it from being made twice
+  key              String        @unique
+  patientProfileId String
+  bookingId        String?
+  doctorId         String?
+  leaveId          String?
+  dueDate          DateTime      @db.Date
+  doneAt           DateTime?
+  result           CallResult?
+  createdAt        DateTime      @default(now())
+  attempts         CallAttempt[]
+
+  @@index([doneAt, dueDate])
+  @@index([patientProfileId])
+  @@map("call_tasks")
+}
+
+model CallAttempt {
+  id        String     @id @default(uuid())
+  taskId    String
+  result    CallResult
+  note      String?
+  byId      String
+  createdAt DateTime   @default(now())
+  task      CallTask   @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@index([taskId])
+  @@map("call_attempts")
+}
+
+enum DayPart {
+  MORNING
+  AFTERNOON
+}
+
+enum LeaveStatus {
+  PENDING
+  APPROVED
+  REFUSED
+  WITHDRAWN
+}
+
+/// Time off. Without a doctor the whole clinic is closed.
+model DoctorLeave {
+  id            String      @id @default(uuid())
+  doctorId      String?
+  fromDate      DateTime    @db.Date
+  toDate        DateTime    @db.Date
+  /// Empty: the whole day
+  part          DayPart?
+  reason        String
+  status        LeaveStatus @default(PENDING)
+  requestedById String
+  decidedById   String?
+  decidedAt     DateTime?
+  refuseReason  String?
+  createdAt     DateTime    @default(now())
+
+  @@index([doctorId, fromDate])
+  @@index([status])
+  @@map("doctor_leaves")
+}
+
+model PatientRelative {
+  id               String         @id @default(uuid())
+  patientProfileId String
+  fullName         String
+  relation         String
+  phone            String?
+  isGuardian       Boolean        @default(false)
+  createdAt        DateTime       @default(now())
+  patientProfile   PatientProfile @relation(fields: [patientProfileId], references: [id], onDelete: Cascade)
+
+  @@index([patientProfileId])
+  @@map("patient_relatives")
+}
+
+/// Two profiles of one person made one. Holds what is needed to take it back.
+model PatientMerge {
+  id         String    @id @default(uuid())
+  keptId     String
+  goneId     String
+  goneCode   String
+  reason     String
+  /// Values of the kept profile before, and the ids that moved, by table
+  before     Json
+  moved      Json
+  createdAt  DateTime  @default(now())
+  byId       String
+  undoneAt   DateTime?
+  undoneById String?
+
+  @@index([goneCode])
+  @@map("patient_merges")
+}
+
+/// Somebody looked: alike, but not the same person. The smaller id is `oneId`.
+model NotDuplicate {
+  oneId     String
+  otherId   String
+  byId      String
+  createdAt DateTime @default(now())
+
+  @@id([oneId, otherId])
+  @@map("not_duplicates")
+}
+
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  REFUSED
+  DROPPED
+}
+
+/// More than the cashier may give: the owner decides.
+model DiscountRequest {
+  id            String         @id @default(uuid())
+  visitId       String
+  percent       Int
+  reason        String
+  note          String?
+  status        ApprovalStatus @default(PENDING)
+  requestedById String
+  createdAt     DateTime       @default(now())
+  decidedById   String?
+  decidedAt     DateTime?
+  visit         Visit          @relation(fields: [visitId], references: [id], onDelete: Cascade)
+
+  @@index([status])
+  @@index([visitId])
+  @@map("discount_requests")
+}
+
+model ReceiptPrint {
+  id        String   @id @default(uuid())
+  receiptId String
+  byId      String
+  createdAt DateTime @default(now())
+  receipt   Receipt  @relation(fields: [receiptId], references: [id])
+
+  @@index([receiptId])
+  @@map("receipt_prints")
+}
+
+enum ShiftStatus {
+  OPEN
+  CLOSED
+  HANDED_OVER
+}
+
+model CashShift {
+  id               String      @id @default(uuid())
+  number           String      @unique
+  cashierId        String
+  status           ShiftStatus @default(OPEN)
+  openedAt         DateTime    @default(now())
+  openingCash      Int
+  /// What the last shift left, and why this one starts with another amount
+  expectedOpening  Int
+  openingNote      String?
+  closedAt         DateTime?
+  /// { "500000": 3, … }
+  denominations    Json?
+  countedCash      Int?
+  expectedCash     Int?
+  countedTransfer  Int?
+  expectedTransfer Int?
+  countedCard      Int?
+  expectedCard     Int?
+  differenceReason String?
+  leftInDrawer     Int?
+  receiverId       String?
+  receivedAt       DateTime?
+  receipts         Receipt[]
+
+  @@index([cashierId, status])
+  @@map("cash_shifts")
+}
+
+enum TaxInvoiceKind {
+  SINGLE
+  DAILY
+  ADJUSTMENT
+  REPLACEMENT
+}
+
+enum TaxInvoiceStatus {
+  WAITING
+  SENT
+  REPLACED
+}
+
+/// The legal invoice. Sent to the provider in Phase 9, INT-03; until then it waits.
+model TaxInvoice {
+  id             String           @id @default(uuid())
+  number         String           @unique
+  kind           TaxInvoiceKind
+  status         TaxInvoiceStatus @default(WAITING)
+  day            DateTime         @db.Date
+  visitId        String?
+  buyerName      String?
+  buyerTaxCode   String?
+  buyerAddress   String?
+  buyerEmail     String?
+  /// Negative on an adjustment for money given back
+  amount         Int
+  reason         String?
+  originalId     String?
+  createdById    String
+  createdAt      DateTime         @default(now())
+  /// Given by the provider once it has the invoice
+  officialNumber String?
+  authorityCode  String?
+  lookupCode     String?
+  issuedAt       DateTime?
+  original       TaxInvoice?      @relation("Correction", fields: [originalId], references: [id])
+  corrections    TaxInvoice[]     @relation("Correction")
+  lines          TaxInvoiceLine[]
+
+  @@index([day])
+  @@index([visitId])
+  @@map("tax_invoices")
+}
+
+/// Unique by receipt line: nothing is invoiced twice.
+model TaxInvoiceLine {
+  id            String       @id @default(uuid())
+  invoiceId     String
+  receiptLineId String?      @unique
+  name          String
+  quantity      Int          @default(1)
+  amount        Int
+  invoice       TaxInvoice   @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  receiptLine   ReceiptLine? @relation(fields: [receiptLineId], references: [id])
+
+  @@map("tax_invoice_lines")
+}
+
+enum InteractionLevel {
+  WARN
+  BLOCK
+}
+
+/// Two substances that do not go together. The text key is translated by the screens.
+model DrugInteraction {
+  id     String           @id @default(uuid())
+  one    String
+  other  String
+  level  InteractionLevel @default(WARN)
+  effect String
+
+  @@unique([one, other])
+  @@map("drug_interactions")
+}
+
+/// Diseases to report to the commune health station within 24 hours.
+model NotifiableDisease {
+  code     String  @id
+  name     String
+  /// Taken off the list by the clinical lead. The row stays, so it can come back
+  isActive Boolean @default(true)
+
+  @@map("notifiable_diseases")
+}
+
+enum DiseaseCertainty {
+  SUSPECTED
+  CONFIRMED
+}
+
+model DiseaseReport {
+  id              String            @id @default(uuid())
+  visitId         String
+  code            String
+  name            String
+  detectedAt      DateTime          @default(now())
+  detectedById    String
+  reportedAt      DateTime?
+  reportedById    String?
+  reportedHow     String?
+  onsetOn         DateTime?         @db.Date
+  certainty       DiseaseCertainty?
+  /// Contacts, travel, other cases around the patient
+  exposure        String?
+  receivedBy      String?
+  /// Number of the case in the national surveillance system
+  caseCode        String?
+  caseCodeAt      DateTime?
+  caseCodeById    String?
+  /// The diagnosis changed before anybody reported it
+  withdrawnAt     DateTime?
+  withdrawnReason String?
+  withdrawnById   String?
+  /// The diagnosis changed after the station knew: what they were told then
+  correctedAt     DateTime?
+  correction      String?
+  correctedById   String?
+  /// Four hours before the deadline somebody was reminded
+  remindedAt      DateTime?
+  visit           Visit             @relation(fields: [visitId], references: [id], onDelete: Cascade)
+
+  @@unique([visitId, code])
+  @@index([reportedAt])
+  @@map("disease_reports")
+}
+
+model MedicineBatch {
+  id           String          @id @default(uuid())
+  medicineId   String
+  lot          String
+  /// Unknown for the stock that was there before batches
+  expiry       DateTime?       @db.Date
+  quantity     Int
+  supplierBill String?
+  receivedAt   DateTime        @default(now())
+  receivedById String?
+  /// Recalled: nobody hands it out
+  heldAt       DateTime?
+  heldById     String?
+  holdReason   String?
+  holdDocument String?
+  medicine     Medicine        @relation(fields: [medicineId], references: [id], onDelete: Cascade)
+  movements    StockMovement[]
+  recallCalls  RecallCall[]
+
+  @@unique([medicineId, lot])
+  @@index([expiry])
+  @@map("medicine_batches")
+}
+
+enum StockMovementKind {
+  OPENING
+  RECEIVED
+  DISPENSED
+  COUNTED
+  WRITTEN_OFF
+}
+
+/// Everything that changed a batch. Written once.
+model StockMovement {
+  id                 String            @id @default(uuid())
+  batchId            String
+  kind               StockMovementKind
+  /// Negative when it leaves the shelf
+  quantity           Int
+  prescriptionItemId String?
+  visitId            String?
+  reason             String?
+  byId               String?
+  createdAt          DateTime          @default(now())
+  batch              MedicineBatch     @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  prescriptionItem   PrescriptionItem? @relation(fields: [prescriptionItemId], references: [id])
+
+  @@index([batchId])
+  @@index([visitId])
+  @@map("stock_movements")
+}
+
+/// A recipient of a recalled batch who was told.
+model RecallCall {
+  id               String        @id @default(uuid())
+  batchId          String
+  patientProfileId String
+  reached          Boolean
+  note             String?
+  byId             String
+  createdAt        DateTime      @default(now())
+  batch            MedicineBatch @relation(fields: [batchId], references: [id], onDelete: Cascade)
+
+  @@index([batchId])
+  @@map("recall_calls")
+}
+
+/// The pharmacy asks the doctor for another medicine.
+model MedicineQuestion {
+  id             String    @id @default(uuid())
+  visitId        String
+  prescriptionId String
+  medicineName   String
+  question       String
+  askedById      String
+  createdAt      DateTime  @default(now())
+  answer         String?
+  answeredById   String?
+  answeredAt     DateTime?
+  visit          Visit     @relation(fields: [visitId], references: [id], onDelete: Cascade)
+
+  @@index([visitId])
+  @@map("medicine_questions")
+}
+
+/// The clinical lead signs what the alarms rely on. Rows are never changed.
+model SignOff {
+  id         String   @id @default(uuid())
+  /// CRITICAL_LIMITS or NOTIFIABLE_DISEASES
+  subject    String
+  /// What was signed, as it was
+  content    Json
+  signedById String
+  signedAt   DateTime @default(now())
+
+  @@index([subject, signedAt(sort: Desc)])
+  @@map("sign_offs")
+}
+
+enum PricedKind {
+  SERVICE
+  MEDICINE
+  CONSULTATION
+}
+
+/// What something costs from a day on. The price in the catalogue follows it.
+model PriceChange {
+  id            String     @id @default(uuid())
+  kind          PricedKind
+  /// The service, the medicine or, for a consultation, the doctor
+  refId         String
+  price         Decimal    @db.Decimal(12, 2)
+  previousPrice Decimal?   @db.Decimal(12, 2)
+  effectiveFrom DateTime   @db.Date
+  appliedAt     DateTime?
+  cancelledAt   DateTime?
+  createdById   String?
+  createdAt     DateTime   @default(now())
+
+  @@index([kind, refId, effectiveFrom])
+  @@index([appliedAt, effectiveFrom])
+  @@map("price_changes")
+}
+
+/// Something on the list of records to look at was looked at.
+model ReviewMark {
+  id           String   @id @default(uuid())
+  /// Kind of finding and what it is about, for example "RESULT_UNSEEN:<visit id>"
+  key          String   @unique
+  reviewedById String
+  reviewedAt   DateTime @default(now())
+
+  @@map("review_marks")
+}
+
+enum DataRequestKind {
+  ACCESS
+  COPY
+  CORRECT
+  DELETE
+  RESTRICT
+  WITHDRAW_CONSENT
+}
+
+enum DataRequestStatus {
+  OPEN
+  DONE
+  REFUSED
+}
+
+/// A patient uses a right the data protection law gives them.
+model DataRequest {
+  id               String            @id @default(uuid())
+  number           String            @unique
+  patientProfileId String
+  kind             DataRequestKind
+  detail           String
+  receivedAt       DateTime          @default(now())
+  dueOn            DateTime          @db.Date
+  status           DataRequestStatus @default(OPEN)
+  /// What was done, or why not
+  result           String?
+  createdById      String?
+  resolvedById     String?
+  resolvedAt       DateTime?
+  patientProfile   PatientProfile    @relation(fields: [patientProfileId], references: [id])
+
+  @@index([status, dueOn])
+  @@index([patientProfileId])
+  @@map("data_requests")
+}
+
+/// Paperwork the clinic has to have. The list itself is in duties.ts.
+model DutyMark {
+  key      String   @id
+  doneById String
+  doneAt   DateTime @default(now())
+
+  @@map("duty_marks")
+}
+
+// ── Phase 8: patient area ────────────────────────────────────────────────
+
+enum FamilyLinkStatus {
+  WAITING
+  VERIFIED
+  REFUSED
+}
+
+/// An account that looks after somebody else. It opens their record only after
+/// the front desk has seen the papers of both, see canOpenRelative().
+model FamilyLink {
+  id               String           @id @default(uuid())
+  userId           String
+  patientProfileId String
+  /// What the relative is to the account holder: CHILD, MOTHER...
+  relation         String
+  status           FamilyLinkStatus @default(WAITING)
+  /// What the front desk compared, or why it said no
+  note             String?
+  /// From 18 on the relative has to agree in person
+  agreedAt         DateTime?
+  decidedById      String?
+  decidedAt        DateTime?
+  createdAt        DateTime         @default(now())
+  user             User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  patientProfile   PatientProfile   @relation(fields: [patientProfileId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([patientProfileId])
+  @@index([status])
+  @@map("family_links")
+}
+
+enum ConsentPurpose {
+  DATA_NOTICE
+  REMINDERS
+  STATISTICS
+}
+
+/// Every yes and every withdrawal. What counts now is on the profile.
+model Consent {
+  id               String         @id @default(uuid())
+  patientProfileId String
+  purpose          ConsentPurpose
+  given            Boolean
+  /// The patient, or whoever at the clinic wrote it down
+  byId             String?
+  createdAt        DateTime       @default(now())
+  patientProfile   PatientProfile @relation(fields: [patientProfileId], references: [id], onDelete: Cascade)
+
+  @@index([patientProfileId, createdAt])
+  @@map("consents")
+}
+
+/// A one-time code for a phone number. There may be no account behind it.
+model PhoneCode {
+  id         String    @id @default(uuid())
+  phone      String
+  codeHash   String
+  ipAddress  String?
+  attempts   Int       @default(0)
+  expiresAt  DateTime
+  usedAt     DateTime?
+  /// Lets somebody without an account register, once, after the right code
+  ticketHash String?   @unique
+  createdAt  DateTime  @default(now())
+
+  @@index([phone, createdAt])
+  @@index([ipAddress, createdAt])
+  @@map("phone_codes")
+}
+
+enum MessageChannel {
+  SMS
+  ZALO
+}
+
+/// What the message simulator would have sent. Read at /dev/messages, never in production.
+model SimulatedMessage {
+  id        String         @id @default(uuid())
+  phone     String
+  channel   MessageChannel @default(SMS)
+  kind      String
+  text      String
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+  @@map("simulated_messages")
+}
+
+/// The patient has opened this visit, with everything approved until then
+model VisitRead {
+  id      String   @id @default(uuid())
+  userId  String
+  visitId String
+  readAt  DateTime @default(now())
+  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  visit   Visit    @relation(fields: [visitId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, visitId])
+  @@index([visitId])
+  @@map("visit_reads")
+}
+
+/// A television in a waiting room. It has a key of its own instead of an account.
+model DisplayScreen {
+  id            String    @id @default(uuid())
+  name          String    @unique
+  /// Typed on the television once, then of no use
+  codeHash      String?   @unique
+  codeExpiresAt DateTime?
+  keyHash       String?   @unique
+  openedAt      DateTime?
+  lastSeenAt    DateTime?
+  createdById   String
+  createdAt     DateTime  @default(now())
+
+  @@map("display_screens")
+}
+
+// ── Connections to other systems, see docs/adr/0002 ──────────────────────
+
+enum JobKind {
+  SIGN_RECORD
+  SIGN_PRESCRIPTION
+  SEND_PRESCRIPTION
+  SEND_INVOICE
+  SEND_MESSAGE
+  SIGN_ADDENDUM
+}
+
+enum JobStatus {
+  /// Not sent yet, or the last try failed and another follows
+  WAITING
+  DONE
+  /// The other side said no. Somebody has to put something right first
+  REFUSED
+}
+
+/// Something another system has to hear about. Written in the same transaction
+/// as what happened in the clinic, sent afterwards by ConnectionWorker.
+model ConnectionJob {
+  id          String    @id @default(uuid())
+  kind        JobKind
+  /// What it is about: a prescription, an invoice, …
+  refId       String
+  visitId     String?
+  /// A code people know it by. Never a name.
+  label       String
+  status      JobStatus @default(WAITING)
+  attempts    Int       @default(0)
+  nextTryAt   DateTime  @default(now())
+  /// Code of the last problem, see CONNECTION.* in the translations
+  problem     String?
+  /// What the other side said, as it said it
+  answer      String?
+  /// Only what cannot be read again later. Emptied when it is done.
+  payload     Json?
+  /// The number the other side gave
+  externalRef String?
+  createdAt   DateTime  @default(now())
+  doneAt      DateTime?
+
+  @@unique([kind, refId])
+  @@index([status, nextTryAt])
+  @@index([visitId])
+  @@map("connection_jobs")
+}
+
+enum SignedDocumentKind {
+  RECORD
+  PRESCRIPTION
+  /// Something the doctor added to a record after signing it
+  ADDENDUM
+}
+
+/// A PDF with an electronic signature inside. Written once.
+model SignedDocument {
+  id          String             @id @default(uuid())
+  kind        SignedDocumentKind
+  /// The medical record, the prescription or the addendum
+  refId       String
+  visitId     String
+  content     Bytes
+  signerId    String
+  signerName  String
+  /// SHA-256 of the certificate that signed it
+  certificate String
+  /// From the timestamp, not from the clock of this server
+  signedAt    DateTime
+  createdAt   DateTime           @default(now())
+
+  @@unique([kind, refId])
+  @@index([visitId])
+  @@index([certificate])
+  @@map("signed_documents")
+}
+
+enum QrPaymentStatus {
+  WAITING
+  PAID
+  CANCELLED
+  /// Money came in that could not be booked: a person looks at it
+  NEEDS_CHECK
+  /// Somebody has looked at it
+  SETTLED
+}
+
+/// A QR code for one payment. The receipt is made when the money arrives.
+model QrPayment {
+  id             String          @id @default(uuid())
+  /// The only text on the transfer. Says nothing about the patient.
+  code           String          @unique
+  visitId        String
+  chargeIds      String[]
+  amount         Int
+  status         QrPaymentStatus @default(WAITING)
+  qrText         String
+  providerRef    String
+  expiresAt      DateTime
+  /// Reference of the bank: the same one twice is one payment
+  bankRef        String?         @unique
+  receivedAmount Int?
+  receivedAt     DateTime?
+  receiptId      String?
+  problem        String?
+  settledNote    String?
+  settledById    String?
+  settledAt      DateTime?
+  createdById    String
+  createdAt      DateTime        @default(now())
+
+  @@index([visitId])
+  @@index([status])
+  @@map("qr_payments")
 }

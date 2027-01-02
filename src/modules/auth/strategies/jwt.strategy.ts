@@ -1,12 +1,14 @@
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { ConfigService } from '@nestjs/config';
+import type { Request } from 'express';
+import type { AuthUser } from 'src/common/types/express';
 import { AuthService } from '../auth.service';
 
 type JwtPayload = {
   sub: string;
-  email: string;
+  email: string | null;
 };
 
 @Injectable()
@@ -18,20 +20,13 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     super({
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
       ignoreExpiration: false,
-      secretOrKey: configService
-        ? configService.getOrThrow<string>('JWT_SECRET')
-        : 'fallback_secret',
+      passReqToCallback: true,
+      secretOrKey: configService.getOrThrow<string>('JWT_SECRET'),
     });
   }
 
-  async validate(payload: JwtPayload) {
-    // Validate user exists and is active
-    const user = await this.authService.validateUser(payload.sub);
-
-    if (!user) {
-      throw new UnauthorizedException('Invalid token');
-    }
-
-    return user;
+  async validate(req: Request, payload: JwtPayload): Promise<AuthUser> {
+    const user = await this.authService.getAuthUser(payload.sub);
+    return { ...user, ip: req.ip, userAgent: req.get('user-agent') };
   }
 }

@@ -5,7 +5,8 @@ import {
   HttpCode,
   HttpStatus,
   Get,
-  UseGuards,
+  Req,
+  Res,
 } from '@nestjs/common';
 import {
   ApiTags,
@@ -13,93 +14,32 @@ import {
   ApiResponse,
   ApiBearerAuth,
 } from '@nestjs/swagger';
+import type { Request, Response } from 'express';
+import {
+  AllowTemporaryPassword,
+  RequirePermission,
+} from 'src/common/permissions/require-permission.decorator';
+import {
+  clearRefreshCookie,
+  readRefreshCookie,
+  withRefreshCookie,
+} from 'src/config/refresh-cookie.config';
 import { AuthService } from './auth.service';
-import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
-import { VerifyEmailDto } from './dto/verify-email.dto';
-import { ResendOtpDto } from './dto/resend-otp.dto';
-import { RefreshTokenDto } from './dto/refresh-token.dto';
+import { StaffLoginDto } from './dto/staff-login.dto';
 import { ForgotPasswordDto } from './dto/forgot-password.dto';
 import { VerifyOtpDto } from './dto/verify-otp.dto';
 import { ResetPasswordDto } from './dto/reset-password.dto';
 import { Throttle } from '@nestjs/throttler';
-import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
-import { CurrentUser } from '../../common/decorators/current-user.decorator';
-import { Public } from '../../common/decorators/public.decorator';
-import { ResponseMessage } from '../../common/decorators/response-message.decorator';
-import { MessageCodes } from '../../common/constants/message-codes.const';
+import { CurrentUser } from 'src/common/decorators/current-user.decorator';
+import { Public } from 'src/common/decorators/public.decorator';
+import { ResponseMessage } from 'src/common/decorators/response-message.decorator';
+import { MessageCodes } from 'src/common/constants/message-codes.const';
 
 @ApiTags('auth')
 @Controller('auth')
 export class AuthController {
   constructor(private readonly authService: AuthService) {}
-
-  @Public()
-  @Throttle({
-    short: { ttl: 60000, limit: 5 },
-    medium: { ttl: 3600000, limit: 20 },
-  })
-  @Post('register')
-  @HttpCode(HttpStatus.CREATED)
-  @ResponseMessage(
-    MessageCodes.REGISTER_SUCCESS,
-    'Registration successful! Please check your email for verification code.',
-  )
-  @ApiOperation({
-    summary: 'Register a new user (PATIENT role) - Sends OTP to email',
-  })
-  @ApiResponse({
-    status: 201,
-    description: 'Registration successful, OTP sent to email',
-  })
-  @ApiResponse({
-    status: 409,
-    description: 'Email already registered',
-  })
-  async register(@Body() registerDto: RegisterDto) {
-    return this.authService.register(registerDto);
-  }
-
-  @Public()
-  @Post('verify-email')
-  @HttpCode(HttpStatus.OK)
-  @ResponseMessage(MessageCodes.VERIFY_SUCCESS, 'Email verified successfully!')
-  @ApiOperation({ summary: 'Verify email with OTP code' })
-  @ApiResponse({
-    status: 200,
-    description: 'Email verified successfully, returns tokens',
-  })
-  @ApiResponse({
-    status: 400,
-    description: 'Invalid or expired OTP',
-  })
-  async verifyEmail(@Body() verifyEmailDto: VerifyEmailDto) {
-    return this.authService.verifyEmail(verifyEmailDto);
-  }
-
-  @Public()
-  @Throttle({
-    short: { ttl: 60000, limit: 1 },
-    medium: { ttl: 3600000, limit: 5 },
-  })
-  @Post('resend-otp')
-  @HttpCode(HttpStatus.OK)
-  @ResponseMessage(
-    MessageCodes.RESEND_OTP_SUCCESS,
-    'Verification code sent successfully!',
-  )
-  @ApiOperation({ summary: 'Resend OTP verification code' })
-  @ApiResponse({
-    status: 200,
-    description: 'OTP sent successfully',
-  })
-  @ApiResponse({
-    status: 404,
-    description: 'User not found',
-  })
-  async resendOtp(@Body() resendOtpDto: ResendOtpDto) {
-    return this.authService.resendOtp(resendOtpDto);
-  }
 
   @Public()
   @Throttle({
@@ -152,6 +92,10 @@ export class AuthController {
   }
 
   @Public()
+  @Throttle({
+    short: { ttl: 60000, limit: 5 },
+    medium: { ttl: 3600000, limit: 15 },
+  })
   @Post('reset-password')
   @HttpCode(HttpStatus.OK)
   @ResponseMessage(
@@ -186,24 +130,55 @@ export class AuthController {
   @Post('login')
   @HttpCode(HttpStatus.OK)
   @ResponseMessage(MessageCodes.LOGIN_SUCCESS, 'Login successful!')
-  @ApiOperation({ summary: 'Login user (email must be verified)' })
+  @ApiOperation({ summary: 'Login for patients (email must be verified)' })
   @ApiResponse({
     status: 200,
-    description: 'Login successful, returns access and refresh tokens',
+    description: 'Login successful, refresh token in a cookie',
   })
   @ApiResponse({
     status: 401,
     description: 'Invalid credentials or email not verified',
   })
-  async login(@Body() loginDto: LoginDto) {
-    return this.authService.login(loginDto);
+  async login(
+    @Body() loginDto: LoginDto,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    return withRefreshCookie(res, await this.authService.login(loginDto));
   }
 
   @Public()
+  @Throttle({
+    short: { ttl: 60000, limit: 10 },
+    // A whole clinic can share one address
+    medium: { ttl: 3600000, limit: 100 },
+  })
+  @Post('staff/login')
+  @HttpCode(HttpStatus.OK)
+  @ResponseMessage(MessageCodes.LOGIN_SUCCESS, 'Login successful!')
+  @ApiOperation({ summary: 'Login for clinic staff, with their username' })
+  @ApiResponse({ status: 200, description: 'Signed in' })
+  @ApiResponse({ status: 401, description: 'Wrong username or password' })
+  @ApiResponse({
+    status: 423,
+    description: 'Locked for 15 minutes after five wrong passwords',
+  })
+  async staffLogin(
+    @Body() dto: StaffLoginDto,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    return withRefreshCookie(res, await this.authService.staffLogin(dto));
+  }
+
+  @Public()
+  // Every opened page asks once, and the clinic shares one IP address
+  @Throttle({
+    short: { ttl: 1000, limit: 30 },
+    medium: { ttl: 60000, limit: 600 },
+  })
   @Post('refresh')
   @HttpCode(HttpStatus.OK)
   @ResponseMessage(MessageCodes.REFRESH_SUCCESS, 'Token refreshed successfully')
-  @ApiOperation({ summary: 'Refresh access token using refresh token' })
+  @ApiOperation({ summary: 'New access token, using the refresh cookie' })
   @ApiResponse({
     status: 200,
     description: 'Token refreshed successfully',
@@ -212,8 +187,14 @@ export class AuthController {
     status: 401,
     description: 'Invalid or expired refresh token',
   })
-  async refreshToken(@Body() refreshTokenDto: RefreshTokenDto) {
-    return this.authService.refreshToken(refreshTokenDto);
+  async refreshToken(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    return withRefreshCookie(
+      res,
+      await this.authService.refreshToken(readRefreshCookie(req)),
+    );
   }
 
   @Public()
@@ -225,12 +206,14 @@ export class AuthController {
     status: 200,
     description: 'Logged out successfully',
   })
-  async logout(@Body() refreshTokenDto: RefreshTokenDto) {
-    return this.authService.logout(refreshTokenDto.refreshToken);
+  async logout(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    clearRefreshCookie(res);
+    return this.authService.logout(readRefreshCookie(req));
   }
 
   @Get('profile')
-  @UseGuards(JwtAuthGuard)
+  @RequirePermission('account.self')
+  @AllowTemporaryPassword()
   @ApiBearerAuth()
   @ResponseMessage(
     MessageCodes.PROFILE_RETRIEVED,

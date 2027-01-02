@@ -1,13 +1,14 @@
 import { Module } from '@nestjs/common';
-import { DatabaseModule } from '../database/database.module';
-import { NotificationsModule } from '../notifications/notifications.module';
-import { SchedulesService } from './schedules.service';
+import { DatabaseModule } from 'src/core/database/database.module';
+import { NotificationsModule } from 'src/modules/notifications/notifications.module';
 import { SchedulesController } from './schedules.controller';
+import { SchedulesService } from './schedules.service';
+import { SlotsService } from './services/slots.service';
 
 @Module({
   imports: [DatabaseModule, NotificationsModule],
   controllers: [SchedulesController],
-  providers: [SchedulesService],
-  exports: [SchedulesService],
+  providers: [SchedulesService, SlotsService],
+  exports: [SchedulesService, SlotsService],
 })
 export class SchedulesModule {}

@@ -1,48 +1,24 @@
-<h2>Chào {{patientName}},</h2>
-
-<div class="status-alert pending">
-    <div class="status-alert-title">Nhắc nhở lịch hẹn khám bệnh</div>
-    <div class="status-alert-body">Đây là thông báo nhắc nhở về lịch hẹn khám bệnh sắp diễn ra của quý khách tại Smart Clinic.</div>
+<div class='status-alert pending'>
+  <div class='status-alert-title'>{{t 'bookingReminder.statusTitle'}}</div>
+  <div class='status-alert-body'>{{t 'bookingReminder.status'}}</div>
 </div>
 
-<div class="section-card">
-    <div class="section-title">Thông tin lịch hẹn</div>
-    
-    <div class="detail-row">
-        <span class="detail-label">Mã đặt lịch:</span>
-        <span class="detail-value">{{bookingId}}</span>
-    </div>
-    
-    <div class="detail-row">
-        <span class="detail-label">Bác sĩ:</span>
-        <span class="detail-value">{{doctorName}}</span>
-    </div>
-    
-    <div class="detail-row">
-        <span class="detail-label">Dịch vụ:</span>
-        <span class="detail-value">{{serviceName}}</span>
-    </div>
-    
-    <div class="detail-row">
-        <span class="detail-label">Ngày khám:</span>
-        <span class="detail-value">{{bookingDate}}</span>
-    </div>
-    
-    <div class="detail-row">
-        <span class="detail-label">Thời gian:</span>
-        <span class="detail-value">{{startTime}} - {{endTime}}</span>
-    </div>
+<div class='section-card'>
+  <div class='section-title'>{{t 'booking.details'}}</div>
+  {{field 'bookingId'}}
+  {{field 'bookingDate'}}
+  {{field 'time'}}
 </div>
 
-<div class="section-card" style="border-left-color: #cbd5e1;">
-    <div class="section-title" style="color: #475569;">Lưu ý quan trọng trước khi khám</div>
-    <ul style="margin: 0; padding-left: 20px; font-size: 14px; color: #475569; line-height: 1.6;">
-        <li style="margin-bottom: 6px;">Quý khách vui lòng có mặt trước giờ hẹn 10 - 15 phút để làm thủ tục đón tiếp và đo sinh hiệu.</li>
-        <li style="margin-bottom: 6px;">Mang theo CMND/CCCD hoặc thẻ bảo hiểm y tế và các hồ sơ y tế cũ, đơn thuốc đang sử dụng (nếu có).</li>
-        <li>Trong trường hợp cần dời lịch hoặc hủy lịch khám, kính mong quý khách phản hồi hoặc liên hệ hotline tối thiểu trước 24 giờ để chúng tôi sắp xếp lại.</li>
-    </ul>
+<div class='section-card'>
+  <div class='section-title'>{{t 'booking.notes'}}</div>
+  <ul class='notes'>
+    <li>{{t 'booking.arrive'}}</li>
+    <li>{{t 'booking.bring'}}</li>
+    <li>{{t 'booking.change'}}</li>
+  </ul>
 </div>
 
-<p>Smart Clinic rất hân hạnh được đồng hành chăm sóc sức khỏe cho quý khách.</p>
-
-<p>Trân trọng,<br><strong>Đội ngũ phòng khám đa khoa Smart Clinic</strong></p>
+<div class='cta-container'>
+  <a href='{{myBookingsUrl}}' class='button'>{{t 'booking.action'}}</a>
+</div>

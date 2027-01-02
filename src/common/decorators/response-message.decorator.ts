@@ -1,5 +1,5 @@
 import { SetMetadata } from '@nestjs/common';
-import { MessageCodes } from '../constants/message-codes.const';
+import { MessageCodes } from 'src/common/constants/message-codes.const';
 
 export const RESPONSE_MESSAGE_METADATA = 'response_message_metadata';
 

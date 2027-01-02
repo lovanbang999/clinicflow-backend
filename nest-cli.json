@@ -9,6 +9,10 @@
         "include": "**/*.hbs",
         "outDir": "dist/src",
         "watchAssets": true
+      },
+      {
+        "include": "assets/fonts/*",
+        "outDir": "dist/src"
       }
     ]
   }

@@ -1,61 +1,22 @@
-import { Controller, Get, Query, Req, UseGuards } from '@nestjs/common';
+import { Controller, Get, Query, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { UserRole } from '@prisma/client';
-import { Roles } from '../../common/decorators/roles.decorator';
-import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
-import { RolesGuard } from '../../common/guards/roles.guard';
 import { AnalyticsService } from './analytics.service';
 import { ResponseMessage } from 'src/common/decorators/response-message.decorator';
 import { MessageCodes } from 'src/common/constants/message-codes.const';
+import { RequirePermission } from 'src/common/permissions/require-permission.decorator';
 
 @ApiTags('Analytics')
 @ApiBearerAuth()
-@UseGuards(JwtAuthGuard, RolesGuard)
 @Controller('analytics')
 export class AnalyticsController {
   constructor(private readonly analyticsService: AnalyticsService) {}
 
   // PATIENT
 
-  @Get('patient/me/visit-trend')
-  @Roles(UserRole.PATIENT)
-  @ResponseMessage(
-    MessageCodes.ANALYTICS_VISIT_TREND_RETRIEVED,
-    'Patient visit trend retrieved successfully',
-  )
-  @ApiOperation({
-    summary: 'Monthly visit trend for the last 12 months (patient)',
-  })
-  getPatientVisitTrend(@Req() req: { user: { id: string } }) {
-    return this.analyticsService.getPatientVisitTrend(req.user.id);
-  }
-
-  @Get('patient/me/top-diseases')
-  @Roles(UserRole.PATIENT)
-  @ResponseMessage(
-    MessageCodes.ANALYTICS_TOP_DISEASES_RETRIEVED,
-    'Patient top diseases retrieved successfully',
-  )
-  @ApiOperation({ summary: 'Top 5 most frequent diagnoses for this patient' })
-  getPatientTopDiseases(@Req() req: { user: { id: string } }) {
-    return this.analyticsService.getPatientTopDiseases(req.user.id);
-  }
-
-  @Get('patient/me/total-spending')
-  @Roles(UserRole.PATIENT)
-  @ResponseMessage(
-    MessageCodes.ANALYTICS_SPENDING_RETRIEVED,
-    'Patient spending retrieved successfully',
-  )
-  @ApiOperation({ summary: 'Total medical spending (all time + this year)' })
-  getPatientTotalSpending(@Req() req: { user: { id: string } }) {
-    return this.analyticsService.getPatientTotalSpending(req.user.id);
-  }
-
   // DOCTOR
 
   @Get('doctor/me/top-diagnoses')
-  @Roles(UserRole.DOCTOR)
+  @RequirePermission('report.own')
   @ResponseMessage(
     MessageCodes.ANALYTICS_DOCTOR_TOP_DIAGNOSES_RETRIEVED,
     'Doctor top diagnoses retrieved successfully',
@@ -66,33 +27,33 @@ export class AnalyticsController {
   }
 
   @Get('doctor/me/booking-status')
-  @Roles(UserRole.DOCTOR)
+  @RequirePermission('report.own')
   @ResponseMessage(
     MessageCodes.ANALYTICS_DOCTOR_BOOKING_STATUS_RETRIEVED,
     'Doctor booking status breakdown retrieved successfully',
   )
   @ApiOperation({
-    summary: 'Breakdown of booking statuses (Completed / Cancelled / No-show)',
+    summary: 'How the visits and appointments of this month ended',
   })
   getDoctorBookingStatusBreakdown(@Req() req: { user: { id: string } }) {
     return this.analyticsService.getDoctorBookingStatusBreakdown(req.user.id);
   }
 
   @Get('doctor/me/patients-per-month')
-  @Roles(UserRole.DOCTOR)
+  @RequirePermission('report.own')
   @ResponseMessage(
     MessageCodes.ANALYTICS_DOCTOR_PATIENTS_PER_MONTH_RETRIEVED,
     'Doctor patients seen per month retrieved successfully',
   )
   @ApiOperation({
-    summary: 'Number of patients seen per month in the last 6 months',
+    summary: 'Visits per month in the last 6 months',
   })
   getDoctorPatientsPerMonth(@Req() req: { user: { id: string } }) {
     return this.analyticsService.getDoctorPatientsPerMonth(req.user.id);
   }
 
   @Get('doctor/me/summary')
-  @Roles(UserRole.DOCTOR)
+  @RequirePermission('report.own')
   @ResponseMessage(
     MessageCodes.ANALYTICS_DOCTOR_SUMMARY_RETRIEVED,
     'Doctor summary stats retrieved successfully',
@@ -106,42 +67,42 @@ export class AnalyticsController {
   }
 
   @Get('doctor/me/recent-patients')
-  @Roles(UserRole.DOCTOR)
+  @RequirePermission('report.own')
   @ResponseMessage(
     MessageCodes.ANALYTICS_DOCTOR_RECENT_PATIENTS_RETRIEVED,
     'Doctor recent patients list retrieved successfully',
   )
-  @ApiOperation({ summary: 'Ten most recent patients seen by this doctor' })
+  @ApiOperation({ summary: 'The ten latest visits of this doctor' })
   getDoctorRecentPatients(@Req() req: { user: { id: string } }) {
     return this.analyticsService.getDoctorRecentPatients(req.user.id);
   }
 
   @Get('doctor/me/today-schedule')
-  @Roles(UserRole.DOCTOR)
+  @RequirePermission('report.own')
   @ResponseMessage(
     MessageCodes.ANALYTICS_DOCTOR_TODAY_SCHEDULE_RETRIEVED,
     "Doctor today's schedule timeline retrieved successfully",
   )
-  @ApiOperation({ summary: "Today's appointment timeline for this doctor" })
+  @ApiOperation({ summary: "Today's visits and appointments of this doctor" })
   getDoctorTodaySchedule(@Req() req: { user: { id: string } }) {
     return this.analyticsService.getDoctorTodaySchedule(req.user.id);
   }
 
   @Get('doctor/me/heatmap')
-  @Roles(UserRole.DOCTOR)
+  @RequirePermission('report.own')
   @ResponseMessage(
     MessageCodes.ANALYTICS_DOCTOR_HEATMAP_RETRIEVED,
     'Doctor booking heatmap retrieved successfully',
   )
   @ApiOperation({
-    summary: 'Booking count heatmap (hour × day-of-week) for last 12 weeks',
+    summary: 'Arrivals by hour and day of the week, last 12 weeks',
   })
   getDoctorHeatmap(@Req() req: { user: { id: string } }) {
     return this.analyticsService.getDoctorHeatmap(req.user.id);
   }
 
   @Get('doctor/me/clinical-kpis')
-  @Roles(UserRole.DOCTOR)
+  @RequirePermission('report.own')
   @ResponseMessage(
     MessageCodes.ANALYTICS_DOCTOR_CLINICAL_KPIS_RETRIEVED,
     'Doctor clinical KPIs retrieved successfully',
@@ -154,24 +115,24 @@ export class AnalyticsController {
   }
 
   @Get('doctor/me/top-services')
-  @Roles(UserRole.DOCTOR)
+  @RequirePermission('report.own')
   @ResponseMessage(
     MessageCodes.ANALYTICS_DOCTOR_TOP_SERVICES_RETRIEVED,
     'Doctor top services retrieved successfully',
   )
-  @ApiOperation({ summary: 'Top 5 services performed by this doctor' })
+  @ApiOperation({ summary: 'The 5 services this doctor ordered or did most' })
   getDoctorTopServices(@Req() req: { user: { id: string } }) {
     return this.analyticsService.getDoctorTopServices(req.user.id);
   }
 
   @Get('doctor/me/weekly-bookings')
-  @Roles(UserRole.DOCTOR)
+  @RequirePermission('report.own')
   @ResponseMessage(
     MessageCodes.ANALYTICS_DOCTOR_WEEKLY_BOOKINGS_RETRIEVED,
     'Doctor weekly bookings trend retrieved successfully',
   )
   @ApiOperation({
-    summary: 'Daily booking count in the current week for this doctor',
+    summary: 'Visits on each day of this week',
   })
   getDoctorWeeklyBookings(@Req() req: { user: { id: string } }) {
     return this.analyticsService.getDoctorWeeklyBookings(req.user.id);

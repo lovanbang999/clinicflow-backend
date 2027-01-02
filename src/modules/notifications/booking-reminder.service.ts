@@ -1,14 +1,19 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
+import { AppointmentTextsService } from './appointment-texts.service';
 import { NotificationsService } from './notifications.service';
-import { BookingStatus } from '@prisma/client';
-import { format, addDays, startOfDay, endOfDay } from 'date-fns';
-import { vi } from 'date-fns/locale';
 import {
   IBookingRepository,
   I_BOOKING_REPOSITORY,
-} from '../database/interfaces/booking.repository.interface';
+} from 'src/core/database/interfaces/booking.repository.interface';
 import { Inject } from '@nestjs/common';
+import {
+  CLINIC_TIMEZONE,
+  getClinicTimeString,
+  startOfClinicDay,
+  toDateColumn,
+} from 'src/common/utils/date.util';
+import { ConfirmedBookingReminder } from 'src/core/database/types/prisma-payload.types';
 
 @Injectable()
 export class BookingReminderService {
@@ -18,6 +23,7 @@ export class BookingReminderService {
     @Inject(I_BOOKING_REPOSITORY)
     private readonly bookingRepository: IBookingRepository,
     private readonly notificationsService: NotificationsService,
+    private readonly texts: AppointmentTextsService,
   ) {}
 
   /**
@@ -25,58 +31,24 @@ export class BookingReminderService {
    */
   @Cron('0 8 * * *', {
     name: 'booking-reminder-24h',
-    timeZone: 'Asia/Ho_Chi_Minh',
+    timeZone: CLINIC_TIMEZONE,
   })
   async sendTomorrowReminders() {
     this.logger.log('Running 24h booking reminder cron job...');
 
-    const tomorrow = addDays(new Date(), 1);
-    const start = startOfDay(tomorrow);
-    const end = endOfDay(tomorrow);
+    const tomorrow = toDateColumn(startOfClinicDay(new Date(), 1));
 
     try {
-      const bookings = await this.bookingRepository.findManyBooking({
-        where: {
-          bookingDate: { gte: start, lte: end },
-          isPreBooked: true, // Walk-in bookings don't have a fixed time — skip reminders
-          startTime: { not: null },
-          status: { in: [BookingStatus.CONFIRMED, BookingStatus.CHECKED_IN] },
-        },
-        include: {
-          patientProfile: {
-            select: {
-              id: true,
-              userId: true,
-              fullName: true,
-              user: { select: { email: true } },
-            },
-          },
-          doctor: true,
-          service: true,
-        },
-      });
+      const bookings =
+        await this.bookingRepository.findConfirmedBookingsOn(tomorrow);
 
       this.logger.log(
-        `Found ${bookings.length} bookings for tomorrow (${format(tomorrow, 'dd/MM/yyyy')})`,
+        `Found ${bookings.length} bookings for tomorrow (${tomorrow.toISOString().slice(0, 10)})`,
       );
 
       for (const booking of bookings) {
-        const email = booking.patientProfile?.user?.email;
+        const email = await this.sendReminder(booking);
         if (!email) continue;
-
-        await this.notificationsService.sendBookingReminder({
-          bookingId: booking.bookingCode ?? booking.id,
-          patientId: booking.patientProfile?.userId ?? undefined,
-          patientName: booking.patientProfile?.fullName ?? 'Quý bệnh nhân',
-          patientEmail: email,
-          doctorName: booking.doctor?.fullName ?? 'Bác sĩ',
-          serviceName: booking.service?.name ?? 'Khám tổng quát',
-          bookingDate: format(tomorrow, 'EEEE, dd/MM/yyyy', { locale: vi }),
-          startTime: booking.startTime ?? '',
-          endTime: booking.endTime ?? '',
-          duration: booking.service?.durationMinutes ?? 30,
-          status: booking.status,
-        });
 
         this.logger.log(
           `Reminder sent to ${email} for booking ${booking.bookingCode}`,
@@ -92,38 +64,16 @@ export class BookingReminderService {
    */
   @Cron('0 * * * *', {
     name: 'booking-reminder-1h',
-    timeZone: 'Asia/Ho_Chi_Minh',
+    timeZone: CLINIC_TIMEZONE,
   })
   async sendOneHourReminders() {
-    const now = new Date();
-    const oneHourLater = new Date(now.getTime() + 60 * 60 * 1000);
-    const targetHour = oneHourLater.getHours().toString().padStart(2, '0');
-    const targetDate = format(oneHourLater, 'yyyy-MM-dd');
+    const oneHourLater = new Date(Date.now() + 60 * 60 * 1000);
+    const day = toDateColumn(oneHourLater);
+    const targetHour = getClinicTimeString(oneHourLater).slice(0, 2);
 
     try {
-      const bookings = await this.bookingRepository.findManyBooking({
-        where: {
-          bookingDate: {
-            gte: startOfDay(oneHourLater),
-            lte: endOfDay(oneHourLater),
-          },
-          isPreBooked: true, // Walk-in bookings don't have a fixed time — skip
-          startTime: { not: null },
-          status: { in: [BookingStatus.CONFIRMED, BookingStatus.CHECKED_IN] },
-        },
-        include: {
-          patientProfile: {
-            select: {
-              id: true,
-              userId: true,
-              fullName: true,
-              user: { select: { email: true } },
-            },
-          },
-          doctor: true,
-          service: true,
-        },
-      });
+      const bookings =
+        await this.bookingRepository.findConfirmedBookingsOn(day);
 
       // Filter to only bookings starting in ~1 hour
       const upcomingBookings = bookings.filter((b) => {
@@ -133,29 +83,42 @@ export class BookingReminderService {
       });
 
       this.logger.log(
-        `Found ${upcomingBookings.length} bookings at ${targetHour}:xx on ${targetDate}`,
+        `Found ${upcomingBookings.length} bookings at ${targetHour}:xx on ${day.toISOString().slice(0, 10)}`,
       );
 
       for (const booking of upcomingBookings) {
-        const email = booking.patientProfile?.user?.email;
-        if (!email) continue;
-
-        await this.notificationsService.sendBookingReminder({
-          bookingId: booking.bookingCode ?? booking.id,
-          patientId: booking.patientProfile?.userId ?? undefined,
-          patientName: booking.patientProfile?.fullName ?? 'Quý bệnh nhân',
-          patientEmail: email,
-          doctorName: booking.doctor?.fullName ?? 'Bác sĩ',
-          serviceName: booking.service?.name ?? 'Khám tổng quát',
-          bookingDate: format(oneHourLater, 'EEEE, dd/MM/yyyy', { locale: vi }),
-          startTime: booking.startTime ?? '',
-          endTime: booking.endTime ?? '',
-          duration: booking.service?.durationMinutes ?? 30,
-          status: booking.status,
-        });
+        await this.sendReminder(booking);
       }
     } catch (error) {
       this.logger.error('Failed to send 1h booking reminders:', error);
     }
+  }
+
+  /**
+   * A text message and an email, whichever the patient has. Returns the address
+   * of the email.
+   */
+  private async sendReminder(
+    booking: ConfirmedBookingReminder,
+  ): Promise<string | null> {
+    await this.texts.send('REMINDER', booking.id);
+    const email = booking.patientProfile?.user?.email;
+    if (!email) return null;
+
+    await this.notificationsService.sendBookingReminder({
+      bookingId: booking.bookingCode ?? booking.id,
+      patientId: booking.patientProfile?.userId ?? undefined,
+      patientName: booking.patientProfile?.fullName ?? '',
+      patientEmail: email,
+      doctorName: booking.doctor?.fullName,
+      serviceName: booking.service?.name,
+      serviceId: booking.serviceId,
+      bookingDate: booking.bookingDate,
+      startTime: booking.startTime ?? '',
+      endTime: booking.endTime ?? '',
+      duration: booking.service?.durationMinutes ?? 30,
+      status: booking.status,
+    });
+    return email;
   }
 }

@@ -3,7 +3,6 @@ import {
   Post,
   UseInterceptors,
   UploadedFile,
-  UseGuards,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import {
@@ -15,18 +14,14 @@ import {
   ApiBody,
 } from '@nestjs/swagger';
 import { UploadService } from './upload.service';
-import { UsersService } from '../users/users.service';
-import { UserRole } from '@prisma/client';
+import { UsersService } from 'src/modules/users/users.service';
 import { CurrentUser } from 'src/common/decorators/current-user.decorator';
 import { MessageCodes } from 'src/common/constants/message-codes.const';
-import { Roles } from 'src/common/decorators/roles.decorator';
-import { JwtAuthGuard } from 'src/common/guards/jwt-auth.guard';
-import { RolesGuard } from 'src/common/guards/roles.guard';
 import { ResponseMessage } from 'src/common/decorators/response-message.decorator';
+import { RequirePermission } from 'src/common/permissions/require-permission.decorator';
 
 @ApiTags('upload')
 @Controller('upload')
-@UseGuards(JwtAuthGuard, RolesGuard)
 @ApiBearerAuth('JWT-auth')
 export class UploadController {
   constructor(
@@ -35,11 +30,13 @@ export class UploadController {
   ) {}
 
   @Post('icon')
-  @Roles(UserRole.ADMIN)
-  @UseInterceptors(FileInterceptor('file'))
+  @RequirePermission('catalog.edit')
+  @UseInterceptors(
+    FileInterceptor('file', { limits: { fileSize: 5 * 1024 * 1024 } }),
+  )
   @ResponseMessage(MessageCodes.SERVICE_CREATED, 'Icon uploaded successfully')
   @ApiOperation({
-    summary: 'Upload service icon (ADMIN only)',
+    summary: 'Upload service icon',
     description: 'Upload an icon for a service. Max size: 5MB',
   })
   @ApiConsumes('multipart/form-data')
@@ -83,7 +80,10 @@ export class UploadController {
   }
 
   @Post('avatar')
-  @UseInterceptors(FileInterceptor('file'))
+  @RequirePermission('account.self')
+  @UseInterceptors(
+    FileInterceptor('file', { limits: { fileSize: 5 * 1024 * 1024 } }),
+  )
   @ResponseMessage(MessageCodes.USER_UPDATED, 'Avatar uploaded successfully')
   @ApiOperation({
     summary: 'Upload user avatar',
@@ -139,12 +139,9 @@ export class UploadController {
   }
 
   @Post('lab-result')
-  @UseInterceptors(FileInterceptor('file'))
-  @Roles(
-    UserRole.ADMIN,
-    UserRole.RECEPTIONIST,
-    UserRole.TECHNICIAN,
-    UserRole.DOCTOR,
+  @RequirePermission('result.write')
+  @UseInterceptors(
+    FileInterceptor('file', { limits: { fileSize: 10 * 1024 * 1024 } }),
   )
   @ResponseMessage(
     MessageCodes.LAB_RESULT_UPLOADED,

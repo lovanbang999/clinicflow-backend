@@ -2,7 +2,9 @@ import 'dotenv/config';
 import {
   PrismaClient,
   Prisma,
-  UserRole,
+  AccountType,
+  StaffRole,
+  FamilyLinkStatus,
   Gender,
   DayOfWeek,
   RoomType,
@@ -10,12 +12,16 @@ import {
   PerformerType,
   ExamFormType,
   LabFormType,
+  MedicineKind,
   ScheduleSlotStatus,
   Service,
   Category,
 } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
-import { PrismaMariaDb } from '@prisma/adapter-mariadb';
+import { LICENSED_ROLES } from '../src/common/permissions/permissions';
+import { createPgAdapter } from '../src/core/database/prisma/pg-adapter';
+import { addBatches, addReference } from './reference';
+import { addTranslations } from './translations';
 import * as fs from 'fs';
 import * as path from 'path';
 import Redis from 'ioredis';
@@ -23,26 +29,16 @@ import Redis from 'ioredis';
 // ============================================
 // CONFIG & CLIENT
 // ============================================
-const databaseUrl = process.env.DATABASE_URL!;
-const url = new URL(databaseUrl);
-const adapter = new PrismaMariaDb({
-  host: url.hostname,
-  port: parseInt(url.port) || 3306,
-  user: url.username,
-  password: url.password,
-  database: url.pathname.replace('/', ''),
-  allowPublicKeyRetrieval: true,
-});
-const prisma = new PrismaClient({ adapter });
+const prisma = new PrismaClient({ adapter: createPgAdapter() });
 
 // ============================================
 // SHARED HELPERS
 // ============================================
-let patientCodeCounter = 1;
+const PATIENT_CODE_PREFIX = `BN-${new Date().getFullYear()}-`;
+let lastPatientNumber = 0;
 function generatePatientCode(): string {
-  const code = `BN-2026-${String(patientCodeCounter).padStart(4, '0')}`;
-  patientCodeCounter++;
-  return code;
+  lastPatientNumber++;
+  return `${PATIENT_CODE_PREFIX}${String(lastPatientNumber).padStart(4, '0')}`;
 }
 
 const hashPassword = async (password: string) => {
@@ -58,7 +54,7 @@ interface ProviderSeed {
   email: string;
   fullName: string;
   phone: string;
-  role: UserRole;
+  role: StaffRole;
   gender: Gender;
   specialties: string[];
   qualifications: string[];
@@ -245,19 +241,19 @@ const DOCTORS = [
     email: 'bs.nguyenvana@clinic.com',
     fullName: 'BS. Nguyễn Văn An',
     phone: '0901111111',
-    role: UserRole.DOCTOR,
+    role: StaffRole.DOCTOR,
     gender: Gender.MALE,
     specialties: ['Nội khoa', 'Khám sức khỏe tổng quát'],
     qualifications: ['Bác sĩ CK1', 'Thạc sĩ Y khoa'],
     experience: 15,
-    consultationFee: 0,
+    consultationFee: 300000,
     bio: 'Bác sĩ có 15 năm kinh nghiệm trong lĩnh vực nội tổng quát, tận tâm với bệnh nhân.',
   },
   {
     email: 'bs.lethib@clinic.com',
     fullName: 'BS. Lê Thị Bình',
     phone: '0902222222',
-    role: UserRole.DOCTOR,
+    role: StaffRole.DOCTOR,
     gender: Gender.FEMALE,
     specialties: ['Nội khoa', 'Tim mạch'],
     qualifications: ['Bác sĩ CK2', 'Tiến sĩ Y khoa'],
@@ -269,7 +265,7 @@ const DOCTORS = [
     email: 'bs.hoangquy@clinic.com',
     fullName: 'BS. Hoàng Quý',
     phone: '0903333444',
-    role: UserRole.DOCTOR,
+    role: StaffRole.DOCTOR,
     gender: Gender.MALE,
     specialties: ['Chấn thương chỉnh hình', 'Cơ xương khớp'],
     qualifications: ['Bác sĩ CK2'],
@@ -281,19 +277,19 @@ const DOCTORS = [
     email: 'bs.minhthu@clinic.com',
     fullName: 'BS. Đặng Minh Thư',
     phone: '0904444555',
-    role: UserRole.DOCTOR,
+    role: StaffRole.DOCTOR,
     gender: Gender.FEMALE,
     specialties: ['Nhi khoa'],
     qualifications: ['Thạc sĩ Nhi khoa'],
     experience: 8,
-    consultationFee: 0,
+    consultationFee: 250000,
     bio: 'Bác sĩ Nhi khoa tận tâm, yêu trẻ, có kinh nghiệm xử lý các bệnh lý nhi khoa phổ biến.',
   },
   {
     email: 'bs.quanghuy@clinic.com',
     fullName: 'BS. Trần Quang Huy',
     phone: '0905555666',
-    role: UserRole.DOCTOR,
+    role: StaffRole.DOCTOR,
     gender: Gender.MALE,
     specialties: ['Tâm lý lâm sàng', 'Sức khỏe tâm thần'],
     qualifications: ['Tiến sĩ Tâm lý'],
@@ -305,7 +301,7 @@ const DOCTORS = [
     email: 'bs.tuyetmai@clinic.com',
     fullName: 'BS. Vương Tuyết Mai',
     phone: '0906666777',
-    role: UserRole.DOCTOR,
+    role: StaffRole.DOCTOR,
     gender: Gender.FEMALE,
     specialties: ['Sản phụ khoa'],
     qualifications: ['Bác sĩ CK1'],
@@ -317,7 +313,7 @@ const DOCTORS = [
     email: 'bs.giabao@clinic.com',
     fullName: 'BS. Phạm Gia Bảo',
     phone: '0907777888',
-    role: UserRole.DOCTOR,
+    role: StaffRole.DOCTOR,
     gender: Gender.MALE,
     specialties: ['Tiêu hóa', 'Gan mật'],
     qualifications: ['Thạc sĩ Y khoa'],
@@ -329,7 +325,7 @@ const DOCTORS = [
     email: 'bs.thanhha@clinic.com',
     fullName: 'BS. Nguyễn Thanh Hà',
     phone: '0908888999',
-    role: UserRole.DOCTOR,
+    role: StaffRole.DOCTOR,
     gender: Gender.FEMALE,
     specialties: ['Nội tiết', 'Tiểu đường'],
     qualifications: ['Bác sĩ CK2'],
@@ -341,19 +337,19 @@ const DOCTORS = [
     email: 'bs.huuphuoc@clinic.com',
     fullName: 'BS. Lê Hữu Phước',
     phone: '0909999000',
-    role: UserRole.DOCTOR,
+    role: StaffRole.DOCTOR,
     gender: Gender.MALE,
     specialties: ['Tai Mũi Họng'],
     qualifications: ['Bác sĩ CK1'],
     experience: 9,
-    consultationFee: 0,
+    consultationFee: 250000,
     bio: 'Bác sĩ chuyên khoa Tai Mũi Họng, giàu kinh nghiệm điều trị viêm xoang, viêm họng mãn tính.',
   },
   {
     email: 'bs.lananh@clinic.com',
     fullName: 'BS. Đỗ Lan Anh',
     phone: '0901112223',
-    role: UserRole.DOCTOR,
+    role: StaffRole.DOCTOR,
     gender: Gender.FEMALE,
     specialties: ['Dị ứng', 'Miễn dịch lâm sàng'],
     qualifications: ['Thạc sĩ Y khoa'],
@@ -365,7 +361,7 @@ const DOCTORS = [
     email: 'bs.minhquan@clinic.com',
     fullName: 'BS. Ngô Minh Quân',
     phone: '0902223334',
-    role: UserRole.DOCTOR,
+    role: StaffRole.DOCTOR,
     gender: Gender.MALE,
     specialties: ['Thần kinh'],
     qualifications: ['Bác sĩ CK2'],
@@ -377,7 +373,7 @@ const DOCTORS = [
     email: 'bs.thuhuong@clinic.com',
     fullName: 'BS. Trịnh Thu Hương',
     phone: '0903334445',
-    role: UserRole.DOCTOR,
+    role: StaffRole.DOCTOR,
     gender: Gender.FEMALE,
     specialties: ['Dinh dưỡng'],
     qualifications: ['Bác sĩ CK1'],
@@ -389,7 +385,7 @@ const DOCTORS = [
     email: 'bs.tiendung@clinic.com',
     fullName: 'BS. Bùi Tiến Dũng',
     phone: '0904445556',
-    role: UserRole.DOCTOR,
+    role: StaffRole.DOCTOR,
     gender: Gender.MALE,
     specialties: ['Phục hồi chức năng'],
     qualifications: ['Thạc sĩ Phục hồi chức năng'],
@@ -401,7 +397,7 @@ const DOCTORS = [
     email: 'bs.thaonguyen@clinic.com',
     fullName: 'BS. Lê Thảo Nguyên',
     phone: '0905556667',
-    role: UserRole.DOCTOR,
+    role: StaffRole.DOCTOR,
     gender: Gender.FEMALE,
     specialties: ['Hô hấp'],
     qualifications: ['Bác sĩ CK1'],
@@ -413,7 +409,7 @@ const DOCTORS = [
     email: 'bs.ngocmai@clinic.com',
     fullName: 'BS. Phan Ngọc Mai',
     phone: '0906667778',
-    role: UserRole.DOCTOR,
+    role: StaffRole.DOCTOR,
     gender: Gender.FEMALE,
     specialties: ['Da liễu', 'Thẩm mỹ'],
     qualifications: ['Bác sĩ CK1'],
@@ -425,7 +421,7 @@ const DOCTORS = [
     email: 'bs.mylinh@clinic.com',
     fullName: 'BS. Trương Mỹ Linh',
     phone: '0907778889',
-    role: UserRole.DOCTOR,
+    role: StaffRole.DOCTOR,
     gender: Gender.FEMALE,
     specialties: ['Nhãn khoa'],
     qualifications: ['Bác sĩ CK1'],
@@ -437,7 +433,7 @@ const DOCTORS = [
     email: 'bs.hoangnam@clinic.com',
     fullName: 'BS. Nguyễn Hoàng Nam',
     phone: '0908889990',
-    role: UserRole.DOCTOR,
+    role: StaffRole.DOCTOR,
     gender: Gender.MALE,
     specialties: ['Nha khoa'],
     qualifications: ['Bác sĩ CK1'],
@@ -525,7 +521,7 @@ const TECHNICIANS = [
     email: 'ktv.phuong@clinic.com',
     fullName: 'KTV. Trần Thị Phương',
     phone: '0981111111',
-    role: UserRole.TECHNICIAN,
+    role: StaffRole.TECHNICIAN,
     gender: Gender.FEMALE,
     specialties: ['Xét nghiệm'],
     qualifications: ['Cử nhân Xét nghiệm'],
@@ -538,7 +534,7 @@ const TECHNICIANS = [
     email: 'ktv.tuan@clinic.com',
     fullName: 'KTV. Lê Anh Tuấn',
     phone: '0982222222',
-    role: UserRole.TECHNICIAN,
+    role: StaffRole.TECHNICIAN,
     gender: Gender.MALE,
     specialties: ['Chẩn đoán hình ảnh'],
     qualifications: ['Cử nhân Chẩn đoán hình ảnh'],
@@ -549,24 +545,79 @@ const TECHNICIANS = [
   },
 ];
 
-const RECEPTIONISTS = [
+const OTHER_STAFF = [
   {
     email: 'letan.huong@clinic.com',
     fullName: 'Nguyễn Thị Hương',
     phone: '0906666666',
     gender: Gender.FEMALE,
+    // The front desk of a small clinic: one person books and collects
+    roles: [StaffRole.RECEPTIONIST, StaffRole.CASHIER],
+    password: 'receptionist123',
   },
   {
     email: 'letan.lan@clinic.com',
     fullName: 'Trần Thị Lan',
     phone: '0907777777',
     gender: Gender.FEMALE,
+    roles: [StaffRole.RECEPTIONIST],
+    password: 'receptionist123',
+  },
+  {
+    email: 'thungan.ha@clinic.com',
+    fullName: 'Phạm Thu Hà',
+    phone: '0908888881',
+    gender: Gender.FEMALE,
+    roles: [StaffRole.CASHIER],
+    password: 'cashier123',
+  },
+  {
+    email: 'dd.ngan@clinic.com',
+    fullName: 'ĐD. Võ Thị Ngân',
+    phone: '0908888882',
+    gender: Gender.FEMALE,
+    roles: [StaffRole.NURSE],
+    password: 'nurse123',
+  },
+  {
+    email: 'ds.duc@clinic.com',
+    fullName: 'DS. Đinh Minh Đức',
+    phone: '0908888883',
+    gender: Gender.MALE,
+    roles: [StaffRole.PHARMACIST],
+    password: 'pharmacist123',
   },
 ];
 
+/** Besides seeing patients, this doctor answers for the clinic's medical work. */
+const CLINICAL_LEAD_EMAIL = 'bs.lethib@clinic.com';
+
+let lastLicense = 0;
+/** What every staff account needs. They sign in with the part before the @. */
+function staffAccount(email: string, roles: StaffRole[]) {
+  const licensed = roles.some((role) => LICENSED_ROLES.includes(role));
+  if (licensed) lastLicense++;
+  return {
+    accountType: AccountType.STAFF,
+    username: email.split('@')[0],
+    staffRoles: { create: roles.map((role) => ({ role })) },
+    licenseNumber: licensed
+      ? `${String(lastLicense).padStart(6, '0')}/MAU-GPHN`
+      : null,
+    licenseIssuedAt: licensed ? new Date('2024-01-15') : null,
+    // Invented too: the code of a doctor on the national prescription system
+    prescriberCode: roles.includes(StaffRole.DOCTOR)
+      ? `MAU-${String(lastLicense).padStart(6, '0')}`
+      : null,
+  };
+}
+
+/** Two sign in with their phone. The others still have to confirm theirs. */
 const PATIENTS = [
   {
     email: 'patient.khang@gmail.com',
+    signsInByPhone: true,
+    dateOfBirth: '1990-05-14',
     fullName: 'Nguyễn Tuấn Khang',
     phone: '0988888888',
     gender: Gender.MALE,
@@ -574,6 +625,8 @@ const PATIENTS = [
   },
   {
     email: 'patient.linh@gmail.com',
+    signsInByPhone: true,
+    dateOfBirth: '1988-10-02',
     fullName: 'Lê Thị Linh',
     phone: '0989999999',
     gender: Gender.FEMALE,
@@ -581,6 +634,7 @@ const PATIENTS = [
   },
   {
     email: 'patient.tuan@gmail.com',
+    dateOfBirth: '1979-03-21',
     fullName: 'Trần Anh Tuấn',
     phone: '0981111111',
     gender: Gender.MALE,
@@ -588,10 +642,28 @@ const PATIENTS = [
   },
   {
     email: 'patient.mai@gmail.com',
+    dateOfBirth: '1996-12-08',
     fullName: 'Phạm Thị Mai',
     phone: '0982222222',
     gender: Gender.FEMALE,
     bloodType: 'AB+',
+  },
+];
+
+const RELATIVES = [
+  {
+    fullName: 'Trần Minh Khôi',
+    dateOfBirth: '2018-06-15',
+    gender: Gender.MALE,
+    relation: 'CHILD',
+    status: FamilyLinkStatus.VERIFIED,
+  },
+  {
+    fullName: 'Nguyễn Thị Hoa',
+    dateOfBirth: '1958-02-20',
+    gender: Gender.FEMALE,
+    relation: 'MOTHER',
+    status: FamilyLinkStatus.WAITING,
   },
 ];
 
@@ -697,6 +769,12 @@ const SERVICE_IMAGE_BY_NAME: Record<string, string> = {
 // MAIN SEED FUNCTION
 // ============================================
 async function main() {
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error(
+      'The seed deletes all data first, so it does not run with NODE_ENV=production',
+    );
+  }
+
   console.log('🌱 Starting database seed v4.0 (Modular & Expanded)...');
 
   // Define static, deterministic IDs for key system accounts to prevent JWT/Session validation issues after seeds
@@ -713,86 +791,73 @@ async function main() {
   // 1. DELETE ALL DATA
   console.log('\n🗑️  Clearing existing data...');
 
-  // List of functions to delete data in order
-  const deleteActions = [
-    () => prisma.aiChatMessage.deleteMany(),
-    () => prisma.aiChatSession.deleteMany(),
-    () => prisma.payment.deleteMany(),
-    () => prisma.invoiceItem.deleteMany(),
-    () => prisma.invoice.deleteMany(),
-    () => prisma.labResult.deleteMany(),
-    () => prisma.labOrder.deleteMany(),
-    () => prisma.prescriptionItem.deleteMany(),
-    () => prisma.prescription.deleteMany(),
-    () => prisma.visitServiceOrder.deleteMany(),
-    () => prisma.medicalRecord.deleteMany(),
-    () => prisma.bookingStatusHistory.deleteMany(),
-    () => prisma.bookingQueue.deleteMany(),
-    () => prisma.booking.deleteMany(),
-    () => prisma.doctorService.deleteMany(),
-    () => prisma.doctorBreakTime.deleteMany(),
-    () => prisma.doctorOffDay.deleteMany(),
-    () => prisma.doctorScheduleSlot.deleteMany(),
-    () => prisma.doctorWorkingHours.deleteMany(),
-    () => prisma.doctorProfile.deleteMany(),
-    () => prisma.patientProfile.deleteMany(),
-    () => prisma.notification.deleteMany(),
-    () => prisma.auditLog.deleteMany(),
-    () => prisma.systemConfig.deleteMany(),
-    () => prisma.refreshToken.deleteMany(),
-    () => prisma.verificationCode.deleteMany(),
-    () => prisma.icd10Code.deleteMany(),
-    () => prisma.service.deleteMany(),
-    () => prisma.category.deleteMany(),
-    () => prisma.room.deleteMany(),
-    () => prisma.medicine.deleteMany(),
-    () => prisma.slotReservation.deleteMany(),
-    () => prisma.user.deleteMany(),
-  ];
+  // One statement for every table, so the order of foreign keys does not matter.
+  // _prisma_migrations stays: it records which migrations have run.
+  const tables = await prisma.$queryRaw<{ tablename: string }[]>`
+    SELECT tablename FROM pg_tables
+    WHERE schemaname = current_schema() AND tablename <> '_prisma_migrations'`;
+  const tableList = tables.map((t) => `"${t.tablename}"`).join(', ');
+  // The access log refuses to be emptied; this is the one place that may do it
+  await prisma.$transaction([
+    prisma.$executeRaw`ALTER TABLE audit_logs DISABLE TRIGGER append_only_truncate`,
+    prisma.$executeRawUnsafe(`TRUNCATE TABLE ${tableList} CASCADE`),
+    prisma.$executeRaw`ALTER TABLE audit_logs ENABLE TRIGGER append_only_truncate`,
+  ]);
 
-  try {
-    // Disable foreign key checks to make deletion deterministic, fast, and prevent transaction deadlocks
-    await prisma.$executeRawUnsafe('SET FOREIGN_KEY_CHECKS = 0;');
-    for (const action of deleteActions) {
-      try {
-        await action();
-      } catch {
-        // Ignore errors for individual tables
-      }
-    }
-    await prisma.$executeRawUnsafe('SET FOREIGN_KEY_CHECKS = 1;');
-    console.log('  ✅ All data cleared successfully');
-  } catch {
-    console.log(
-      '  ⚠️ Failed to clear database with raw checks. Falling back to normal sequence...',
-    );
-    for (const action of deleteActions) {
-      try {
-        await action();
-      } catch {
-        // Ignore fallback errors
-      }
-    }
-    console.log('  ✅ Fallback data clearing completed');
-  }
+  // Clearing also removes the two rows the migrations wrote
+  await prisma.systemConfig.createMany({
+    data: ['flow.vitals', 'flow.approveResults'].map((key) => ({
+      key,
+      value: 'true',
+      dataType: 'boolean',
+      category: 'FLOW',
+    })),
+  });
+  // Invented, and looks it: see section 1 of PLAN.md
+  await prisma.systemConfig.createMany({
+    data: Object.entries({
+      name: 'Phòng khám đa khoa Seedwell',
+      address: 'Số 1 đường Mẫu, phường Mẫu, TP. Hồ Chí Minh',
+      phone: '028 0000 0000',
+      email: 'lienhe@example.com',
+      licenseNumber: '00000/HCM-GPHĐ',
+      openTime: '07:30',
+      closeTime: '17:00',
+      openDays: Object.values(DayOfWeek),
+    }).map(([key, value]) => ({
+      key: `clinic.${key}`,
+      value: typeof value === 'string' ? value : JSON.stringify(value),
+      dataType: typeof value === 'string' ? 'string' : 'json',
+      category: 'CLINIC',
+    })),
+  });
+  console.log(`  ✅ Cleared ${tables.length} tables`);
 
   // 1.5. CLEAR REDIS CACHE
   console.log('\n🧹 Clearing Redis cache...');
+  const redis = new Redis({
+    host: process.env.REDIS_HOST || 'localhost',
+    port: parseInt(process.env.REDIS_PORT || '6379', 10),
+    password: process.env.REDIS_PASSWORD,
+    db: parseInt(process.env.REDIS_DB || '0', 10),
+    lazyConnect: true,
+    // Without Redis there is no cache to clear: one try, then carry on
+    retryStrategy: () => null,
+  });
+  redis.on('error', () => undefined); // reported below, by connect()
   try {
-    const redis = new Redis({
-      host: process.env.REDIS_HOST || 'localhost',
-      port: parseInt(process.env.REDIS_PORT || '6379', 10),
-      password: process.env.REDIS_PASSWORD,
-      db: parseInt(process.env.REDIS_DB || '0', 10),
-    });
-    await redis.flushall();
-    console.log('  ✅ Redis cache cleared successfully');
-    redis.disconnect();
+    await redis.connect();
+    // Only this project's keys: other projects may use the same Redis
+    const keys = await redis.keys('cache:*');
+    if (keys.length) await redis.del(keys);
+    console.log(`  ✅ ${keys.length} cached answers cleared`);
   } catch (error) {
     console.log(
       '  ⚠️ Could not clear Redis cache:',
       error instanceof Error ? error.message : String(error),
     );
+  } finally {
+    redis.disconnect();
   }
 
   // 2. SEED ROOMS
@@ -1047,6 +1112,11 @@ async function main() {
         performerType: s.pType,
         examFormType: s.eType || ExamFormType.GENERAL,
         labFormType: s.lType || LabFormType.GENERAL,
+        // Tests only, except X-rays (see addReference): a doctor is seen by appointment
+        // Nobody can ask for "other" ahead: a doctor names the procedure
+        bookableOnline:
+          s.pType === PerformerType.TECHNICIAN &&
+          s.lType !== LabFormType.GENERAL,
         tags: [],
       },
       include: { category: true },
@@ -1055,21 +1125,21 @@ async function main() {
   }
   console.log(`  ✅ Created ${servicesData.length} services`);
 
-  // 5. SEED ADMIN
+  // 5. SEED THE OWNER
   console.log('\n👥 Creating users...');
   await prisma.user.create({
     data: {
       id: STATIC_USER_IDS['admin@clinic.com'],
       email: 'admin@clinic.com',
       password: await hashPassword('admin123'),
-      role: UserRole.ADMIN,
+      ...staffAccount('admin@clinic.com', [StaffRole.OWNER]),
       fullName: 'Quản Trị Viên Hệ Thống',
       avatar: AVATAR_BY_EMAIL['admin@clinic.com'],
       isActive: true,
       isVerified: true,
     },
   });
-  console.log('  ✅ Admin created');
+  console.log('  ✅ Owner created');
 
   // 6. SEED DOCTORS & TECHNICIANS
   const dbRoomsForProviders = await prisma.room.findMany();
@@ -1087,7 +1157,7 @@ async function main() {
   let seededDocCount = 0;
   for (const p of allProviders) {
     let assignedRoomId: string | null = null;
-    if (p.role === UserRole.DOCTOR) {
+    if (p.role === StaffRole.DOCTOR) {
       if (consultationRoomsForProviders.length > 0) {
         const room =
           consultationRoomsForProviders[
@@ -1096,7 +1166,7 @@ async function main() {
         assignedRoomId = room.id;
         seededDocCount++;
       }
-    } else if (p.role === UserRole.TECHNICIAN) {
+    } else if (p.role === StaffRole.TECHNICIAN) {
       if (
         p.specialties.includes('Xét nghiệm') &&
         labRoomsForProviders.length > 0
@@ -1115,9 +1185,14 @@ async function main() {
         id: STATIC_USER_IDS[p.email] || undefined,
         email: p.email,
         password: await hashPassword(
-          p.role === UserRole.DOCTOR ? 'doctor123' : 'technician123',
+          p.role === StaffRole.DOCTOR ? 'doctor123' : 'technician123',
         ),
-        role: p.role,
+        ...staffAccount(
+          p.email,
+          p.email === CLINICAL_LEAD_EMAIL
+            ? [p.role, StaffRole.CLINICAL_LEAD]
+            : [p.role],
+        ),
         fullName: p.fullName,
         phone: p.phone,
         avatar: AVATAR_BY_EMAIL[p.email],
@@ -1140,7 +1215,7 @@ async function main() {
     });
 
     // Link doctor to services matching their specialties
-    if (p.role === UserRole.DOCTOR) {
+    if (p.role === StaffRole.DOCTOR) {
       const doctorProfile = await prisma.doctorProfile.findUnique({
         where: { userId: user.id },
       });
@@ -1167,7 +1242,7 @@ async function main() {
     }
 
     // Link technician to categories matching their specializations
-    if (p.role === UserRole.TECHNICIAN) {
+    if (p.role === StaffRole.TECHNICIAN) {
       const specCategories = p.specializationCategories || [];
       for (const catName of specCategories) {
         const catId = categoryMap.get(catName);
@@ -1209,7 +1284,7 @@ async function main() {
   // 6b. SEED SCHEDULE SLOTS — 30 days of demo slots for every doctor
   console.log('\n📅 Creating schedule slots...');
   const allDoctors = await prisma.user.findMany({
-    where: { role: UserRole.DOCTOR, isActive: true },
+    where: { roles: { has: StaffRole.DOCTOR }, isActive: true },
     select: {
       id: true,
       doctorProfile: {
@@ -1235,7 +1310,7 @@ async function main() {
     ];
 
     // Use VN timezone to get the correct "today" date string, then construct
-    // a UTC midnight Date so MySQL @db.Date stores the correct VN date.
+    // a UTC midnight Date: @db.Date keeps the UTC day, which is then the VN day.
     const todayVN = new Intl.DateTimeFormat('en-CA', {
       timeZone: 'Asia/Ho_Chi_Minh',
     }).format(new Date()); // e.g. "2026-04-20"
@@ -1258,7 +1333,7 @@ async function main() {
     }[] = [];
     for (let dayOffset = 0; dayOffset < 30; dayOffset++) {
       const slotDate = new Date(today);
-      slotDate.setDate(today.getDate() + dayOffset);
+      slotDate.setUTCDate(today.getUTCDate() + dayOffset);
 
       for (let di = 0; di < allDoctors.length; di++) {
         const doc = allDoctors[di];
@@ -1294,14 +1369,14 @@ async function main() {
     );
   }
 
-  // 7. SEED RECEPTIONISTS
-  for (const r of RECEPTIONISTS) {
+  // 7. SEED THE OTHER STAFF
+  for (const r of OTHER_STAFF) {
     await prisma.user.create({
       data: {
         id: STATIC_USER_IDS[r.email] || undefined,
         email: r.email,
-        password: await hashPassword('receptionist123'),
-        role: UserRole.RECEPTIONIST,
+        password: await hashPassword(r.password),
+        ...staffAccount(r.email, r.roles),
         fullName: r.fullName,
         phone: r.phone,
         avatar: AVATAR_BY_EMAIL[r.email],
@@ -1311,7 +1386,7 @@ async function main() {
       },
     });
   }
-  console.log('  ✅ Receptionists created');
+  console.log('  ✅ Other staff created');
 
   // 8. SEED PATIENTS
   for (const p of PATIENTS) {
@@ -1320,9 +1395,10 @@ async function main() {
         id: STATIC_USER_IDS[p.email] || undefined,
         email: p.email,
         password: await hashPassword('patient123'),
-        role: UserRole.PATIENT,
+        accountType: AccountType.PATIENT,
         fullName: p.fullName,
         phone: p.phone,
+        loginPhone: p.signsInByPhone ? p.phone : null,
         gender: p.gender,
         isActive: true,
         isVerified: true,
@@ -1332,14 +1408,49 @@ async function main() {
             fullName: p.fullName,
             phone: p.phone,
             email: p.email,
+            dateOfBirth: new Date(p.dateOfBirth),
             gender: p.gender,
             bloodType: p.bloodType,
+            dataNoticeAt: new Date(),
+            allowsReminders: true,
+            consents: {
+              create: [
+                { purpose: 'DATA_NOTICE', given: true },
+                { purpose: 'REMINDERS', given: true },
+              ],
+            },
             patientCode: generatePatientCode(),
           },
         },
       },
     });
   }
+  // A child whose record the front desk has opened, and a mother it has not
+  const linh = await prisma.user.findUniqueOrThrow({
+    where: { email: 'patient.linh@gmail.com' },
+  });
+  for (const relative of RELATIVES) {
+    const { relation, status, dateOfBirth, ...person } = relative;
+    await prisma.familyLink.create({
+      data: {
+        relation,
+        status,
+        user: { connect: { id: linh.id } },
+        patientProfile: {
+          create: {
+            ...person,
+            dateOfBirth: new Date(dateOfBirth),
+            isGuest: true,
+            patientCode: generatePatientCode(),
+          },
+        },
+      },
+    });
+  }
+  // The app continues from here, so its next patient code is free
+  await prisma.sequenceCounter.create({
+    data: { key: PATIENT_CODE_PREFIX, value: lastPatientNumber },
+  });
   console.log('  ✅ Patients created');
 
   // 12. SEED ICD10 CODES
@@ -1377,6 +1488,9 @@ async function main() {
   } else {
     console.warn('  ⚠️ ICD-10 file not found at', icd10Path);
   }
+
+  // Names and texts in English, and the most common diagnoses
+  await addTranslations(prisma);
 
   // 13. SEED MEDICINES
   console.log('\n💊 Seeding medicines...');
@@ -1430,6 +1544,9 @@ async function main() {
           defaultPrice: med.defaultPrice ? Number(med.defaultPrice) : 0.0,
           notes: med.notes || null,
           registrationNumber: med.registrationNumber || null,
+          kind: /ĐKSP|XNCB|ĐKCB/iu.test(med.registrationNumber ?? '')
+            ? MedicineKind.SUPPLEMENT
+            : MedicineKind.DRUG,
           ingredients: med.ingredients || null,
           sideEffects: med.sideEffects || null,
           warnings: med.warnings || null,
@@ -1467,6 +1584,10 @@ async function main() {
   console.log(
     `  ✅ Seeded ${seededCount} medicines successfully (including potential duplicates skipped)`,
   );
+
+  await addBatches(prisma);
+  await addReference(prisma);
+  console.log('  ✅ Added batches, test ranges, procedures and interactions');
 
   console.log('\n🚀 Database seeding completed successfully!');
 }

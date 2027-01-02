@@ -1,41 +1,33 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { format } from 'date-fns';
-import { vi } from 'date-fns/locale';
-import { NotificationsService } from '../../notifications/notifications.service';
-import { BookingWithRelations } from '../../database/types/prisma-payload.types';
-import { BookingStatus } from '@prisma/client';
+import { PrismaService } from 'src/core/database/prisma/prisma.service';
+import { AppointmentTextsService } from 'src/modules/notifications/appointment-texts.service';
+import { NotificationsService } from 'src/modules/notifications/notifications.service';
+import {
+  BookingInclude,
+  BookingWithRelations,
+} from 'src/core/database/types/prisma-payload.types';
+import { BookingStatus, NotificationType, StaffRole } from '@prisma/client';
+import { buildBookingEmailData } from 'src/modules/notifications/utils/booking-email.util';
 
 @Injectable()
 export class BookingNotificationService {
   private readonly logger = new Logger(BookingNotificationService.name);
 
-  constructor(private readonly notificationsService: NotificationsService) {}
+  constructor(
+    private readonly notificationsService: NotificationsService,
+    private readonly texts: AppointmentTextsService,
+    private readonly prisma: PrismaService,
+  ) {}
 
   /**
    * Send booking creation notification
    */
   async sendBookingNotification(booking: BookingWithRelations): Promise<void> {
-    const email = booking.patientProfile.email;
-    if (!email) return;
-
+    const { email } = booking.patientProfile;
     try {
-      await this.notificationsService.sendBookingConfirmation({
-        bookingId: booking.id,
-        patientId: booking.patientProfile.userId ?? undefined,
-        patientName: booking.patientProfile.fullName,
-        patientEmail: email,
-        doctorName: booking.doctor.fullName,
-        serviceName: booking.service?.name ?? 'Tư vấn (Chưa xác định)',
-        bookingDate: this.formatDate(booking.bookingDate),
-        startTime: booking.startTime ?? '',
-        endTime: booking.endTime ?? '',
-        duration: booking.service?.durationMinutes ?? 0,
-        status: booking.status,
-        price: booking.service?.price
-          ? Number(booking.service.price)
-          : undefined,
-        patientNotes: booking.patientNotes ?? undefined,
-      });
+      await this.notificationsService.sendBookingConfirmation(
+        buildBookingEmailData(booking, email),
+      );
     } catch (error) {
       this.logger.error(
         'Failed to send booking notification',
@@ -50,26 +42,11 @@ export class BookingNotificationService {
   async sendCancellationNotification(
     booking: BookingWithRelations,
   ): Promise<void> {
-    const email = booking.patientProfile.email;
-    if (!email) return;
-
+    const { email } = booking.patientProfile;
     try {
-      await this.notificationsService.sendBookingCancellation({
-        bookingId: booking.id,
-        patientId: booking.patientProfile.userId ?? undefined,
-        patientName: booking.patientProfile.fullName,
-        patientEmail: email,
-        doctorName: booking.doctor.fullName,
-        serviceName: booking.service?.name ?? 'Tư vấn (Chưa xác định)',
-        bookingDate: this.formatDate(booking.bookingDate),
-        startTime: booking.startTime ?? '',
-        endTime: booking.endTime ?? '',
-        duration: booking.service?.durationMinutes ?? 0,
-        status: booking.status,
-        price: booking.service?.price
-          ? Number(booking.service.price)
-          : undefined,
-      });
+      await this.notificationsService.sendBookingCancellation(
+        buildBookingEmailData(booking, email),
+      );
     } catch (error) {
       this.logger.error(
         'Failed to send cancellation notification',
@@ -78,54 +55,51 @@ export class BookingNotificationService {
     }
   }
 
+  /** The desk gave the appointment another time. A failure here stops nothing. */
+  async sendMovedNotification(bookingId: string): Promise<void> {
+    try {
+      const booking = await this.prisma.booking.findUniqueOrThrow({
+        where: { id: bookingId },
+        include: BookingInclude,
+      });
+      await this.texts.send('MOVED', bookingId);
+      await this.notificationsService.sendBookingMoved(
+        buildBookingEmailData(booking, booking.patientProfile.email),
+      );
+    } catch (error) {
+      this.logger.error(
+        'Failed to tell the patient about a moved appointment',
+        error instanceof Error ? error.stack : String(error),
+      );
+    }
+  }
+
   /**
-   * Notify admins about booking events
+   * Tell the front desk about booking events
    */
-  async notifyAdminsOfBooking(
+  async notifyFrontDeskOfBooking(
     booking: BookingWithRelations,
     action: 'CREATED' | 'UPDATED' | 'CANCELLED',
     extraInfo?: string,
   ) {
-    let title = 'Thông báo lịch hẹn';
-    let content = '';
+    const CODES = {
+      CREATED: 'BOOKING_CREATED_DESK',
+      UPDATED: 'BOOKING_STATUS_DESK',
+      CANCELLED: 'BOOKING_CANCELLED_DESK',
+    } as const;
 
-    switch (action) {
-      case 'CREATED':
-        title = 'Lịch hẹn mới';
-        content = `${booking.patientProfile.fullName} vừa đặt khám ${booking.service?.name ?? 'Dịch vụ chưa xác định'}.`;
-        break;
-      case 'UPDATED':
-        title = 'Cập nhật lịch hẹn';
-        content = `Lịch hẹn của ${booking.patientProfile.fullName} đã thay đổi trạng thái sang ${booking.status}.`;
-        break;
-      case 'CANCELLED':
-        title = 'Lịch hẹn đã hủy';
-        content = `Lịch hẹn của ${booking.patientProfile.fullName} đã bị hủy. ${extraInfo || ''}`;
-        break;
-    }
-
-    return this.notificationsService.notifyAdmins({
-      title,
-      content,
-      metadata: { bookingId: booking.id, status: booking.status },
-    });
-  }
-
-  /**
-   * Notify receptionists (e.g., when payment is required after consultation)
-   */
-  async notifyReceptionistsOfPayment(
-    booking: BookingWithRelations,
-    serviceName: string,
-  ) {
-    return this.notificationsService.notifyReceptionists({
-      title: 'Chờ thanh toán & Khám chuyên khoa',
-      content: `Bệnh nhân ${booking.patientProfile.fullName} đã hoàn tất tư vấn. Cần thanh toán dịch vụ: ${serviceName}.`,
-      metadata: {
-        bookingId: booking.id,
+    return this.notificationsService.notifyRole({
+      role: StaffRole.RECEPTIONIST,
+      type: NotificationType.SYSTEM,
+      code: CODES[action],
+      params: {
+        patientName: booking.patientProfile.fullName,
         serviceId: booking.serviceId,
-        type: 'PAYMENT_REQUIRED',
+        serviceName: booking.service?.name,
+        status: booking.status,
+        reason: extraInfo,
       },
+      metadata: { bookingId: booking.id, status: booking.status },
     });
   }
 
@@ -133,24 +107,13 @@ export class BookingNotificationService {
    * Send status-specific confirmation (Legacy logic from status update)
    */
   async sendStatusSpecificNotification(booking: BookingWithRelations) {
+    if (booking.status !== BookingStatus.CONFIRMED) return;
     const email = booking.patientProfile?.email;
-    if (!email || booking.status !== BookingStatus.CONFIRMED) return;
 
     try {
       await this.notificationsService.sendBookingConfirmation({
+        ...buildBookingEmailData(booking, email),
         bookingId: booking.bookingCode ?? booking.id,
-        patientId: booking.patientProfile.userId ?? undefined,
-        patientName: booking.patientProfile.fullName,
-        patientEmail: email,
-        doctorName: booking.doctor.fullName,
-        serviceName: booking.service?.name ?? 'Tư vấn (Chưa xác định)',
-        bookingDate: format(new Date(booking.bookingDate), 'EEEE, dd/MM/yyyy', {
-          locale: vi,
-        }),
-        startTime: booking.startTime ?? '',
-        endTime: booking.endTime ?? '',
-        duration: booking.service?.durationMinutes ?? 0,
-        status: booking.status,
       });
     } catch (error) {
       this.logger.error(
@@ -158,14 +121,5 @@ export class BookingNotificationService {
         error instanceof Error ? error.stack : String(error),
       );
     }
-  }
-
-  private formatDate(date: Date): string {
-    return new Date(date).toLocaleDateString('en-US', {
-      weekday: 'long',
-      year: 'numeric',
-      month: 'long',
-      day: 'numeric',
-    });
   }
 }

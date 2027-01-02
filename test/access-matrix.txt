@@ -1,0 +1,284 @@
+# Who may call each endpoint. Checked by access-matrix.e2e-spec.ts.
+# R receptionist, C cashier, N nurse, D doctor, T technician, P pharmacist,
+# L clinical lead, O owner, + patient. Being let in is not all: a doctor still
+# gets 403 for somebody else's patient, and fields a role may not see are removed.
+public     GET    /
+RCNDTPLO + POST   /access/denied-pages
+......L. . GET    /access/emergency
+...D.... . POST   /access/emergency
+......L. . PATCH  /access/emergency/:id/review
+...D.... . GET    /access/emergency/active
+...D.... . GET    /access/emergency/patient
+......L. . GET    /access/logs
+.......O . GET    /admin/rooms
+.......O . POST   /admin/rooms
+.......O . DELETE /admin/rooms/:id
+.......O . PATCH  /admin/rooms/:id
+.......O . GET    /admin/settings
+.......O . PATCH  /admin/settings/clinic-profile
+.......O . PATCH  /admin/settings/flow
+.......O . GET    /admin/team
+.......O . POST   /admin/users
+.......O . PATCH  /admin/users/:id
+.......O . POST   /admin/users/:id/reset-password
+.......O . PATCH  /admin/users/:id/suspend
+.......O . POST   /admin/users/:id/unlock
+........ + POST   /ai/chat
+........ + GET    /ai/sessions
+........ + DELETE /ai/sessions/:id
+........ + GET    /ai/sessions/:id
+...D.... . GET    /analytics/doctor/me/booking-status
+...D.... . GET    /analytics/doctor/me/clinical-kpis
+...D.... . GET    /analytics/doctor/me/heatmap
+...D.... . GET    /analytics/doctor/me/patients-per-month
+...D.... . GET    /analytics/doctor/me/recent-patients
+...D.... . GET    /analytics/doctor/me/summary
+...D.... . GET    /analytics/doctor/me/today-schedule
+...D.... . GET    /analytics/doctor/me/top-diagnoses
+...D.... . GET    /analytics/doctor/me/top-services
+...D.... . GET    /analytics/doctor/me/weekly-bookings
+RCND..LO . GET    /appointments
+R....... . POST   /appointments
+R....... . PUT    /appointments/:id/time
+public     POST   /auth/forgot-password
+public     POST   /auth/login
+public     POST   /auth/logout
+public     POST   /auth/phone/code
+........ + POST   /auth/phone/confirm
+public     POST   /auth/phone/login
+public     POST   /auth/phone/register
+RCNDTPLO + GET    /auth/profile
+public     POST   /auth/refresh
+public     POST   /auth/reset-password
+public     POST   /auth/staff/login
+public     POST   /auth/verify-reset-otp
+...D.P.. . GET    /boards/batches
+.C...... . GET    /boards/cashier
+RCND.... . GET    /boards/day
+...D.... . GET    /boards/doctor
+...DT... . GET    /boards/lab
+.....P.. . GET    /boards/pharmacy
+..ND.... . GET    /boards/procedures
+R..D.... . PATCH  /bookings/:id/cancel
+R....... . POST   /bookings/:id/check-in
+R..D.... . PATCH  /bookings/:id/no-show
+...D..L. . GET    /bookings/doctor/my-patients
+R....... . GET    /calls
+R....... . POST   /calls/:id/attempts
+.C.....O . GET    /cash-shifts
+.C...... . POST   /cash-shifts
+.C.....O . GET    /cash-shifts/:id
+.C.....O . POST   /cash-shifts/:id/receive
+.C...... . GET    /cash-shifts/current
+.C...... . POST   /cash-shifts/current/close
+.C...... . GET    /cash-shifts/receipts
+.C...... . GET    /cash-shifts/receivers
+.......O . PUT    /catalogue/translations/:type/:id/:locale
+.......O . GET    /catalogue/translations/missing
+public     GET    /categories
+.......O . POST   /categories
+.......O . DELETE /categories/:id
+public     GET    /categories/:id
+.......O . PATCH  /categories/:id
+RCNDTPLO + GET    /clinic-profile
+......LO . GET    /compliance
+......LO . PUT    /compliance/duties/:key
+......L. . GET    /compliance/requests
+......L. . POST   /compliance/requests
+......L. . POST   /compliance/requests/:id/done
+.......O . GET    /connections
+...D..L. . POST   /connections/check-document
+.C.D...O . POST   /connections/jobs/:id/retry
+public     GET    /dev/messages
+public     GET    /dev/simulator
+public     PUT    /dev/simulator
+R......O . GET    /displays
+R......O . POST   /displays
+R......O . DELETE /displays/:id
+R......O . POST   /displays/:id/code
+public     GET    /displays/board
+public     POST   /displays/open
+...DT.L. + GET    /lab-files/:name
+R.ND...O . GET    /leaves
+...D...O . POST   /leaves
+.......O . POST   /leaves/:id/approve
+.......O . POST   /leaves/:id/refuse
+...D...O . POST   /leaves/:id/withdraw
+...D...O . GET    /leaves/preview
+.......O . GET    /management/overview
+.......O . GET    /management/reports
+.......O . GET    /management/reports/file
+........ + GET    /me/account
+........ + POST   /me/allergies
+........ + GET    /me/appointments
+........ + POST   /me/appointments
+........ + GET    /me/appointments/:id
+........ + POST   /me/appointments/:id/cancel
+........ + DELETE /me/appointments/:id/services/:itemId
+........ + PATCH  /me/appointments/:id/time
+........ + GET    /me/booking-options
+........ + PUT    /me/consents
+........ + POST   /me/data-requests
+........ + GET    /me/home
+........ + GET    /me/invoices
+........ + GET    /me/medicines
+........ + GET    /me/people
+........ + POST   /me/people
+........ + DELETE /me/people/:linkId
+........ + GET    /me/receipts/:id/print
+........ + GET    /me/results
+........ + GET    /me/tax-invoices/:id/print
+........ + GET    /me/visits
+........ + GET    /me/visits/:id
+...D..L. . GET    /medical-records/icd10
+...D.P.. . GET    /medical-records/medicines
+...D..L. . GET    /medical-records/patient/:patientProfileId/history
+RCNDTPLO + PATCH  /notifications/:id/read
+RCNDTPLO + GET    /notifications/me
+RCNDTPLO + PATCH  /notifications/read-all
+...D..L. . POST   /orders/:orderId/acknowledge
+...DT... . POST   /orders/:orderId/approve
+..NDT... . POST   /orders/:orderId/called
+...D.... . PUT    /orders/:orderId/explanation
+..ND.... . POST   /orders/:orderId/observation-end
+..ND.... . POST   /orders/:orderId/procedure
+...DT... . POST   /orders/:orderId/redo
+...DT... . PUT    /orders/:orderId/result
+...DT... . POST   /orders/:orderId/sample
+...DT... . POST   /orders/:orderId/send-out
+...DT... . POST   /orders/:orderId/start
+R.....L. . GET    /patients
+R.....L. . POST   /patients
+R.....L. . GET    /patients/:id
+R.....L. . PUT    /patients/:id
+R.....L. . POST   /patients/:id/phone-checked
+..ND.PL. . GET    /patients/:patientId/allergies
+..ND..L. . PUT    /patients/:patientId/allergies
+......L. . GET    /patients/duplicates
+R.....L. . POST   /patients/family-links/:linkId/refuse
+R.....L. . POST   /patients/family-links/:linkId/verify
+......L. . POST   /patients/merge
+......L. . POST   /patients/merges/:mergeId/undo
+......L. . POST   /patients/not-duplicates
+R.....L. . GET    /patients/online
+public     POST   /payments/notices
+.......O . GET    /price-list/doctors
+.......O . GET    /price-list/medicines
+.......O . POST   /price-list/medicines
+.......O . PATCH  /price-list/medicines/:id
+.......O . POST   /price-list/prices
+.......O . DELETE /price-list/prices/:id
+.......O . GET    /price-list/prices/:kind/:id
+.......O . GET    /price-list/services
+.......O . POST   /price-list/services
+.......O . PATCH  /price-list/services/:id
+public     GET    /public/booking-options
+public     GET    /public/clinic
+public     GET    /public/practitioners
+.C...... . GET    /qr-payments/:id
+.C...... . POST   /qr-payments/:id/cancel
+.C...... . POST   /qr-payments/:id/settle
+.C...... . POST   /qr-payments/:id/simulate
+.C...... . GET    /qr-payments/options
+.C...... . GET    /qr-payments/problems
+......L. . GET    /review/findings
+......L. . POST   /review/findings/reviewed
+......L. . GET    /review/limits
+......L. . PUT    /review/limits
+......L. . GET    /review/signed
+RCNDTPLO + GET    /safety/alerts
+...D..L. . GET    /safety/diseases
+...D..L. . POST   /safety/diseases/:id/case-code
+...D..L. . POST   /safety/diseases/:id/correction
+...D..L. . POST   /safety/diseases/:id/reported
+...D..L. . POST   /safety/diseases/:id/withdraw
+......L. . PUT    /safety/diseases/list
+RCNDTPLO . GET    /safety/incidents
+RCNDTPLO . POST   /safety/incidents
+......L. . PATCH  /safety/incidents/:id
+......L. . POST   /safety/incidents/:id/called
+......L. . POST   /safety/incidents/:id/seen
+......L. . GET    /safety/incidents/staff
+public     GET    /schedules/available-slots
+R....... + POST   /schedules/release-slot
+R....... + POST   /schedules/reserve-slot
+...D...O . POST   /schedules/working-hours/bulk
+R....... . GET    /service-requests
+........ + POST   /service-requests
+R....... . POST   /service-requests/:id/confirm
+R....... . POST   /service-requests/:id/decline
+...D.... . POST   /service-requests/:id/order
+...D.... . POST   /service-requests/:id/review
+...D.... . GET    /service-requests/to-review
+...D.... . GET    /service-requests/visit/:visitId
+public     GET    /services
+.....P.. . GET    /stock
+.....P.. . POST   /stock/batches
+.....P.. . GET    /stock/batches/:id
+.....P.. . POST   /stock/batches/:id/calls
+.....P.. . POST   /stock/batches/:id/count
+.....P.. . POST   /stock/batches/:id/hold
+.....P.. . POST   /stock/batches/:id/release
+.....P.. . POST   /stock/batches/:id/write-off
+.C...... . GET    /tax-invoices
+.C...... . POST   /tax-invoices/:id/adjust
+.C...... . GET    /tax-invoices/:id/document
+.C...... . GET    /tax-invoices/:id/file
+.C...... . POST   /tax-invoices/:id/replace
+.C...... . POST   /tax-invoices/daily
+.C...... . POST   /tax-invoices/single
+RCNDTPLO + POST   /upload/avatar
+.......O . POST   /upload/icon
+...DT... . POST   /upload/lab-result
+RCNDTPLO + GET    /users/me
+RCNDTPLO + PATCH  /users/me
+RCNDTPLO + PATCH  /users/me/locale
+RCNDTPLO + PATCH  /users/me/password
+public     GET    /users/public/doctors
+R....... . POST   /visits
+RCND.PL. . GET    /visits/:id
+...D..L. . GET    /visits/:id/access-log
+...D.... . POST   /visits/:id/addenda
+.C...... . POST   /visits/:id/charges
+.C...... . DELETE /visits/:id/charges/:chargeId
+.C.....O . PUT    /visits/:id/charges/:chargeId/discount
+.C...... . POST   /visits/:id/close-with-debt
+...D..L. . GET    /visits/:id/connections
+.C...... . PUT    /visits/:id/discount
+.C...... . POST   /visits/:id/discount-requests
+R....... . PUT    /visits/:id/doctor
+...D..L. + GET    /visits/:id/document
+...D..L. . GET    /visits/:id/export
+...D..L. . GET    /visits/:id/fhir
+...D.... . POST   /visits/:id/finish-part
+R..D.... . POST   /visits/:id/leave
+.....P.. . PATCH  /visits/:id/medicine
+.....P.. . POST   /visits/:id/medicine-questions
+...D.... . POST   /visits/:id/medicine-questions/:questionId/answer
+R..D.... . POST   /visits/:id/missed-call
+...D.... . GET    /visits/:id/missing
+...D.... . POST   /visits/:id/orders
+...D.... . PUT    /visits/:id/part
+...D.... . POST   /visits/:id/pause
+...D.... . PUT    /visits/:id/prescription
+...D.... . POST   /visits/:id/prescription/replace
+R.ND.... . PATCH  /visits/:id/priority
+.C...... . POST   /visits/:id/qr-payments
+.C...... . POST   /visits/:id/receipts
+...D.... . PUT    /visits/:id/record
+R..D.... . POST   /visits/:id/referrals
+R..D.... . DELETE /visits/:id/referrals/:doctorId
+.C...... . POST   /visits/:id/refunds
+...D.... . POST   /visits/:id/sign
+...D..L. . GET    /visits/:id/signed-documents/:documentId
+...D.... . POST   /visits/:id/take
+..ND.... . PUT    /visits/:id/vitals
+.C...... . DELETE /visits/discount-requests/:requestId
+.......O . POST   /visits/discount-requests/:requestId/approve
+.......O . POST   /visits/discount-requests/:requestId/refuse
+.......O . GET    /visits/discount-requests/waiting
+RCNDTPLO . GET    /visits/flow-config
+RC.D.... . POST   /visits/orders/:orderId/decline
+...D.... . POST   /visits/orders/:orderId/seen
+R.ND.... . GET    /visits/queue
+.C...... . GET    /visits/receipts/:receiptId/print

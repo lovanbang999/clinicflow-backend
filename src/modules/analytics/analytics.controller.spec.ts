@@ -4,14 +4,28 @@ import { AnalyticsService } from './analytics.service';
 
 describe('AnalyticsController', () => {
   let controller: AnalyticsController;
+  let serviceMock: Record<string, jest.Mock>;
 
   beforeEach(async () => {
+    serviceMock = {
+      getDoctorTopDiagnoses: jest.fn(),
+      getDoctorBookingStatusBreakdown: jest.fn(),
+      getDoctorPatientsPerMonth: jest.fn(),
+      getDoctorSummary: jest.fn(),
+      getDoctorRecentPatients: jest.fn(),
+      getDoctorTodaySchedule: jest.fn(),
+      getDoctorHeatmap: jest.fn(),
+      getDoctorClinicalKPIs: jest.fn(),
+      getDoctorTopServices: jest.fn(),
+      getDoctorWeeklyBookings: jest.fn(),
+    };
+
     const module: TestingModule = await Test.createTestingModule({
       controllers: [AnalyticsController],
       providers: [
         {
           provide: AnalyticsService,
-          useValue: {},
+          useValue: serviceMock,
         },
       ],
     }).compile();
@@ -19,7 +33,84 @@ describe('AnalyticsController', () => {
     controller = module.get<AnalyticsController>(AnalyticsController);
   });
 
-  it('should be defined', () => {
-    expect(controller).toBeDefined();
+  describe('doctor endpoints', () => {
+    const req = { user: { id: 'doc-1' } };
+
+    it('getDoctorTopDiagnoses should delegate to service', async () => {
+      serviceMock.getDoctorTopDiagnoses.mockResolvedValue([]);
+      const result = await controller.getDoctorTopDiagnoses(req);
+      expect(result).toEqual([]);
+      expect(serviceMock.getDoctorTopDiagnoses).toHaveBeenCalledWith('doc-1');
+    });
+
+    it('getDoctorBookingStatusBreakdown should delegate to service', async () => {
+      serviceMock.getDoctorBookingStatusBreakdown.mockResolvedValue([]);
+      const result = await controller.getDoctorBookingStatusBreakdown(req);
+      expect(result).toEqual([]);
+      expect(serviceMock.getDoctorBookingStatusBreakdown).toHaveBeenCalledWith(
+        'doc-1',
+      );
+    });
+
+    it('getDoctorPatientsPerMonth should delegate to service', async () => {
+      serviceMock.getDoctorPatientsPerMonth.mockResolvedValue([]);
+      const result = await controller.getDoctorPatientsPerMonth(req);
+      expect(result).toEqual([]);
+      expect(serviceMock.getDoctorPatientsPerMonth).toHaveBeenCalledWith(
+        'doc-1',
+      );
+    });
+
+    it('getDoctorSummary should delegate to service', async () => {
+      serviceMock.getDoctorSummary.mockResolvedValue({});
+      const result = await controller.getDoctorSummary(req, 'month');
+      expect(result).toEqual({});
+      expect(serviceMock.getDoctorSummary).toHaveBeenCalledWith(
+        'doc-1',
+        'month',
+      );
+    });
+
+    it('getDoctorRecentPatients should delegate to service', async () => {
+      serviceMock.getDoctorRecentPatients.mockResolvedValue([]);
+      const result = await controller.getDoctorRecentPatients(req);
+      expect(result).toEqual([]);
+      expect(serviceMock.getDoctorRecentPatients).toHaveBeenCalledWith('doc-1');
+    });
+
+    it('getDoctorTodaySchedule should delegate to service', async () => {
+      serviceMock.getDoctorTodaySchedule.mockResolvedValue([]);
+      const result = await controller.getDoctorTodaySchedule(req);
+      expect(result).toEqual([]);
+      expect(serviceMock.getDoctorTodaySchedule).toHaveBeenCalledWith('doc-1');
+    });
+
+    it('getDoctorHeatmap should delegate to service', async () => {
+      serviceMock.getDoctorHeatmap.mockResolvedValue([]);
+      const result = await controller.getDoctorHeatmap(req);
+      expect(result).toEqual([]);
+      expect(serviceMock.getDoctorHeatmap).toHaveBeenCalledWith('doc-1');
+    });
+
+    it('getDoctorClinicalKPIs should delegate to service', async () => {
+      serviceMock.getDoctorClinicalKPIs.mockResolvedValue({});
+      const result = await controller.getDoctorClinicalKPIs(req);
+      expect(result).toEqual({});
+      expect(serviceMock.getDoctorClinicalKPIs).toHaveBeenCalledWith('doc-1');
+    });
+
+    it('getDoctorTopServices should delegate to service', async () => {
+      serviceMock.getDoctorTopServices.mockResolvedValue([]);
+      const result = await controller.getDoctorTopServices(req);
+      expect(result).toEqual([]);
+      expect(serviceMock.getDoctorTopServices).toHaveBeenCalledWith('doc-1');
+    });
+
+    it('getDoctorWeeklyBookings should delegate to service', async () => {
+      serviceMock.getDoctorWeeklyBookings.mockResolvedValue([]);
+      const result = await controller.getDoctorWeeklyBookings(req);
+      expect(result).toEqual([]);
+      expect(serviceMock.getDoctorWeeklyBookings).toHaveBeenCalledWith('doc-1');
+    });
   });
 });

@@ -3,31 +3,74 @@ import {
   WebSocketServer,
   OnGatewayConnection,
   OnGatewayDisconnect,
+  OnGatewayInit,
   SubscribeMessage,
-  MessageBody,
   ConnectedSocket,
 } from '@nestjs/websockets';
 import { Server, Socket } from 'socket.io';
-import { Injectable, Logger } from '@nestjs/common';
-import { UserRole } from '@prisma/client';
+import {
+  Inject,
+  Injectable,
+  Logger,
+  Optional,
+  forwardRef,
+} from '@nestjs/common';
+import { StaffRole } from '@prisma/client';
+import { AuthService } from 'src/modules/auth/auth.service';
+import {
+  AuthenticatedSocket,
+  attachSocketAuthMiddleware,
+} from 'src/modules/auth/utils/socket-auth.util';
+import { getWebSocketCorsOptions } from 'src/config/cors.config';
 
 @WebSocketGateway({
-  cors: {
-    origin: '*',
-  },
+  cors: getWebSocketCorsOptions(),
   namespace: '/notifications',
 })
 @Injectable()
 export class NotificationsGateway
-  implements OnGatewayConnection, OnGatewayDisconnect
+  implements OnGatewayConnection, OnGatewayDisconnect, OnGatewayInit
 {
   @WebSocketServer()
   server: Server;
 
   private logger: Logger = new Logger('NotificationsGateway');
 
+  constructor(
+    @Optional()
+    @Inject(forwardRef(() => AuthService))
+    private readonly authService?: AuthService,
+  ) {}
+
+  afterInit(server: Server) {
+    if (!this.authService) {
+      this.logger.warn(
+        'AuthService not provided to NotificationsGateway; skipping auth middleware.',
+      );
+      return;
+    }
+    attachSocketAuthMiddleware(
+      server,
+      this.authService,
+      this.logger,
+      'NotificationsGateway',
+    );
+  }
+
   handleConnection(client: Socket) {
-    this.logger.debug(`Client connected to notifications: ${client.id}`);
+    const user = (client as AuthenticatedSocket).data?.user;
+    if (!user) {
+      this.logger.warn(
+        `Unauthenticated client attempted to connect to notifications: ${client.id}`,
+      );
+      return;
+    }
+
+    const rooms = this.roomsOf(user);
+    void client.join(rooms);
+    this.logger.debug(
+      `Client ${client.id} connected to notifications and joined ${rooms.join(', ')}`,
+    );
   }
 
   handleDisconnect(client: Socket) {
@@ -35,33 +78,27 @@ export class NotificationsGateway
   }
 
   /**
-   * Client joins their own private room and role-based room after authentication
+   * Client joins their own private room and role-based room using verified JWT identity.
+   * Client-supplied userId/role payloads are intentionally ignored to prevent room spoofing.
    */
   @SubscribeMessage('authenticate')
-  handleAuthenticate(
-    @ConnectedSocket() client: Socket,
-    @MessageBody() data: { userId: string; role?: UserRole },
-  ) {
-    const userId = typeof data === 'string' ? data : data.userId;
-    const role = typeof data === 'object' ? data.role : undefined;
-
-    if (!userId) return;
-
-    // Join private user room
-    const userRoom = `user_${userId}`;
-    void client.join(userRoom);
-
-    // Join role-based room if provided
-    if (role) {
-      const roleRoom = `role_${role}`;
-      void client.join(roleRoom);
-      this.logger.debug(`User ${userId} joined role room ${roleRoom}`);
+  handleAuthenticate(@ConnectedSocket() client: Socket) {
+    const user = (client as AuthenticatedSocket).data?.user;
+    if (!user?.id) {
+      return { event: 'error', data: 'Unauthorized' };
     }
 
-    this.logger.debug(
-      `User ${userId} authenticated and joined room ${userRoom}`,
-    );
-    return { event: 'authenticated', data: { userId, role } };
+    const rooms = this.roomsOf(user);
+    void client.join(rooms);
+    this.logger.debug(`User ${user.id} joined ${rooms.join(', ')}`);
+    return {
+      event: 'authenticated',
+      data: { userId: user.id, roles: user.roles },
+    };
+  }
+
+  private roomsOf(user: { id: string; roles: StaffRole[] }): string[] {
+    return [`user_${user.id}`, ...user.roles.map((role) => `role_${role}`)];
   }
 
   /**
@@ -71,14 +108,5 @@ export class NotificationsGateway
     const roomName = `user_${userId}`;
     this.server.to(roomName).emit('newNotification', notification);
     this.logger.debug(`Sent real-time notification to user ${userId}`);
-  }
-
-  /**
-   * Broadcast a notification to all users of a specific role
-   */
-  broadcastToRole(role: UserRole, notification: any) {
-    const roomName = `role_${role}`;
-    this.server.to(roomName).emit('newNotification', notification);
-    this.logger.debug(`Broadcasted real-time notification to role ${role}`);
   }
 }

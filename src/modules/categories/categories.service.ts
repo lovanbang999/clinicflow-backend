@@ -1,15 +1,15 @@
-import { Injectable, HttpStatus, Inject } from '@nestjs/common';
+import { Injectable, Inject } from '@nestjs/common';
 import {
   ICatalogRepository,
   I_CATALOG_REPOSITORY,
-} from '../database/interfaces/catalog.repository.interface';
+} from 'src/core/database/interfaces/catalog.repository.interface';
 import { CreateCategoryDto } from './dto/create-category.dto';
 import { UpdateCategoryDto } from './dto/update-category.dto';
-import { ApiException } from '../../common/exceptions/api.exception';
-import { MessageCodes } from '../../common/constants/message-codes.const';
+import { ApiException } from 'src/common/exceptions/api.exception';
 import { CategoryQueryDto } from './dto/category-query.dto';
-import { RedisService } from '../database/services/redis.service';
+import { RedisService } from 'src/core/redis/redis.service';
 import { Category } from '@prisma/client';
+import { getSkip } from 'src/common/utils/pagination.util';
 
 @Injectable()
 export class CategoriesService {
@@ -30,11 +30,7 @@ export class CategoriesService {
       createCategoryDto.code,
     );
     if (existing) {
-      throw new ApiException(
-        MessageCodes.CATEGORY_CODE_EXISTS,
-        'Category code already exists',
-        HttpStatus.CONFLICT,
-      );
+      throw new ApiException('CATEGORY.CREATE.CODE_EXISTS');
     }
 
     const category =
@@ -72,7 +68,7 @@ export class CategoriesService {
     }
 
     const where = isActive !== undefined ? { isActive } : {};
-    const skip = (page - 1) * limit;
+    const skip = getSkip(page, limit);
     const { total, items } = await this.catalogRepository.findCategories(
       where,
       skip,
@@ -95,11 +91,7 @@ export class CategoriesService {
   async findOne(id: string): Promise<Category> {
     const category = await this.catalogRepository.findCategoryById(id, true);
     if (!category) {
-      throw new ApiException(
-        MessageCodes.CATEGORY_NOT_FOUND,
-        'Category not found',
-        HttpStatus.NOT_FOUND,
-      );
+      throw new ApiException('CATEGORY.NOT_FOUND');
     }
     return category;
   }
@@ -110,11 +102,7 @@ export class CategoriesService {
   ): Promise<Category> {
     const category = await this.catalogRepository.findCategoryById(id);
     if (!category) {
-      throw new ApiException(
-        MessageCodes.CATEGORY_NOT_FOUND,
-        'Category not found',
-        HttpStatus.NOT_FOUND,
-      );
+      throw new ApiException('CATEGORY.NOT_FOUND');
     }
 
     if (updateCategoryDto.code && updateCategoryDto.code !== category.code) {
@@ -122,11 +110,7 @@ export class CategoriesService {
         updateCategoryDto.code,
       );
       if (existing) {
-        throw new ApiException(
-          MessageCodes.CATEGORY_CODE_EXISTS,
-          'Category code already exists',
-          HttpStatus.CONFLICT,
-        );
+        throw new ApiException('CATEGORY.CREATE.CODE_EXISTS');
       }
     }
 
@@ -144,21 +128,13 @@ export class CategoriesService {
   async remove(id: string): Promise<null> {
     const category = await this.catalogRepository.findCategoryById(id);
     if (!category) {
-      throw new ApiException(
-        MessageCodes.CATEGORY_NOT_FOUND,
-        'Category not found',
-        HttpStatus.NOT_FOUND,
-      );
+      throw new ApiException('CATEGORY.NOT_FOUND');
     }
 
     const serviceCount =
       await this.catalogRepository.countServicesByCategory(id);
     if (serviceCount > 0) {
-      throw new ApiException(
-        MessageCodes.CATEGORY_HAS_SERVICES,
-        'Cannot delete category with associated services',
-        HttpStatus.CONFLICT,
-      );
+      throw new ApiException('CATEGORY.DELETE.HAS_SERVICES');
     }
 
     await this.catalogRepository.deleteCategory(id);
