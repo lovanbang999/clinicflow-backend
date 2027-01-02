@@ -129,6 +129,7 @@ jobs:
             REDIS_PORT=6379
             REDIS_PASSWORD=${{ secrets.REDIS_PASSWORD }}
             REDIS_DB=0
+            ${{ secrets.EXTRA_ENV }}
             ENVEOF
 
             # Backups run once their public key is set as a secret
@@ -158,6 +159,22 @@ jobs:
               docker compose up -d --build backup
             fi
             docker compose up -d --no-build --remove-orphans backend
+
+            # Plays the outside systems: prescriptions, signatures, invoices, payments
+            if grep -q "^SIMULATOR_SECRET=." .env; then
+              docker compose --profile demo up -d --no-build simulator
+            fi
+
+            # Do not report success when the backend did not start
+            started=""
+            for i in $(seq 45); do
+              if curl -fs -o /dev/null http://localhost:8080/api; then started=yes; break; fi
+              sleep 2
+            done
+            if [ -z "$started" ]; then
+              echo "❌ The backend does not answer. On the server: docker compose logs backend"
+              exit 1
+            fi
 
             echo "🧹 Cleaning up old images..."
             docker image prune -f
